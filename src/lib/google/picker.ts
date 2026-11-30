@@ -92,18 +92,31 @@ export async function pickDrive(token: string, options: { mode: 'file' | 'folder
   return picked ?? null
 }
 
+const fileViews = (api: PickerApi): DocsView[] => [
+  new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setLabel('My Drive'),
+  new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setOwnedByMe(false).setLabel('Shared with me'),
+]
+
+/** Phones: the Picker cannot tick several files there (a Google limit), so it is opened once per file. */
+function touchOnly(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches
+}
+
 /**
  * Chooser for the files of a profile: several can be ticked at once, in My Drive or in Shared with me.
  * Under the `drive.file` scope a picked folder gives no access to what it holds, so the files themselves are picked.
+ * On a phone the chooser opens for the profile file, then asks whether to open it again for the archive.
  * Resolves with an empty list when the user closes the chooser.
  */
 export async function pickDriveFiles(token: string, title: string): Promise<PickedItem[]> {
-  return choose(token, {
-    title,
-    multi: true,
-    views: (api) => [
-      new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setLabel('My Drive'),
-      new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setOwnedByMe(false).setLabel('Shared with me'),
-    ],
-  })
+  if (!touchOnly()) return choose(token, { title, multi: true, views: fileViews })
+  const picked: PickedItem[] = []
+  while (picked.length < 2) {
+    const [next] = await choose(token, { title, multi: false, views: fileViews })
+    if (!next || picked.some((item) => item.id === next.id)) break
+    picked.push(next)
+    if (picked.length === 2) break
+    if (!window.confirm(`"${next.name}" is picked. Pick the other file now (profile or archive)?`)) break
+  }
+  return picked
 }
