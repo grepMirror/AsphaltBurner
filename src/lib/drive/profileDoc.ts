@@ -6,8 +6,16 @@ import { loadTombstones, NO_TOMBSTONES, readTombstones, stableJson, storeTombsto
 
 /** The profile file always has this name in Drive, so any device finds it in the folder whatever its local profile is called. One profile per folder. */
 export const PROFILE_FILE = 'AsphaltBurner - profile.json'
-/** The Strava archive always has this name, next to the profile file. */
-export const ARCHIVE_FILE = 'AsphaltBurner - archive.zip'
+/** The activity archive written by the app. It holds no profile data. */
+export const ARCHIVE_FILE = 'AsphaltBurner - archive.json.gz'
+/** The Strava zip that earlier versions saved. Still read, never written. */
+export const LEGACY_ARCHIVE_FILE = 'AsphaltBurner - archive.zip'
+
+/** Which of the picked Drive files is the profile and which is the archive, by name. The app archive wins over a legacy zip. */
+export function classifyPicked<T extends { name: string }>(items: T[]): { profile: T | null; archive: T | null } {
+  const named = (name: string) => items.find((item) => item.name === name) ?? null
+  return { profile: named(PROFILE_FILE), archive: named(ARCHIVE_FILE) ?? named(LEGACY_ARCHIVE_FILE) }
+}
 
 const SCHEMA = 1
 

@@ -118,10 +118,27 @@ export async function getAccessToken(interactive: boolean): Promise<string> {
     response_type: 'token',
     scope: DRIVE_SCOPE,
     include_granted_scopes: 'true',
+    // Always offers the account chooser, so a log out followed by a sign-in can use another account.
+    prompt: 'select_account',
     state,
   }).toString()
   window.location.assign(url.toString())
   return new Promise<string>(() => undefined)
+}
+
+const WELCOME_KEY = 'asphaltburner.drive.welcomeDismissed'
+
+/** "Not now" on the welcome window. Kept for the tab session, so a page refresh does not show it again. */
+export function welcomeDismissed(): boolean {
+  return sessionStorage.getItem(WELCOME_KEY) === '1'
+}
+
+export function dismissWelcome(): void {
+  sessionStorage.setItem(WELCOME_KEY, '1')
+}
+
+export function resetWelcome(): void {
+  sessionStorage.removeItem(WELCOME_KEY)
 }
 
 /** Forgets the token on this device. The local profile data stays. */

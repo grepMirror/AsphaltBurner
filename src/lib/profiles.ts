@@ -16,8 +16,10 @@ export type DriveLink = {
   lastSyncAt: string | null
   /** False when the file is only shared as viewer: the profile is read-only. */
   canEdit: boolean
-  /** The Strava archive file in Drive, once it was backed up or restored. */
+  /** The activity archive file in Drive, once it was picked, backed up or restored. */
   archiveId: string | null
+  /** Drive version of the archive this device last read or wrote. A different version means someone else wrote it. */
+  archiveVersion?: string | null
   /** Name of the Drive folder that holds the profile file. `My Drive` when it is at the root. */
   folderName: string | null
 }
@@ -87,6 +89,7 @@ function cleanLink(raw: unknown): DriveLink | undefined {
     lastSyncAt: cleanStamp(row.lastSyncAt) ?? null,
     canEdit: row.canEdit !== false,
     archiveId: typeof row.archiveId === 'string' && row.archiveId ? row.archiveId : null,
+    ...(typeof row.archiveVersion === 'string' && row.archiveVersion ? { archiveVersion: row.archiveVersion } : {}),
     folderName: typeof row.folderName === 'string' && row.folderName ? row.folderName : null,
   }
 }
