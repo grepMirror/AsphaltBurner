@@ -3,12 +3,14 @@ import { GOOGLE } from './config'
 
 const API_SCRIPT = 'https://apis.google.com/js/api.js'
 
-export type PickedItem = { id: string; name: string }
+export type PickedItem = { id: string; name: string; mimeType?: string }
 
 type DocsView = {
   setMimeTypes: (mimeTypes: string) => DocsView
   setSelectFolderEnabled: (enabled: boolean) => DocsView
   setIncludeFolders: (enabled: boolean) => DocsView
+  setOwnedByMe: (owned: boolean) => DocsView
+  setLabel: (label: string) => DocsView
 }
 type PickerBuilder = {
   addView: (view: DocsView) => PickerBuilder
@@ -16,12 +18,14 @@ type PickerBuilder = {
   setDeveloperKey: (key: string) => PickerBuilder
   setAppId: (appId: string) => PickerBuilder
   setTitle: (title: string) => PickerBuilder
+  enableFeature: (feature: string) => PickerBuilder
   setCallback: (callback: (data: { action: string; docs?: PickedItem[] }) => void) => PickerBuilder
   build: () => { setVisible: (visible: boolean) => void }
 }
 type PickerApi = {
   ViewId: { DOCS: string; FOLDERS: string }
   Action: { PICKED: string; CANCEL: string }
+  Feature: { MULTISELECT_ENABLED: string }
   DocsView: new (view: string) => DocsView
   PickerBuilder: new () => PickerBuilder
 }
@@ -51,27 +55,55 @@ async function pickerApi(): Promise<PickerApi> {
   return picker
 }
 
+type Chooser = { views: (api: PickerApi) => DocsView[]; multi: boolean; title: string }
+
+/** Opens the chooser and resolves with what was picked, or an empty list when the user closes it. */
+async function choose(token: string, chooser: Chooser): Promise<PickedItem[]> {
+  const api = await pickerApi()
+  return new Promise((resolve) => {
+    const builder = new api.PickerBuilder().setOAuthToken(token).setDeveloperKey(GOOGLE.apiKey).setAppId(GOOGLE.appId).setTitle(chooser.title)
+    for (const view of chooser.views(api)) builder.addView(view)
+    if (chooser.multi) builder.enableFeature(api.Feature.MULTISELECT_ENABLED)
+    builder
+      .setCallback((data) => {
+        if (data.action === api.Action.PICKED) resolve(data.docs ?? [])
+        else if (data.action === api.Action.CANCEL) resolve([])
+      })
+      .build()
+      .setVisible(true)
+  })
+}
+
 /**
  * Google's own file or folder chooser. Only what the user picks becomes visible to the app.
  * Resolves with `null` when the user closes the chooser.
  */
 export async function pickDrive(token: string, options: { mode: 'file' | 'folder'; mimeType?: string; title: string }): Promise<PickedItem | null> {
-  const api = await pickerApi()
-  return new Promise((resolve) => {
-    const view = new api.DocsView(options.mode === 'folder' ? api.ViewId.FOLDERS : api.ViewId.DOCS)
-    if (options.mode === 'folder') view.setSelectFolderEnabled(true).setIncludeFolders(true)
-    else if (options.mimeType) view.setMimeTypes(options.mimeType)
-    new api.PickerBuilder()
-      .addView(view)
-      .setOAuthToken(token)
-      .setDeveloperKey(GOOGLE.apiKey)
-      .setAppId(GOOGLE.appId)
-      .setTitle(options.title)
-      .setCallback((data) => {
-        if (data.action === api.Action.PICKED) resolve(data.docs?.[0] ?? null)
-        else if (data.action === api.Action.CANCEL) resolve(null)
-      })
-      .build()
-      .setVisible(true)
+  const [picked] = await choose(token, {
+    title: options.title,
+    multi: false,
+    views: (api) => {
+      const view = new api.DocsView(options.mode === 'folder' ? api.ViewId.FOLDERS : api.ViewId.DOCS)
+      if (options.mode === 'folder') view.setSelectFolderEnabled(true).setIncludeFolders(true)
+      else if (options.mimeType) view.setMimeTypes(options.mimeType)
+      return [view]
+    },
+  })
+  return picked ?? null
+}
+
+/**
+ * Chooser for the files of a profile: several can be ticked at once, in My Drive or in Shared with me.
+ * Under the `drive.file` scope a picked folder gives no access to what it holds, so the files themselves are picked.
+ * Resolves with an empty list when the user closes the chooser.
+ */
+export async function pickDriveFiles(token: string, title: string): Promise<PickedItem[]> {
+  return choose(token, {
+    title,
+    multi: true,
+    views: (api) => [
+      new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setLabel('My Drive'),
+      new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setOwnedByMe(false).setLabel('Shared with me'),
+    ],
   })
 }

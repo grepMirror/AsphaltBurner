@@ -3,7 +3,7 @@ import type { Activity, GarminState } from '../types'
 import { parseFit, sportFromType } from './strava'
 
 // The page talks to the backend container, which calls Garmin. The browser cannot (CORS).
-const BACKEND = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:3011').replace(/\/$/, '')
+const BACKEND = (import.meta.env?.VITE_BACKEND_URL || 'http://127.0.0.1:3011').replace(/\/$/, '')
 const API = `${BACKEND}/connectors/garmin`
 
 export async function backendOnline(): Promise<boolean> {
@@ -51,7 +51,7 @@ type Summary = {
   elevationGain?: number
 }
 
-const GARMIN_TYPE: Record<string, string> = {
+export const GARMIN_TYPE: Record<string, string> = {
   running: 'Run',
   trail_running: 'TrailRun',
   treadmill_running: 'Run',

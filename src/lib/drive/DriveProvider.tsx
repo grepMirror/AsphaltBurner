@@ -2,59 +2,74 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useActivities } from '../activities'
 import { CHANGE_EVENT, removePlannerData } from '../profileData'
 import { activeProfile, applySettings, resetProfile, setDriveLink, stampSettings, type DriveLink, type Profile, type ProfileBook } from '../profiles'
-import { clearSession, getAccessToken, hasSession, signInNote, SignInError } from '../google/auth'
+import { clearSession, getAccessToken, hasSession, resetWelcome, signInNote, SignInError } from '../google/auth'
 import { googleConfigured } from '../google/config'
-import { accountEmail, downloadFile, DriveError, findFiles, folderOf, moveFile, parentsOf, uploadFile, type DriveFile } from '../google/drive'
-import { pickDrive } from '../google/picker'
-import { bundleKeyOf, loadZip } from '../store'
+import { accountEmail, downloadFile, DriveError, findFiles, folderOf, getFile, moveFile, parentsOf, uploadFile, type DriveFile } from '../google/drive'
+import { pickDrive, pickDriveFiles } from '../google/picker'
 import { emptyBlocks, loadBlocks } from '../blocks'
 import { loadPlan } from '../plan'
 import { loadBook } from '../plans'
 import { stableJson } from '../stamp'
-import { withoutMedia } from './archive'
-import { applyDoc, ARCHIVE_FILE, PROFILE_FILE, type ProfileDoc } from './profileDoc'
+import { describeArchive, encodeArchive, readArchive, type AppArchive, type ArchiveInfo } from './appArchive'
+import { applyDoc, ARCHIVE_FILE, classifyPicked, LEGACY_ARCHIVE_FILE, PROFILE_FILE, type ProfileDoc } from './profileDoc'
 import { createProfileFile, readRemote, syncWithDrive } from './driveSync'
 
 type Counts = { sessions: number; plans: number }
+/** The archive file a link points to, with the Drive version this device last saw. */
+type ArchiveRef = { id: string | null; version: string | null }
 
 /** A question for the athlete, asked in a window. The profile one comes first, when the folder already holds this profile and this device has data. */
 type Pending =
-  | { kind: 'profile'; profileId: string; file: DriveFile; doc: ProfileDoc; folder: { id: string; name: string }; archiveId: string | null; local: Counts; remote: Counts }
-  | { kind: 'other'; profileId: string; file: DriveFile; doc: ProfileDoc; folder: { id: string; name: string }; archiveId: string | null; localName: string }
-  | { kind: 'missing'; profileId: string; folder: { id: string; name: string }; archiveId: string | null; localName: string }
-  | { kind: 'archive'; archiveId: string; folderName: string }
+  | { kind: 'profile'; profileId: string; file: DriveFile; doc: ProfileDoc; folder: { id: string; name: string }; archiveId: string | null; archiveVersion: string | null; local: Counts; remote: Counts }
+  | { kind: 'other'; profileId: string; file: DriveFile; doc: ProfileDoc; folder: { id: string; name: string }; archiveId: string | null; archiveVersion: string | null; localName: string }
+  | { kind: 'missing'; profileId: string; folder: { id: string; name: string }; archiveId: string | null; archiveVersion: string | null; localName: string }
+  | { kind: 'profileOnly'; profileId: string; file: DriveFile; doc: ProfileDoc; folder: { id: string; name: string } }
+  | { kind: 'archiveOnly'; profileId: string; file: DriveFile; archive: AppArchive; canCreate: boolean }
   | { kind: 'loaded'; profileName: string; folderName: string | null; archive: boolean }
+  | { kind: 'fresh'; folderName: string }
 
-/** `sync` saves the local profile to the folder and `new` erases this device and saves an empty profile there. Both answer the question of a folder without this profile. */
-export type PromptChoice = 'merge' | 'replace' | 'cancel' | 'sync' | 'new'
+/**
+ * `sync` saves the local profile to the folder and `new` erases this device and saves an empty profile there. Both answer the question of a folder without this profile.
+ * `load` accepts the file that was picked alone, `create` loads the activities of an archive picked alone and creates the profile file, `again` opens the chooser anew.
+ */
+export type PromptChoice = 'merge' | 'replace' | 'cancel' | 'sync' | 'new' | 'load' | 'create' | 'again'
 /** What the window needs to explain the choice. `loaded` only informs: it has no choice to make. */
 export type PromptView =
   | { kind: 'profile'; folderName: string; local: Counts; remote: Counts }
   | { kind: 'other'; folderName: string; localName: string; remoteName: string; archive: boolean }
   | { kind: 'missing'; folderName: string; localName: string }
-  | { kind: 'archive'; folderName: string }
+  | { kind: 'profileOnly'; profileName: string; sessions: number; plans: number }
+  | { kind: 'archiveOnly'; info: ArchiveInfo; canCreate: boolean }
   | { kind: 'loaded'; profileName: string; folderName: string | null; archive: boolean }
+  | { kind: 'fresh'; folderName: string }
 
 function viewOf(pending: Pending): PromptView {
-  if (pending.kind === 'other') return { kind: 'other', folderName: pending.folder.name, localName: pending.localName, remoteName: pending.doc.settings.name, archive: Boolean(pending.archiveId) }
-  if (pending.kind === 'profile') return { kind: 'profile', folderName: pending.folder.name, local: pending.local, remote: pending.remote }
-  if (pending.kind === 'missing') return { kind: 'missing', folderName: pending.folder.name, localName: pending.localName }
-  if (pending.kind === 'archive') return { kind: 'archive', folderName: pending.folderName }
+  // A file picked alone has no readable folder name: the window then speaks of "the chosen file's folder".
+  const folderName = pending.kind === 'other' || pending.kind === 'profile' || pending.kind === 'missing' ? pending.folder.name || 'the folder of the chosen file' : ''
+  if (pending.kind === 'other') return { kind: 'other', folderName, localName: pending.localName, remoteName: pending.doc.settings.name, archive: Boolean(pending.archiveId) }
+  if (pending.kind === 'profile') return { kind: 'profile', folderName, local: pending.local, remote: pending.remote }
+  if (pending.kind === 'missing') return { kind: 'missing', folderName, localName: pending.localName }
+  if (pending.kind === 'profileOnly') return { kind: 'profileOnly', profileName: pending.doc.settings.name, sessions: pending.doc.sessions.length, plans: pending.doc.plans.length }
+  if (pending.kind === 'archiveOnly') return { kind: 'archiveOnly', info: describeArchive(pending.archive), canCreate: pending.canCreate }
+  if (pending.kind === 'fresh') return { kind: 'fresh', folderName: pending.folderName }
   return { kind: 'loaded', profileName: pending.profileName, folderName: pending.folderName, archive: pending.archive }
 }
 
-/** Shown when a profile has no archive in Drive and this device has no zip to save. */
-const NO_ARCHIVE = 'The archive is not in Drive, and this device has no Strava zip. Import your zip again (Profile, Activities, Import zip), come back here and click Back up archive.'
-/** Shown when a profile has no archive in Drive but this device has the zip. */
+/** Shown when a profile has no archive in Drive and this device has no activities to save. */
+const NO_ARCHIVE = 'The archive is not in Drive, and this device has no activities. Import a Strava or Garmin zip (Import zip), come back here and click Back up archive.'
+/** Shown when a profile has no archive in Drive but this device has activities. */
 const ARCHIVE_TODO = 'The archive is not in Drive yet. Click Back up archive to save it.'
+const ARCHIVE_TYPE = 'application/gzip'
+/** The archive is saved this long after the last change, so a Garmin sync that adds activities in batches writes it once. */
+const ARCHIVE_DELAY_MS = 20_000
 
 /** True when this device already has planner data for the profile: sessions, a second plan, or its own block kinds or tags. */
 function hasLocalPlanner(profileId: string): boolean {
   return loadPlan(profileId).length > 0 || loadBook(profileId).plans.length > 1 || stableJson(loadBlocks(profileId)) !== stableJson(emptyBlocks())
 }
 
-function driveLinkOf(file: DriveFile, folder: { name: string }, archiveId: string | null, lastVersion: string | null): DriveLink {
-  return { fileId: file.id, lastVersion, lastSyncAt: new Date().toISOString(), canEdit: file.canEdit, archiveId, folderName: folder.name }
+function driveLinkOf(file: DriveFile, folder: { name: string }, archiveId: string | null, lastVersion: string | null, archiveVersion: string | null): DriveLink {
+  return { fileId: file.id, lastVersion, lastSyncAt: new Date().toISOString(), canEdit: file.canEdit, archiveId, archiveVersion, folderName: folder.name || null }
 }
 
 /** Off: no file. Saved: the file matches this device. Readonly: viewer access only. Signin: Google must be asked again. */
@@ -71,7 +86,9 @@ export type DriveValue = {
   /** Google account that signed in. */
   email: string | null
   signIn: () => Promise<void>
-  /** Picks a folder. Links to the profile file already there, or asks whether to save this profile to a folder without one. */
+  /** Opens the file chooser. The profile file and the archive that are picked are linked; a window explains what is loaded when one of them is missing. */
+  linkFiles: () => Promise<void>
+  /** Picks a folder. Links to the profile file this app already saved there, or asks whether to save this profile to the folder. */
   saveToDrive: () => Promise<void>
   /** Set while the athlete has to choose between merge, replace and cancel. */
   prompt: PromptView | null
@@ -82,8 +99,10 @@ export type DriveValue = {
   changeFolder: () => Promise<void>
   syncNow: () => Promise<void>
   backupArchive: () => Promise<void>
-  restoreArchive: () => Promise<void>
-  unlink: () => void
+  /** Signs out of Google and removes this profile's file link. Local data stays. */
+  logOut: () => void
+  /** Clears this device: planner data, name and heart rate, activities, the Garmin login and the Drive link. Drive files are not touched. */
+  clearLocal: () => Promise<void>
 }
 
 const DriveContext = createContext<DriveValue | null>(null)
@@ -110,7 +129,7 @@ function megabytes(bytes: number): string {
 }
 
 export function DriveProvider({ book, onBook, onPulled, children }: Props) {
-  const { importArchive, clear, disconnectGarmin, activities, ready } = useActivities()
+  const { loadArchive, snapshot, revision, clear, disconnectGarmin, activities, ready } = useActivities()
   const profile = activeProfile(book)
   const linked = profile.drive ?? null
   const [status, setStatus] = useState<DriveStatus>('off')
@@ -118,14 +137,12 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   const [signedIn, setSignedIn] = useState(() => hasSession())
   const [email, setEmail] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
-  // Whether this device keeps the Strava zip of the active profile. Null while it is being read.
-  const [hasZip, setHasZip] = useState<boolean | null>(null)
 
   // Async work reads the latest book and callbacks through refs, never through the render it started from.
   const bookRef = useRef(book)
   bookRef.current = book
-  const callbacks = useRef({ onBook, onPulled, importArchive, clear, disconnectGarmin })
-  callbacks.current = { onBook, onPulled, importArchive, clear, disconnectGarmin }
+  const callbacks = useRef({ onBook, onPulled, loadArchive, snapshot, clear, disconnectGarmin })
+  callbacks.current = { onBook, onPulled, loadArchive, snapshot, clear, disconnectGarmin }
   // -1 while the saved activities are still loading, so a profile is never taken for empty before they are read.
   const activityCount = useRef(0)
   activityCount.current = ready ? activities.length : -1
@@ -164,9 +181,11 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
         setSignedIn(true)
         const result = await syncWithDrive(active.id, active, current, token, force || dirty.current)
         dirty.current = false
-        // Links saved before the folder name was stored get it on their first sync.
-        const folderName = result.link.folderName ?? (await folderOf(result.link.fileId, token).catch(() => null))?.name ?? null
-        const link = { ...result.link, folderName }
+        // Read on every sync: a link saved from a picked file used to keep a file name as its folder, and a folder the app cannot see gives null.
+        const folderName = (await folderOf(result.link.fileId, token).catch(() => null))?.name ?? null
+        // The archive may have been written while this sync ran: its link fields come from the book as it is now.
+        const archiveLink = activeProfile(bookRef.current).drive
+        const link = { ...result.link, folderName, ...(archiveLink ? { archiveId: archiveLink.archiveId, archiveVersion: archiveLink.archiveVersion } : {}) }
         // Settings of the file are applied only when the file is newer than what is on screen now.
         const now = activeProfile(bookRef.current)
         let next = { ...bookRef.current, profiles: bookRef.current.profiles.map((item) => (item.id === active.id ? { ...item, drive: link } : item)) }
@@ -206,11 +225,15 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
     // runSync reads only refs, so one subscription is enough.
   }, [])
 
+  // A message belongs to the profile it was shown for: switching profile clears it.
+  useEffect(() => {
+    setMessage(null)
+  }, [profile.id])
+
   // Opening a linked profile pulls its latest copy.
   useEffect(() => {
     if (!linked) {
       setStatus('off')
-      setMessage(null)
       setPending(null)
       return
     }
@@ -235,16 +258,24 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
 
-  // The zip is read again when the profile or its activities change, so the card hint stays right after an import.
+  // An import or a Garmin sync changed the activities: the archive is saved once they stop changing.
+  // writeArchive reads only refs, so one timer per change is enough.
   useEffect(() => {
-    let cancelled = false
-    void loadZip(bundleKeyOf(profile)).then((zip) => {
-      if (!cancelled) setHasZip(zip !== null)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [profile.id, profile.ownBundle, activities.length, ready])
+    if (revision === 0) return
+    const timer = window.setTimeout(() => {
+      const task = async () => {
+        const link = activeProfile(bookRef.current).drive
+        if (!link || !link.canEdit || !hasSession() || !googleConfigured()) return
+        try {
+          await writeArchive(await getAccessToken(false), false)
+        } catch (cause) {
+          fail(cause)
+        }
+      }
+      queue.current = queue.current.then(task, task)
+    }, ARCHIVE_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [revision])
 
   // The account shown on the card follows the sign-in.
   useEffect(() => {
@@ -278,116 +309,206 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
 
   /** Loads an archive from Drive into this device. `merge` adds the activities missing here; `replace` reloads them all. */
   const restoreFrom = async (archiveId: string, mode: 'merge' | 'replace', token: string) => {
-    const blob = await downloadFile(archiveId, token)
-    await callbacks.current.importArchive(blob, mode)
+    // The version is read first: if the file changes while it downloads, the next write sees a newer one and merges.
+    const { version } = await getFile(archiveId, token)
+    const archive = await readArchive(await downloadFile(archiveId, token))
+    await callbacks.current.loadArchive(archive, mode)
+    const latest = activeProfile(bookRef.current)
+    if (latest.drive?.archiveId === archiveId) commit(setDriveLink(bookRef.current, latest.id, { ...latest.drive, archiveVersion: version }), true)
   }
 
-  /** Uploads the zip of this device, without media, next to the profile file. Null when this device has no zip. */
-  const uploadArchive = async (active: Profile, link: DriveLink, token: string): Promise<string | null> => {
-    const zip = await loadZip(bundleKeyOf(active))
-    if (!zip) return null
-    const stripped = await withoutMedia(zip)
-    // A new archive goes next to the profile file, so both stay in the same folder.
-    const [folderId] = await parentsOf(link.fileId, token)
-    const file = await uploadFile(token, stripped, {
-      name: ARCHIVE_FILE,
-      mimeType: 'application/zip',
-      fileId: link.archiveId ?? undefined,
-      parentId: folderId,
-    })
-    const latest = activeProfile(bookRef.current).drive ?? link
-    commit(setDriveLink(bookRef.current, active.id, { ...latest, archiveId: file.id }), true)
-    return `Archive saved without the media folder (${megabytes(stripped.size)}).`
+  /** Creates the archive file next to the profile file. Where Drive refuses that folder, the athlete picks one, unless `interactive` is false. */
+  const createArchiveFile = async (token: string, blob: Blob, link: DriveLink, interactive: boolean): Promise<DriveFile | null> => {
+    const upload = (parentId: string | undefined) => uploadFile(token, blob, { name: ARCHIVE_FILE, mimeType: ARCHIVE_TYPE, parentId })
+    const [parentId] = await parentsOf(link.fileId, token).catch(() => [])
+    if (parentId) {
+      try {
+        return await upload(parentId)
+      } catch (cause) {
+        // A folder the athlete did not pick is invisible to the app: Drive answers "not found".
+        if (!(cause instanceof DriveError) || cause.status !== 404) throw cause
+      }
+    }
+    if (!interactive) return null
+    const folder = await pickDrive(token, { mode: 'folder', title: 'Choose the folder for the archive' })
+    return folder ? upload(folder.id) : null
   }
 
-  /** Right after linking: load the folder's archive when this device has no activities, or save this device's archive when the folder has none. */
+  /**
+   * Writes the activities of this device to the archive in Drive. When the archive changed since this device last
+   * read or wrote it, its activities are merged in first, so nothing another device saved is lost.
+   * Null when there is nothing to write or nowhere to write it.
+   */
+  const writeArchive = async (token: string, interactive: boolean): Promise<string | null> => {
+    const active = activeProfile(bookRef.current)
+    const link = active.drive
+    if (!link || callbacks.current.snapshot().activities.length === 0) return null
+    let file: DriveFile | null = null
+    if (link.archiveId) {
+      const remote = await getFile(link.archiveId, token)
+      if (!remote.canEdit) return 'The archive is view only for you, so it was not saved.'
+      if (remote.version !== (link.archiveVersion ?? null)) {
+        await callbacks.current.loadArchive(await readArchive(await downloadFile(link.archiveId, token)), 'merge')
+      }
+    }
+    const blob = await encodeArchive(callbacks.current.snapshot())
+    file = link.archiveId ? await uploadFile(token, blob, { name: ARCHIVE_FILE, mimeType: ARCHIVE_TYPE, fileId: link.archiveId }) : await createArchiveFile(token, blob, link, interactive)
+    if (!file) return null
+    const latest = activeProfile(bookRef.current)
+    if (latest.drive) commit(setDriveLink(bookRef.current, latest.id, { ...latest.drive, archiveId: file.id, archiveVersion: file.version }), true)
+    return `Archive saved (${megabytes(blob.size)}).`
+  }
+
+  /** Right after linking: load the archive when this device has no activities, or save this device's archive when there is none in Drive. */
   const settleArchive = async (token: string): Promise<string | null> => {
     const active = activeProfile(bookRef.current)
     const link = active.drive
     if (!link) return null
     if (link.archiveId) {
-      if (activityCount.current !== 0) return null
-      await restoreFrom(link.archiveId, 'replace', token)
-      return 'Archive loaded from Drive.'
+      if (activityCount.current === 0) {
+        await restoreFrom(link.archiveId, 'replace', token)
+        return 'Archive loaded from Drive.'
+      }
+      // Both sides have activities: the Drive ones this device lacks are added first, so the write below never drops them.
+      await restoreFrom(link.archiveId, 'merge', token)
+      if (!link.canEdit) return null
+      return (await writeArchive(token, true)) ?? NO_ARCHIVE
     }
     if (!link.canEdit) return null
-    return (await uploadArchive(active, link, token)) ?? NO_ARCHIVE
+    return (await writeArchive(token, true)) ?? NO_ARCHIVE
   }
 
-  /** Empties this device: planner data, name and heart rate, activities, the stored zip and the Garmin login. The profile keeps its id. */
+  /** Empties this device: planner data, name and heart rate, activities and the Garmin login. The profile keeps its id. */
   const eraseDevice = async (profileId: string) => {
     removePlannerData(profileId)
     await callbacks.current.disconnectGarmin()
     await callbacks.current.clear()
     commit(resetProfile(bookRef.current, profileId), true)
-    setHasZip(false)
     callbacks.current.onPulled()
   }
 
   /** Saves the profile as a new file in the folder, with the archive of this device when there is one. */
-  const saveNew = async (profileId: string, folder: { id: string; name: string }, archiveId: string | null, token: string) => {
+  const saveNew = async (profileId: string, folder: { id: string; name: string }, archive: ArchiveRef, token: string) => {
     const stamped = stampSettings(bookRef.current, profileId, new Date().toISOString())
     const link = await createProfileFile(profileId, activeProfile(stamped), token, folder)
     // Linking does not move the activities: a profile saved here keeps the bundle of this device.
-    commit(setDriveLink(stamped, profileId, { ...link, archiveId }), true)
+    commit(setDriveLink(stamped, profileId, { ...link, archiveId: archive.id, archiveVersion: archive.version }), true)
     const note = await settleArchive(token)
     setStatus(link.canEdit ? 'saved' : 'readonly')
     setMessage(`Saved to the folder "${folder.name}".${note ? ` ${note}` : ''}`)
   }
 
-  const saveToDrive = async () => {
+  /** The profile file is known. It is linked, or the athlete is asked first when linking could mix two profiles or lose data on this device. */
+  const openProfile = async (active: Profile, remote: { file: DriveFile; doc: ProfileDoc }, folder: { id: string; name: string }, archive: ArchiveRef, token: string) => {
+    // One folder, one profile: a profile with another name is never linked or merged without being asked.
+    if (remote.doc.settings.name.trim().toLowerCase() !== active.name.trim().toLowerCase()) {
+      setPending({ kind: 'other', profileId: active.id, file: remote.file, doc: remote.doc, folder, archiveId: archive.id, archiveVersion: archive.version, localName: active.name })
+      setStatus('off')
+      return
+    }
+    if (!hasLocalPlanner(active.id)) {
+      // Nothing to lose here: link and merge, which loads the file's data into this profile.
+      commit(setDriveLink(bookRef.current, active.id, driveLinkOf(remote.file, folder, archive.id, null, archive.version)), true)
+      await runSync(true, true)
+      if (!syncOk.current) return
+      await settleArchive(token)
+      // The profile came from Drive. The window says whether its archive came with it, since without one it has no activities.
+      setMessage(null)
+      setPending({ kind: 'loaded', profileName: remote.doc.settings.name, folderName: folder.name, archive: Boolean(activeProfile(bookRef.current).drive?.archiveId) })
+      return
+    }
+    setPending({
+      kind: 'profile',
+      profileId: active.id,
+      file: remote.file,
+      doc: remote.doc,
+      folder,
+      archiveId: archive.id,
+      archiveVersion: archive.version,
+      local: { sessions: loadPlan(active.id).length, plans: loadBook(active.id).plans.length },
+      remote: { sessions: remote.doc.sessions.length, plans: remote.doc.plans.length },
+    })
+    setStatus('off')
+  }
+
+  /** Starts a link: only a profile without a Drive file can begin one. Returns the token, or null when nothing can start. */
+  const beginLink = async (): Promise<{ active: Profile; token: string } | null> => {
     const active = activeProfile(bookRef.current)
-    if (active.drive) return
+    if (active.drive) return null
     setStatus('syncing')
     setMessage(null)
     setPending(null)
+    const token = await getAccessToken(true)
+    setSignedIn(true)
+    return { active, token }
+  }
+
+  /** Folder flow: the profile is saved in a folder the athlete picks. A profile this app already saved there is linked instead of copied. */
+  const saveToDrive = async () => {
     try {
-      const token = await getAccessToken(true)
-      setSignedIn(true)
+      const begun = await beginLink()
+      if (!begun) return
+      const { active, token } = begun
       const folder = await pickDrive(token, { mode: 'folder', title: 'Choose the folder for the profile' })
       if (!folder) {
         setStatus('off')
         return
       }
-      // The folder may already hold this profile, saved from another device or an earlier try. Link to it instead of adding a copy.
+      // The app sees the files it saved in this folder, whatever device it did that from.
       const [existing] = await findFiles(token, folder.id, PROFILE_FILE)
-      const [archive] = await findFiles(token, folder.id, ARCHIVE_FILE)
-      const archiveId = archive?.id ?? null
+      const [archive] = [...(await findFiles(token, folder.id, ARCHIVE_FILE)), ...(await findFiles(token, folder.id, LEGACY_ARCHIVE_FILE))]
+      const archiveRef: ArchiveRef = { id: archive?.id ?? null, version: archive?.version ?? null }
       if (!existing) {
         // This profile is not in the folder yet. The window asks whether to save it there or to start a new profile.
-        setPending({ kind: 'missing', profileId: active.id, folder, archiveId, localName: active.name })
+        setPending({ kind: 'missing', profileId: active.id, folder, archiveId: archiveRef.id, archiveVersion: archiveRef.version, localName: active.name })
         setStatus('off')
         return
       }
-      const remote = await readRemote(existing.id, token)
-      // One folder, one profile: a profile with another name is never linked or merged without being asked.
-      if (remote.doc.settings.name.trim().toLowerCase() !== active.name.trim().toLowerCase()) {
-        setPending({ kind: 'other', profileId: active.id, file: remote.file, doc: remote.doc, folder, archiveId, localName: active.name })
+      await openProfile(active, await readRemote(existing.id, token), folder, archiveRef, token)
+    } catch (cause) {
+      fail(cause)
+    }
+  }
+
+  /**
+   * File flow: the athlete ticks the profile file and the archive in the Drive chooser. Under `drive.file` only
+   * what is picked can be read, so a folder is no use. A file that was picked alone gets a window that says what that loads.
+   */
+  const linkFiles = async () => {
+    try {
+      const begun = await beginLink()
+      if (!begun) return
+      const { active, token } = begun
+      const picked = await pickDriveFiles(token, 'Choose the profile file and the archive')
+      if (picked.length === 0) {
         setStatus('off')
         return
       }
-      if (!hasLocalPlanner(active.id)) {
-        // Nothing to lose here: link and merge, which loads the file's data into this profile.
-        commit(setDriveLink(bookRef.current, active.id, driveLinkOf(remote.file, folder, archiveId, null)), true)
-        await runSync(true, true)
-        if (!syncOk.current) return
-        await settleArchive(token)
-        // The profile came from the folder. The window says whether its archive came with it, since without one it has no activities.
-        setMessage(null)
-        setPending({ kind: 'loaded', profileName: remote.doc.settings.name, folderName: folder.name, archive: Boolean(activeProfile(bookRef.current).drive?.archiveId) })
+      const { profile: profileItem, archive: archiveItem } = classifyPicked(picked)
+      if (!profileItem && !archiveItem) {
+        setStatus('off')
+        setMessage(`None of the picked files is an AsphaltBurner file. Pick "${PROFILE_FILE}" and "${ARCHIVE_FILE}".`)
         return
       }
-      setPending({
-        kind: 'profile',
-        profileId: active.id,
-        file: remote.file,
-        doc: remote.doc,
-        folder,
-        archiveId,
-        local: { sessions: loadPlan(active.id).length, plans: loadBook(active.id).plans.length },
-        remote: { sessions: remote.doc.sessions.length, plans: remote.doc.plans.length },
-      })
-      setStatus('off')
+      const archiveFile = archiveItem ? await getFile(archiveItem.id, token) : null
+      if (!profileItem && archiveFile) {
+        // Archive alone: it holds activities only. This device can take them and create its profile file, or the athlete picks both files.
+        const archive = await readArchive(await downloadFile(archiveFile.id, token))
+        setPending({ kind: 'archiveOnly', profileId: active.id, file: archiveFile, archive, canCreate: !hasLocalPlanner(active.id) })
+        setStatus('off')
+        return
+      }
+      const remote = await readRemote(profileItem!.id, token)
+      // The folder of a file the athlete picked alone is usually invisible to the app: its name stays empty and the card shows "not shown".
+      const folder = { id: '', name: (await folderOf(remote.file.id, token).catch(() => null))?.name ?? '' }
+      const archiveRef: ArchiveRef = { id: archiveFile?.id ?? null, version: archiveFile?.version ?? null }
+      if (!archiveFile) {
+        // Profile alone: the window says that only the profile history is loaded.
+        setPending({ kind: 'profileOnly', profileId: active.id, file: remote.file, doc: remote.doc, folder })
+        setStatus('off')
+        return
+      }
+      await openProfile(active, remote, folder, archiveRef, token)
     } catch (cause) {
       fail(cause)
     }
@@ -396,10 +517,14 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   const answer = async (choice: PromptChoice) => {
     const current = pending
     setPending(null)
-    if (!current || current.kind === 'loaded') return
+    if (!current || current.kind === 'loaded' || current.kind === 'fresh') return
     if (choice === 'cancel') {
       setStatus(activeProfile(bookRef.current).drive ? 'saved' : 'off')
-      setMessage(current.kind === 'archive' ? 'The archive was left as it is.' : 'Nothing was linked. This device keeps its data.')
+      setMessage('Nothing was linked. This device keeps its data.')
+      return
+    }
+    if (choice === 'again') {
+      await linkFiles()
       return
     }
     setStatus('syncing')
@@ -408,24 +533,37 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
       setSignedIn(true)
       if (current.kind === 'missing') {
         if (choice === 'new') await eraseDevice(current.profileId)
-        await saveNew(current.profileId, current.folder, current.archiveId, token)
+        await saveNew(current.profileId, current.folder, { id: current.archiveId, version: current.archiveVersion }, token)
+        // The empty profile is saved: the window says how to bring the history back.
+        if (choice === 'new') setPending({ kind: 'fresh', folderName: current.folder.name })
         return
       }
-      if (current.kind === 'archive') {
-        await restoreFrom(current.archiveId, choice === 'merge' ? 'merge' : 'replace', token)
-        setStatus('saved')
-        setMessage(choice === 'merge' ? 'Archive merged: only the activities missing here were added.' : 'Archive replaced: all activities were reloaded from Drive.')
+      if (current.kind === 'profileOnly') {
+        // Only the profile history comes: plans, sessions, week blocks and settings. The archive is created on the first backup.
+        await openProfile(activeProfile(bookRef.current), { file: current.file, doc: current.doc }, current.folder, { id: null, version: null }, token)
+        return
+      }
+      if (current.kind === 'archiveOnly') {
+        // Only the activities come. The profile file is created in a folder the athlete picks, and the archive is linked to it.
+        const folder = await pickDrive(token, { mode: 'folder', title: 'Choose the folder for the profile file' })
+        if (!folder) {
+          setStatus('off')
+          setMessage('Nothing was loaded. Pick a folder to create the profile file.')
+          return
+        }
+        // saveNew settles the archive: an empty device loads it, a device with activities merges it.
+        await saveNew(current.profileId, folder, { id: current.file.id, version: current.file.version }, token)
         return
       }
       if (choice === 'replace') {
         // The file wins: this device's planner data is replaced by the file's.
         applyDoc(current.profileId, current.doc)
-        const linkedBook = setDriveLink(bookRef.current, current.profileId, driveLinkOf(current.file, current.folder, current.archiveId, current.file.version))
+        const linkedBook = setDriveLink(bookRef.current, current.profileId, driveLinkOf(current.file, current.folder, current.archiveId, current.file.version, current.archiveVersion))
         commit(applySettings(linkedBook, current.profileId, current.doc.settings, current.doc.settings.settingsAt), true)
         callbacks.current.onPulled()
       } else {
         // Merge: link without a known version, so the sync pulls the file, merges by item, and pushes the result.
-        commit(setDriveLink(bookRef.current, current.profileId, driveLinkOf(current.file, current.folder, current.archiveId, null)), true)
+        commit(setDriveLink(bookRef.current, current.profileId, driveLinkOf(current.file, current.folder, current.archiveId, null, current.archiveVersion)), true)
         await runSync(true, true)
         if (!syncOk.current) return
       }
@@ -475,16 +613,14 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   }
 
   const backupArchive = async () => {
-    const active = activeProfile(bookRef.current)
-    const link = active.drive
-    if (!link) return
+    if (!activeProfile(bookRef.current).drive) return
     setStatus('syncing')
     setMessage(null)
     try {
       const token = await getAccessToken(true)
       setSignedIn(true)
-      const note = await uploadArchive(active, link, token)
-      if (!note) throw new Error('Import the Strava zip on this device first. A backup needs the original file.')
+      const note = await writeArchive(token, true)
+      if (!note) throw new Error(callbacks.current.snapshot().activities.length === 0 ? 'This device has no activities to back up. Import a Strava or Garmin zip first.' : 'No folder was chosen, so the archive was not saved.')
       setStatus('saved')
       setMessage(note)
     } catch (cause) {
@@ -492,46 +628,27 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
     }
   }
 
-  const restoreArchive = async () => {
+  const clearLocal = async () => {
     const active = activeProfile(bookRef.current)
-    const link = active.drive
-    if (!link) return
-    setStatus('syncing')
-    setMessage(null)
-    try {
-      const token = await getAccessToken(true)
-      setSignedIn(true)
-      const restored = link.canEdit ? 'saved' : 'readonly'
-      let archiveId = link.archiveId
-      if (!archiveId) {
-        const picked = await pickDrive(token, { mode: 'file', mimeType: 'application/zip', title: 'Choose the Strava archive (zip)' })
-        if (!picked) {
-          setStatus(restored)
-          return
-        }
-        archiveId = picked.id
-        commit(setDriveLink(bookRef.current, active.id, { ...link, archiveId }), true)
-      }
-      if (activityCount.current === 0) {
-        // Nothing here to keep or merge: load it.
-        await restoreFrom(archiveId, 'replace', token)
-        setStatus(restored)
-        setMessage('Archive restored.')
-        return
-      }
-      setPending({ kind: 'archive', archiveId, folderName: link.folderName ?? 'Drive' })
-      setStatus(restored)
-    } catch (cause) {
-      fail(cause)
-    }
+    await eraseDevice(active.id)
+    dirty.current = false
+    setPending(null)
+    setStatus('off')
+    setMessage('Data cleared on this device. Drive files were not changed.')
   }
 
-  /** Removes the link only. This device keeps its copy and Drive keeps its file. */
-  const unlink = () => {
+  /** Signs the Google account out of this tab and removes the file link of this profile, so the next account starts clean. Local data stays. */
+  const logOut = () => {
     const active = activeProfile(bookRef.current)
+    clearSession()
+    resetWelcome()
+    dirty.current = false
+    setSignedIn(false)
+    setEmail(null)
+    setPending(null)
     commit(setDriveLink(bookRef.current, active.id, null), true)
     setStatus('off')
-    setMessage('Unlinked. This device keeps its copy, Drive keeps the file.')
+    setMessage('Logged out. Data stays in this browser.')
   }
 
   const value: DriveValue = {
@@ -542,15 +659,16 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
     signedIn,
     email,
     signIn,
+    linkFiles,
     saveToDrive,
     changeFolder,
     prompt: pending ? viewOf(pending) : null,
     answer,
-    archiveHint: linked && linked.canEdit && !linked.archiveId && hasZip !== null ? (hasZip ? ARCHIVE_TODO : NO_ARCHIVE) : null,
+    archiveHint: linked && linked.canEdit && !linked.archiveId && ready ? (activities.length > 0 ? ARCHIVE_TODO : NO_ARCHIVE) : null,
     syncNow: () => runSync(true, true),
     backupArchive,
-    restoreArchive,
-    unlink,
+    logOut,
+    clearLocal,
   }
 
   return <DriveContext.Provider value={value}>{children}</DriveContext.Provider>

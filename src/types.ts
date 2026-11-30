@@ -22,8 +22,8 @@ export type Activity = {
   avgHr: number | null
   track: [number, number][]
   stream: StreamPoint[]
-  /** Missing on rows saved before connectors existed; those count as zip. */
-  source?: 'zip' | 'garmin'
+  /** Missing on rows saved before connectors existed; those count as zip. `garmin` comes from the live Garmin sync, `garmin-export` from a Garmin export zip; a live row replaces an export row with the same id. */
+  source?: 'zip' | 'garmin' | 'garmin-export'
 }
 
 export type GarminState = {
@@ -43,8 +43,11 @@ export type ImportReport = {
   tracks: number
   skipped: number
   unreadable: number
-  source: 'zip' | 'sample'
+  source: 'zip' | 'garmin' | 'sample'
 }
+
+/** Who an export belongs to, when the export says. It fills a profile that was never edited and is never kept in the archive. */
+export type ImportedUser = { name: string | null; maxHr: number | null }
 
 export type RangeId = '4w' | '12w' | '12m' | 'all' | 'custom'
 export type MetricId = 'km' | 'h' | 'sessions' | 'elev'
