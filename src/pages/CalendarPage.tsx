@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PAGE_INNER } from '../components/layout'
+import { OpenIcon } from '../components/icons'
 import { MonthCalendar } from '../components/MonthCalendar'
 import { SessionView } from '../components/SessionView'
 import { SportIcon } from '../components/SportIcon'
@@ -87,7 +88,6 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
       <div className={`${PAGE_INNER} mt-4 flex flex-col gap-4`}>
         {ready && activities.length === 0 ? <p className="text-sm text-[#9AA3B5]">No activity found</p> : null}
         {selectedDay && selectedDay.sessions.length > 0 ? <DaySessions day={selectedDay} onOpen={setDetailId} /> : null}
-        <p className="text-xs text-[#8A93A6]">Weeks run Monday to Sunday. Week totals include days from neighbouring months. Month totals do not.</p>
       </div>
     </div>
   )
@@ -108,27 +108,34 @@ function DaySessions({ day, onOpen }: { day: DayCell; onOpen: (id: string) => vo
           const stamp = new Date(activity.date)
           const time = Number.isNaN(stamp.getTime()) ? '' : stamp.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
           return (
-            <li key={activity.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div>
+            <li key={activity.id} className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">{activity.name}</p>
-                <p className="mt-1 flex items-center gap-2 text-xs text-[#9AA3B5]">
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#9AA3B5]">
                   <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
-                  {SPORT_LABEL[activity.sport]}
-                  {time ? ` · ${time}` : ''}
-                  {activity.track.length < 2 ? ' · no GPS track' : ''}
-                </p>
-              </div>
-              <div className="flex items-center gap-4">
-                <p className="text-right text-xs text-[#C5CAD3]">
-                  <span className="cal-num block text-sm font-semibold text-[#E8EAF0]">{formatDistance(activity.distanceM)}</span>
                   <span>
-                    {formatDuration(activity.movingSec)} · {formatPaceOrSpeed(activity)} · {Math.round(activity.elevationM)} m
+                    {SPORT_LABEL[activity.sport]}
+                    {time ? ` · ${time}` : ''}
+                    {` · ${Math.round(activity.elevationM)} m`}
+                    {activity.track.length < 2 ? ' · no GPS track' : ''}
                   </span>
                 </p>
-                <button type="button" onClick={() => onOpen(activity.id)} className="rounded-xl bg-[#E8EAF0] px-3 py-2 text-sm font-semibold text-[#0B0D12]">
-                  Details
-                </button>
               </div>
+              <p className="shrink-0 text-right text-xs text-[#9AA3B5]">
+                <span className="cal-num block text-sm font-semibold text-[#E8EAF0]">{formatDistance(activity.distanceM)}</span>
+                <span className="whitespace-nowrap">
+                  {formatDuration(activity.movingSec)} · {formatPaceOrSpeed(activity)}
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() => onOpen(activity.id)}
+                aria-label={`Open ${activity.name}`}
+                title="Open session"
+                className="-mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#9AA3B5] transition-colors hover:bg-white/10 hover:text-[#E8EAF0]"
+              >
+                <OpenIcon size={18} />
+              </button>
             </li>
           )
         })}

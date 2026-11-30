@@ -7,7 +7,6 @@ import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
 import { formatWhen } from '../lib/format'
 import {
-  CLASS_LABEL,
   buildSpeedProfile,
   curveRows,
   distanceLabel,
@@ -22,7 +21,6 @@ import type { Activity } from '../types'
 
 type Front = 'records' | 'efforts'
 
-const CLASS_ORDER: DistanceClass[] = ['short', 'intermediate', 'long', 'veryLong']
 const CLASS_COLOR: Record<DistanceClass, string> = {
   short: '#fb7185',
   intermediate: '#f9a8d4',
@@ -83,8 +81,6 @@ function RecordsCard({
   compact: boolean
   onPick?: (meters: number) => void
 }) {
-  const counts = { short: 0, intermediate: 0, long: 0, veryLong: 0 }
-  for (const record of records) counts[record.klass] += 1
   const yDomain = paceDomain(rows)
   const xDomain = meterDomain(rows)
 
@@ -149,31 +145,6 @@ function RecordsCard({
             </div>
           )}
         </ChartFrame>
-      ) : null}
-      {!compact && anchor && records.length > 0 ? (
-        <>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#9AA3B5]">
-            <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-[#7dd3fc]" />Curve implied by the {anchor.label}</span>
-            <span className="flex items-center gap-2">
-              <span className="h-2 w-8 rounded-sm bg-gradient-to-r from-[#15803d] to-[#9f1239]" />
-              1.04–1.08 envelope
-            </span>
-            <span>faster than predicted</span>
-            <span>slower</span>
-            <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: AMBER }} />Outside</span>
-            <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full border border-white" />Anchor</span>
-            {CLASS_ORDER.map((klass) => (
-              <span key={klass} className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: CLASS_COLOR[klass] }} />
-                {CLASS_LABEL[klass]} {counts[klass] || '—'}
-              </span>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-white/40">
-            Above the curve is slower than the anchor. The curve stops at the distances you raced.
-            {records.length < 2 ? ' One distance so far, so there is no curve yet.' : ''}
-          </p>
-        </>
       ) : null}
     </section>
   )

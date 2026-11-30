@@ -16,7 +16,7 @@ type Props = {
 /** `null` is a new plan; an id edits that plan. Undefined keeps the form closed. */
 type FormTarget = string | null | undefined
 
-/** Dropdown to choose the plan, with an edit icon on the current plan and on each row. */
+/** Dropdown to choose the plan, with an edit icon on each row. */
 export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, onDelete }: Props) {
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState<FormTarget>(undefined)
@@ -57,10 +57,6 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
         {race ? <span className="hidden shrink-0 whitespace-nowrap text-xs text-[#9AA3B5] md:inline">· {race}</span> : null}
         <ChevronDown />
       </button>
-      <IconButton label={`Edit ${current.name}`} onClick={() => setForm(current.id)}>
-        <PencilIcon />
-      </IconButton>
-
       {open ? (
         <div className="absolute right-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-[#1E2330] bg-[#10131A] p-1.5 shadow-xl">
           <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">Plans</p>
