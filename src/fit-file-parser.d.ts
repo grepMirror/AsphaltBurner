@@ -14,8 +14,13 @@ declare module 'fit-file-parser' {
     cadence?: number
   }
 
+  export type FitSession = {
+    start_time?: Date | string
+  }
+
   export type FitData = {
     records?: FitRecord[]
+    sessions?: FitSession[]
   }
 
   export default class FitParser {

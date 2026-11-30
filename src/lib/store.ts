@@ -62,15 +62,7 @@ export async function clearBundle(key: string = SHARED_KEY): Promise<void> {
   await request('readwrite', (store) => store.delete(key))
 }
 
-/** The Strava zip as it was imported. Kept so the archive can be backed up to Drive without media. */
-export async function saveZip(blob: Blob, key: string = SHARED_KEY): Promise<void> {
-  await request('readwrite', (store) => store.put(blob, `zip:${key}`))
-}
-
-export async function loadZip(key: string = SHARED_KEY): Promise<Blob | null> {
-  return (await request<Blob | undefined>('readonly', (store) => store.get(`zip:${key}`))) ?? null
-}
-
+/** Earlier versions kept the imported Strava zip here. It is no longer written; this only removes what they left. */
 export async function clearZip(key: string = SHARED_KEY): Promise<void> {
   await request('readwrite', (store) => store.delete(`zip:${key}`))
 }

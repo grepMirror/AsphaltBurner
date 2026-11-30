@@ -87,7 +87,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
         </h1>
       </header>
 
-      {report && report.source === 'zip' ? (
+      {report && (report.source === 'zip' || report.source === 'garmin') ? (
         <p className="mb-4 text-sm text-white/55">
           {report.sessions} sessions · {report.tracks} with a map
           {report.skipped ? ` · ${report.skipped} files skipped` : ''}

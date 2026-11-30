@@ -1,9 +1,12 @@
+import JSZip from 'jszip'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { localDayKey } from './calendar'
+import { isGarminRow, mergeActivities, type AppArchive } from './drive/appArchive'
 import { connectGarmin as createGarminState, syncGarmin as runGarminSync } from './garmin'
-import { clearBundle, clearGarmin, clearZip, loadBundle, loadGarmin, loadZip, saveBundle, saveGarmin, saveZip, type SavedBundle } from './store'
+import { isGarminZip, readGarminZip } from './garminArchive'
+import { clearBundle, clearGarmin, clearZip, loadBundle, loadGarmin, saveBundle, saveGarmin, type SavedBundle } from './store'
 import { readStravaZip, type ImportProgress } from './strava'
-import type { Activity, GarminState, ImportReport } from '../types'
+import type { Activity, GarminState, ImportedUser, ImportReport } from '../types'
 
 type ActivitiesContextValue = {
   ready: boolean
@@ -11,13 +14,18 @@ type ActivitiesContextValue = {
   report: ImportReport | null
   progress: ImportProgress | null
   error: string | null
-  importFile: (file: File | undefined) => void
+  /** Reads a Strava or Garmin export zip into the activities of the active profile. Resolves true when it was imported. */
+  importFile: (file: File | undefined) => Promise<boolean>
   /**
-   * Reads a Strava zip blob into the activities of the active profile.
-   * `replace` (default) reloads everything, like a zip import. `merge` only adds the activities whose date and name are not here yet.
+   * Loads the activities of a Drive archive into the active profile.
+   * `replace` (default) reloads them all. `merge` only adds the activities that are not here yet.
    */
-  importArchive: (file: Blob, mode?: 'merge' | 'replace') => Promise<void>
-  /** Removes the activities and the stored zip. Resolves once they are gone. */
+  loadArchive: (archive: AppArchive, mode?: 'merge' | 'replace') => Promise<void>
+  /** The activities as they are right now, even in the middle of an import. */
+  snapshot: () => SavedBundle
+  /** Counts the changes the activities got from an import or a Garmin sync. Not the load from this device, nor an archive loaded from Drive. */
+  revision: number
+  /** Removes the activities. Resolves once they are gone. */
   clear: () => Promise<void>
   /** Garmin login of the active profile. */
   garmin: GarminState | null
@@ -33,11 +41,11 @@ type ActivitiesContextValue = {
 
 const ActivitiesContext = createContext<ActivitiesContextValue | null>(null)
 
-/** Days that have a zip session. Garmin rows on those days are never loaded or kept. */
+/** Days that have a zip session. Garmin rows (live or from an export) on those days are never loaded or kept. */
 function zipDaysOf(activities: Activity[]): Set<string> {
   const days = new Set<string>()
   for (const activity of activities) {
-    if (activity.source === 'garmin') continue
+    if (isGarminRow(activity)) continue
     const day = localDayKey(activity.date)
     if (day) days.add(day)
   }
@@ -48,7 +56,20 @@ function zipDaysOf(activities: Activity[]): Set<string> {
  * Activities of the profile, read from the bundle under `bundleKey`. The Garmin login is kept under
  * `profileId`, which picks the one that is loaded, shown and synced.
  */
-export function ActivitiesProvider({ profileId, profileIds, bundleKey, children }: { profileId: string; profileIds: string[]; bundleKey: string; children: ReactNode }) {
+export function ActivitiesProvider({
+  profileId,
+  profileIds,
+  bundleKey,
+  onUser,
+  children,
+}: {
+  profileId: string
+  profileIds: string[]
+  bundleKey: string
+  /** Who an imported export belongs to. The app uses it once, to fill a profile that was never edited. */
+  onUser?: (user: ImportedUser) => void
+  children: ReactNode
+}) {
   const [ready, setReady] = useState(false)
   const [activities, setActivities] = useState<Activity[]>([])
   const [report, setReport] = useState<ImportReport | null>(null)
@@ -69,11 +90,17 @@ export function ActivitiesProvider({ profileId, profileIds, bundleKey, children 
   const droppedRef = useRef(new Set<string>())
   profileIdsRef.current = profileIds
   bundleKeyRef.current = bundleKey
+  const onUserRef = useRef(onUser)
+  onUserRef.current = onUser
 
-  const persist = useCallback(async (next: SavedBundle) => {
+  const [revision, setRevision] = useState(0)
+
+  /** `counts` is false for what came from Drive: it is already there, so it must not trigger a write back. */
+  const persist = useCallback(async (next: SavedBundle, counts = true) => {
     bundleRef.current = next
     setActivities(next.activities)
     setReport(next.report)
+    if (counts) setRevision((value) => value + 1)
     await saveBundle(next, bundleKeyRef.current)
   }, [])
 
@@ -97,8 +124,9 @@ export function ActivitiesProvider({ profileId, profileIds, bundleKey, children 
     try {
       await runGarminSync(state, {
         zipDays: zipDaysOf(bundleRef.current.activities),
-        known: new Set(bundleRef.current.activities.map((activity) => activity.id)),
-        add: (batch) => persist({ activities: [...bundleRef.current.activities, ...batch], report: bundleRef.current.report }),
+        // Only live rows count as known: a row from a Garmin export with the same id is replaced by the live one.
+        known: new Set(bundleRef.current.activities.filter((activity) => activity.source === 'garmin').map((activity) => activity.id)),
+        add: (batch) => persist({ activities: mergeActivities(bundleRef.current.activities, batch), report: bundleRef.current.report }),
         saveState: (next) => saveGarminState(id, next),
       })
     } catch (cause) {
@@ -160,55 +188,75 @@ export function ActivitiesProvider({ profileId, profileIds, bundleKey, children 
     }
   }, [profileId, ready, runSync])
 
-  /** The zip replaces the archive of the active profile. Garmin rows survive only on days the zip does not cover. */
-  const importArchive = useCallback(
-    async (file: Blob, mode: 'merge' | 'replace' = 'replace') => {
-      const key = bundleKeyRef.current
-      try {
-        const result = await readStravaZip(file, setProgress, 'zip')
-        if (mode === 'merge') {
-          // Same date and name means the activity is already here: it stays as it is, only the missing ones are added.
-          const idOf = (activity: Activity) => `${activity.date}|${activity.name}`
-          const known = new Set(bundleRef.current.activities.map(idOf))
-          const added = result.activities.filter((activity) => !known.has(idOf(activity)))
-          // The zip kept on this device is the source of backups: keep it, unless there is none yet.
-          if (!(await loadZip(key))) await saveZip(file, key)
-          await persist({ activities: [...bundleRef.current.activities, ...added], report: bundleRef.current.report ?? result.report })
-          return
-        }
-        const zipDays = zipDaysOf(result.activities)
-        const kept = bundleRef.current.activities.filter((activity) => {
-          if (activity.source !== 'garmin') return false
-          const day = localDayKey(activity.date)
-          return day !== null && !zipDays.has(day)
-        })
-        await saveZip(file, key)
-        await persist({ activities: [...result.activities, ...kept], report: result.report })
-      } finally {
-        setProgress(null)
+  /** Rows of the bundle that a set of incoming rows does not replace: Garmin rows on days the incoming zip rows do not cover. */
+  const keptGarmin = (incoming: Activity[]) => {
+    const zipDays = zipDaysOf(incoming)
+    const ids = new Set(incoming.map((activity) => activity.id))
+    return bundleRef.current.activities.filter((activity) => {
+      if (!isGarminRow(activity) || ids.has(activity.id)) return false
+      const day = localDayKey(activity.date)
+      return day !== null && !zipDays.has(day)
+    })
+  }
+
+  const loadArchive = useCallback(
+    async (archive: AppArchive, mode: 'merge' | 'replace' = 'replace') => {
+      if (mode === 'merge') {
+        await persist({ activities: mergeActivities(bundleRef.current.activities, archive.activities), report: bundleRef.current.report ?? archive.report }, false)
+        return
       }
+      await persist({ activities: [...archive.activities, ...keptGarmin(archive.activities)], report: archive.report }, false)
     },
     [persist],
   )
 
+  /** A Strava zip replaces the activities of the active profile. Garmin rows survive only on days the zip does not cover. */
+  const importStrava = useCallback(
+    async (file: File) => {
+      const result = await readStravaZip(file, setProgress, 'zip')
+      await persist({ activities: [...result.activities, ...keptGarmin(result.activities)], report: result.report })
+      onUserRef.current?.(result.user)
+    },
+    [persist],
+  )
+
+  /** A Garmin export adds its sessions to the ones here. Days a Strava zip covers are skipped, like in the live sync. */
+  const importGarmin = useCallback(
+    async (zip: JSZip) => {
+      const result = await readGarminZip(zip, setProgress)
+      const zipDays = zipDaysOf(bundleRef.current.activities)
+      const added = result.activities.filter((activity) => {
+        const day = localDayKey(activity.date)
+        return day === null || !zipDays.has(day)
+      })
+      await persist({ activities: mergeActivities(bundleRef.current.activities, added), report: bundleRef.current.report ?? result.report })
+      onUserRef.current?.(result.user)
+    },
+    [persist],
+  )
+
+  /** Resolves true when the zip was imported, false when it was refused (the reason is in `error`). */
   const importFile = useCallback(
-    (file: File | undefined) => {
-      if (!file) return
+    async (file: File | undefined): Promise<boolean> => {
+      if (!file) return false
       if (!file.name.toLowerCase().endsWith('.zip')) {
-        setError('Choose a Strava export .zip file.')
-        return
+        setError('Choose a Strava or Garmin export .zip file.')
+        return false
       }
       setError(null)
       setProgress({ done: 0, total: 1, label: 'Opening zip' })
-      void importArchive(file)
-        .catch((cause: unknown) => {
-          setError(cause instanceof Error ? cause.message : 'The zip could not be read.')
-        })
-        .finally(() => {
-          setProgress(null)
-        })
+      try {
+        const zip = await JSZip.loadAsync(file)
+        await (isGarminZip(zip) ? importGarmin(zip) : importStrava(file))
+        return true
+      } catch (cause: unknown) {
+        setError(cause instanceof Error ? cause.message : 'The zip could not be read.')
+        return false
+      } finally {
+        setProgress(null)
+      }
     },
-    [importArchive],
+    [importGarmin, importStrava],
   )
 
   const clear = useCallback(async () => {
@@ -261,7 +309,9 @@ export function ActivitiesProvider({ profileId, profileIds, bundleKey, children 
         progress,
         error,
         importFile,
-        importArchive,
+        loadArchive,
+        snapshot: () => bundleRef.current,
+        revision,
         clear,
         garmin,
         garminSyncing: syncingId === profileId,

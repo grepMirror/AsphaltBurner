@@ -9,9 +9,11 @@ import { PlannerPage } from './pages/PlannerPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { activeProfile, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
 import { DrivePrompt } from './components/DrivePrompt'
+import { DriveWelcome } from './components/DriveWelcome'
 import { DriveProvider, useDrive, type DriveStatus } from './lib/drive/DriveProvider'
 import { noteChange, removePlannerData } from './lib/profileData'
 import { bundleKeyOf, clearBundle, clearGarmin, clearZip } from './lib/store'
+import type { ImportedUser } from './types'
 
 /** One profile only. A device that still has several keeps the first and deletes the data of the others. */
 function loadSingleProfile(): ProfileBook {
@@ -78,8 +80,17 @@ export function App() {
     if (!silent) noteChange(saved.activeId)
   }
 
+  /** An export knows its owner. Only a profile whose name and heart rate were never edited takes them. */
+  const seedProfile = (user: ImportedUser) => {
+    const profile = activeProfile(book)
+    if (profile.settingsAt) return
+    let next = renameProfile(book, profile.id, user.name ?? '')
+    if (user.maxHr) next = updateHr(next, profile.id, { maxHr: user.maxHr })
+    if (next !== book) changeBook(next)
+  }
+
   return (
-    <ActivitiesProvider profileId={book.activeId} profileIds={book.profiles.map((profile) => profile.id)} bundleKey={bundleKeyOf(activeProfile(book))}>
+    <ActivitiesProvider profileId={book.activeId} profileIds={book.profiles.map((profile) => profile.id)} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
       <DriveProvider book={book} onBook={changeBook} onPulled={() => setRevision((value) => value + 1)}>
         <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} />
       </DriveProvider>
@@ -179,6 +190,7 @@ function Shell({
         />
       ) : null}
       <DrivePrompt />
+      <DriveWelcome />
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-white/10 bg-black/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {nav(true)}
       </nav>
