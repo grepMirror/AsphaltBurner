@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import { PAGE_INNER } from './layout'
-import { Collapse } from './Collapse'
 import { SportIcon } from './SportIcon'
 import type { DayCell, MonthCalendar as MonthModel } from '../lib/calendar'
+import { HARD_SHARE, MEDIUM_SHARE } from '../lib/intensity'
 import { SPORTS, SPORT_LABEL } from '../lib/format'
 import type { Sport } from '../types'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+/** A horizontal swipe changes the month when it is at least this long, and clearly more sideways than vertical. */
+const SWIPE_MIN_PX = 56
 
 type MonthCalendarProps = {
   model: MonthModel
@@ -29,25 +32,66 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
       return next
     })
   }
+  // Direction of the last month change, so the weeks slide in from the matching side.
+  const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
+  const goPrev = () => {
+    setSlide('prev')
+    onPrev()
+  }
+  const goNext = () => {
+    setSlide('next')
+    onNext()
+  }
+  const goToday = () => {
+    setSlide(null)
+    onToday()
+  }
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const onTouchStart = (event: TouchEvent) => {
+    const touch = event.touches[0]
+    touchStart.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY } : null
+  }
+  const onTouchEnd = (event: TouchEvent) => {
+    const start = touchStart.current
+    const touch = event.changedTouches[0]
+    touchStart.current = null
+    if (!start || !touch) return
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    // Swiping left brings the next month, swiping right the previous one.
+    if (dx < 0) goNext()
+    else goPrev()
+  }
+
+  // "November 2026": the year is shown softer than the month.
+  const titleParts = /^(.*\S)\s+(\d{4})$/.exec(model.title)
+  const monthName = titleParts ? titleParts[1] : model.title
+  const year = titleParts ? titleParts[2] : ''
   return (
     <div className={`${PAGE_INNER} flex flex-col gap-4 sm:gap-7`}>
-      <div className="flex flex-wrap items-center justify-between gap-3 sm:items-end sm:gap-5">
-        <h1 className="font-display text-[26px] font-semibold leading-none tracking-tight sm:text-[44px]">{model.title}</h1>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:items-end sm:gap-5">
+        <h1 className="font-display text-2xl font-semibold leading-none tracking-tight sm:text-[44px]">
+          {monthName}
+          {year ? <span className="ml-2 font-medium text-white/35">{year}</span> : null}
+        </h1>
+        <div className="flex items-center gap-2">
           {actions}
-          <button type="button" className="cal-btn grid h-10 w-10 place-items-center rounded-xl border border-[#262C3B] bg-[#12161E] p-0 text-[#E8EAF0] sm:h-11 sm:w-11" onClick={onPrev} aria-label="Previous month">
-            <Chevron direction="left" />
-          </button>
-          <button type="button" className="cal-btn h-10 rounded-xl border border-[#262C3B] bg-[#12161E] px-3 text-sm font-semibold text-[#E8EAF0] sm:h-11 sm:px-5" onClick={onToday}>
-            Today
-          </button>
-          <button type="button" className="cal-btn grid h-10 w-10 place-items-center rounded-xl border border-[#262C3B] bg-[#12161E] p-0 text-[#E8EAF0] sm:h-11 sm:w-11" onClick={onNext} aria-label="Next month">
-            <Chevron direction="right" />
-          </button>
+          <div role="group" aria-label="Change month" className="flex items-center rounded-full border border-[#262C3B] bg-[#12161E] p-0.5">
+            <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-[#E8EAF0] sm:h-11 sm:w-11" onClick={goPrev} aria-label="Previous month">
+              <Chevron direction="left" />
+            </button>
+            <button type="button" className="cal-btn h-9 rounded-full px-2.5 text-sm font-semibold text-[#E8EAF0] sm:h-11 sm:px-5" onClick={goToday}>
+              Today
+            </button>
+            <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-[#E8EAF0] sm:h-11 sm:w-11" onClick={goNext} aria-label="Next month">
+              <Chevron direction="right" />
+            </button>
+          </div>
         </div>
       </div>
 
-      <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-3">
+      <dl className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-3 text-center sm:justify-start sm:text-left">
         {model.tiles.map((tile) => (
           <div key={tile.label} className="flex flex-col">
             <dt className="text-[10px] uppercase tracking-[0.12em] text-[#9AA3B5]">{tile.label}</dt>
@@ -59,39 +103,23 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
         ))}
       </dl>
 
-      <div className={`cal-board cal-pad flex flex-col gap-3 rounded-[22px] border border-[#1E2330] bg-[#10131A] p-[22px] sm:gap-[18px] ${showTotals ? '' : 'is-totals-hidden'}`}>
-        <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <Collapse label="Legend" className="order-last w-full lg:order-none lg:w-auto">
-        <div className="flex flex-wrap items-center gap-x-[18px] gap-y-2 pb-1 lg:pb-0">
-          {model.legend.map((item) => (
-            <div key={item.id} className="flex items-center gap-2 text-[13px]">
-              <span className="flex h-5 w-[30px] items-end justify-center gap-0.5 rounded-md pb-1" style={{ background: item.bg, color: item.fg }}>
-                <span className="h-[5px] w-1 rounded-[1px] bg-current" style={{ opacity: item.bars[0] }} />
-                <span className="h-2 w-1 rounded-[1px] bg-current" style={{ opacity: item.bars[1] }} />
-                <span className="h-[11px] w-1 rounded-[1px] bg-current" style={{ opacity: item.bars[2] }} />
-              </span>
-              <span className="font-semibold">{item.name}</span>
-              <span className="text-[#9AA3B5]">{item.days === 1 ? '1 day' : `${item.days} days`}</span>
-            </div>
-          ))}
-          <div className="flex items-center gap-2 text-[13px]">
-            <span className="h-5 w-[30px] rounded-md border border-[#262C3B] bg-[#171B24]" />
-            <span className="font-semibold">Rest</span>
-            <span className="text-[#9AA3B5]">{model.restDays === 1 ? '1 day' : `${model.restDays} days`}</span>
-          </div>
-        </div>
-        </Collapse>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={showTotals}
-              onClick={toggleTotals}
-              className={`flex h-10 items-center gap-1.5 rounded-md px-3 text-xs sm:h-auto sm:px-2.5 sm:py-1 ${showTotals ? 'bg-sky-400/20 text-sky-200' : 'bg-white/5 text-white/55'}`}
-            >
-              Week totals
-            </button>
-            <SportFilter sports={sports} onToggle={onToggleSport} />
-          </div>
+      <div
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={() => (touchStart.current = null)}
+        className={`cal-board cal-pad touch-pan-y flex flex-col gap-3 rounded-[22px] border border-[#1E2330] bg-[#10131A] p-[22px] sm:gap-[18px] ${showTotals ? '' : 'is-totals-hidden'}`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            aria-pressed={showTotals}
+            onClick={toggleTotals}
+            title="Weeks run Monday to Sunday. Week totals include days from neighbouring months. Month totals do not."
+            className={`flex items-center rounded-md px-2.5 py-1.5 text-xs sm:py-1 ${showTotals ? 'bg-sky-400/20 text-sky-200' : 'bg-white/5 text-white/55'}`}
+          >
+            Week totals
+          </button>
+          <SportFilter sports={sports} onToggle={onToggleSport} />
         </div>
 
         <div className="cal-weekhead">
@@ -105,7 +133,7 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
           {showTotals ? <span /> : null}
         </div>
 
-        <div className="flex flex-col gap-2.5">
+        <div key={model.title} className={`flex flex-col gap-2.5 ${slide ? `cal-slide-${slide}` : ''}`}>
           {model.weeks.map((week) => (
             <div key={week.id} className="cal-week">
               <div className="cal-days">
@@ -129,7 +157,76 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
             </div>
           ))}
         </div>
+
+        <Legend items={model.legend} />
       </div>
+    </div>
+  )
+}
+
+const pct = (share: number) => `${Math.round(share * 100)}%`
+
+/**
+ * Easy, Medium, Hard and Rest as one control. Pressing it opens a single card above the legend that says how days are rated.
+ * The card closes on a second press, a press elsewhere, or Escape.
+ */
+function Legend({ items }: { items: MonthModel['legend'] }) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const cardId = useId()
+
+  useEffect(() => {
+    if (!open) return
+    const onPointer = (event: Event) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('touchstart', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('touchstart', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <div ref={rootRef} className="relative flex w-full justify-center">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={cardId}
+        aria-label="Legend: how days are rated"
+        onClick={() => setOpen((current) => !current)}
+        className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl px-2 py-1 text-xs hover:bg-white/5 sm:gap-x-5 sm:text-[13px] ${open ? 'bg-white/10' : ''}`}
+      >
+        {items.map((item) => (
+          <span key={item.id} className="flex items-center gap-1.5 sm:gap-2">
+            <span className="flex h-5 w-[30px] items-end justify-center gap-0.5 rounded-md pb-1" style={{ background: item.bg, color: item.fg }}>
+              <span className="h-[5px] w-1 rounded-[1px] bg-current" style={{ opacity: item.bars[0] }} />
+              <span className="h-2 w-1 rounded-[1px] bg-current" style={{ opacity: item.bars[1] }} />
+              <span className="h-[11px] w-1 rounded-[1px] bg-current" style={{ opacity: item.bars[2] }} />
+            </span>
+            <span className="font-semibold">{item.name}</span>
+          </span>
+        ))}
+        <span className="flex items-center gap-1.5 sm:gap-2">
+          <span className="h-5 w-[30px] rounded-md border border-[#262C3B] bg-[#171B24]" />
+          <span className="font-semibold">Rest</span>
+        </span>
+      </button>
+      {open ? (
+        <div id={cardId} role="note" className="absolute bottom-full left-1/2 z-30 mb-2 w-full max-w-xs -translate-x-1/2 rounded-xl border border-[#2A3140] bg-[#0B0E14] p-3 text-xs leading-relaxed text-white/70 shadow-xl">
+          <p className="text-[13px] font-semibold text-[#E8EAF0]">How days are rated</p>
+          <p className="mt-1">
+            From the time spent in your heart-rate zones. Hard: at least {pct(HARD_SHARE)} in zones 4–5. Medium: at least {pct(MEDIUM_SHARE)} in zone 3 or above. Easy: the rest. With several sessions, the hardest sets the day.
+          </p>
+          <p className="mt-2 text-white/55">The zones are set in the Profile page.</p>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -139,8 +236,8 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
   const style = { background: day.bg, color: day.fg, boxShadow: ring }
   const body = (
     <>
-      <div className="flex items-start justify-between gap-1">
-        <span className="text-[13px] font-semibold leading-none">{day.day}</span>
+      <div className="cal-head flex items-start justify-between gap-1">
+        <span className="cal-day text-[13px] font-semibold leading-none">{day.day}</span>
         {day.bars ? (
           <span className="cal-glyph flex h-3 items-end gap-0.5" title="Intensity">
             <span className="h-[5px] w-1 rounded-[1px] bg-current" style={{ opacity: day.bars[0] }} />
@@ -148,7 +245,7 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
             <span className="h-[11px] w-1 rounded-[1px] bg-current" style={{ opacity: day.bars[2] }} />
           </span>
         ) : (
-          <span />
+          <span className="cal-glyph" />
         )}
       </div>
       <div className="cal-icons flex flex-1 items-center justify-center gap-1">
@@ -156,7 +253,7 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
           <SportIcon key={sport} sport={sport} className={day.sports.length > 1 ? 'h-6 w-6' : 'cal-sport h-8 w-8'} />
         ))}
       </div>
-      <div className="flex items-end">
+      <div className="cal-kmrow flex items-end">
         <span className="cal-km">
           {day.km}
           {day.unit ? <small>{day.unit}</small> : null}
@@ -222,7 +319,7 @@ function SportFilter({ sports, onToggle }: { sports: Set<Sport>; onToggle: (spor
         </span>
       </button>
       {open ? (
-        <div role="dialog" aria-label="Activities" className="absolute left-0 z-30 mt-2 w-56 lg:left-auto lg:right-0 rounded-2xl border border-[#262C3B] bg-[#12161E] p-2 shadow-xl">
+        <div role="dialog" aria-label="Activities" className="absolute right-0 z-30 mt-2 w-56 rounded-2xl border border-[#262C3B] bg-[#12161E] p-2 shadow-xl">
           {SPORTS.map((sport) => {
             const on = sports.has(sport)
             return (
