@@ -268,6 +268,7 @@ function PaceCard({
               <li>A pace is drawn only when this period has at least 20 samples and both periods have at least 3 different runs. Under 60 seconds the line fades and the band stays off.</li>
               <li>Slower than 8:00/km, and the thin fast tail, stay off unless All speeds is on.</li>
               <li>The beats-per-km/h figure fits bins with at least 60 seconds, weighted by raw time, so a long run can still pull it after the quarter cap.</li>
+              <li>Zoom: drag a pace range. On touch, pinch to zoom and double-tap to reset.</li>
               <li>No correction for hills, heat, or fatigue. A session with no FIT file is missing.</li>
             </ul>
           </ChartNote>
@@ -384,11 +385,6 @@ function PaceCard({
             ) : null}
             <span className="ml-auto">Pace on top · km/h below</span>
           </div>
-          <p className="mt-2 text-xs text-white/40">
-            {!allSpeeds ? 'Slower than 8:00/km and the thin fast tail are hidden. ' : null}
-            A pace needs 20 samples now and 3 runs on both sides. One run counts for at most a quarter of the time.{' '}
-            {coarse ? 'Pinch to zoom. Double-tap to reset.' : 'Drag a pace range to zoom.'}
-          </p>
         </>
       ) : null}
     </section>
