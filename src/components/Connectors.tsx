@@ -20,7 +20,7 @@ export function ConnectorsPanel() {
 
   return (
     <div>
-      {online === false ? <p className="mb-3 text-xs text-red-200">Backend is not running. Connectors need it. Zip import still works.</p> : null}
+      {online === false ? <p className="mb-3 text-xs text-red-200">Backend is not running. Connectors need it. Strava and Garmin zip import still works.</p> : null}
       <div className="space-y-3">
         <DriveCard />
         <GarminCard />

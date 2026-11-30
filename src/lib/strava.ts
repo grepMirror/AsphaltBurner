@@ -1,6 +1,6 @@
 import FitParser from 'fit-file-parser'
 import JSZip from 'jszip'
-import type { Activity, ImportReport, Sport, StreamPoint } from '../types'
+import type { Activity, ImportReport, ImportedUser, Sport, StreamPoint } from '../types'
 
 const RUN = new Set(['run', 'virtualrun', 'trailrun', 'snowshoe', 'trail'])
 const SWIM = new Set(['swim', 'swimming', 'openwaterswim', 'poolswim'])
@@ -16,9 +16,11 @@ export type ImportProgress = {
 
 type Draft = Activity & { file: string }
 
-type TrackFile = {
+export type TrackFile = {
   track: [number, number][]
   stream: StreamPoint[]
+  /** When the file says the activity started, in ms since epoch. Null when it does not say. */
+  startedAt: number | null
 }
 
 export function parseCsv(text: string): Record<string, string>[] {
@@ -221,7 +223,7 @@ export function parseGpx(xml: string): TrackFile {
     return { t: seconds, d: distance, alt: point.alt, hr: point.hr, cad: point.cad, speed }
   })
 
-  return { track: downsample(track, 180), stream: thin(stream, 360) }
+  return { track: downsample(track, 180), stream: thin(stream, 360), startedAt: origin }
 }
 
 /** Column names per field, English first, then the French export. Compared accent- and case-insensitively. */
@@ -326,7 +328,9 @@ export function parseFit(buffer: ArrayBuffer): Promise<TrackFile> {
           speed: optionalNumber(record.enhanced_speed ?? record.speed, false),
         })
       }
-      resolve({ track: downsample(track, 180), stream: thin(stream, 360) })
+      const started = data.sessions?.[0]?.start_time
+      const startedAt = started ? new Date(started).getTime() : Number.NaN
+      resolve({ track: downsample(track, 180), stream: thin(stream, 360), startedAt: Number.isNaN(startedAt) ? null : startedAt })
     })
   })
 }
@@ -337,7 +341,7 @@ async function readTrack(bytes: ArrayBuffer, filename: string): Promise<TrackFil
   const name = lower.replace(/\.gz$/, '')
   if (name.endsWith('.gpx')) return parseGpx(new TextDecoder().decode(payload))
   if (name.endsWith('.fit')) return parseFit(payload)
-  return { track: [], stream: [] }
+  return { track: [], stream: [], startedAt: null }
 }
 
 function findZipEntry(files: Record<string, JSZip.JSZipObject>, filename: string): JSZip.JSZipObject | null {
@@ -350,11 +354,24 @@ function findZipEntry(files: Record<string, JSZip.JSZipObject>, filename: string
   return suffix?.[1] ?? null
 }
 
+/** First and last name from profile.csv, when the export has one. Best effort: the column names differ by language. */
+async function stravaUser(files: Record<string, JSZip.JSZipObject>): Promise<ImportedUser> {
+  const none = { name: null, maxHr: null }
+  const entry = Object.entries(files).find(([name, item]) => !item.dir && /(^|\/)profile\.csv$/i.test(name))
+  if (!entry) return none
+  const [raw] = parseCsv(await entry[1].async('string'))
+  if (!raw) return none
+  const row = new Map(Object.entries(raw).map(([key, value]) => [fold(key), value.trim()]))
+  const pick = (...names: string[]) => names.map((name) => row.get(fold(name))).find(Boolean) ?? ''
+  const name = `${pick('First Name', 'Prénom')} ${pick('Last Name', 'Nom')}`.trim()
+  return { name: name || null, maxHr: null }
+}
+
 export async function readStravaZip(
   file: Blob,
   onProgress?: (progress: ImportProgress) => void,
   source: ImportReport['source'] = 'zip',
-): Promise<{ activities: Activity[]; report: ImportReport }> {
+): Promise<{ activities: Activity[]; report: ImportReport; user: ImportedUser }> {
   const zip = await JSZip.loadAsync(file)
   const csvEntry = Object.entries(zip.files).find(
     ([name, entry]) => !entry.dir && name.toLowerCase().endsWith('activities.csv'),
@@ -401,5 +418,6 @@ export async function readStravaZip(
   return {
     activities,
     report: { sessions: activities.length, tracks, skipped, unreadable, source },
+    user: await stravaUser(zip.files),
   }
 }

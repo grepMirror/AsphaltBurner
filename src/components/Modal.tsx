@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
  * Dialog shared by the planner and the profile popup.
  * Centered card on desktop, bottom sheet on a phone. Escape and a tap outside close it.
  */
-export function Modal({ title, onClose, wide = false, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
+export function Modal({ title, onClose, wide = false, icon, children }: { title: string; onClose: () => void; wide?: boolean; icon?: ReactNode; children: ReactNode }) {
   const titleId = useId()
   const closeRef = useRef(onClose)
 
@@ -44,7 +44,8 @@ export function Modal({ title, onClose, wide = false, children }: { title: strin
         className={`flex max-h-[92vh] w-full flex-col rounded-t-[22px] border border-[#1E2330] bg-[#10131A] text-[#E8EAF0] shadow-2xl sm:rounded-[22px] ${wide ? 'sm:max-w-lg' : 'sm:max-w-md'}`}
       >
         <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-5">
-          <h2 id={titleId} className="font-display text-lg font-semibold">
+          <h2 id={titleId} className="flex items-center gap-2.5 font-display text-lg font-semibold">
+            {icon}
             {title}
           </h2>
           <button type="button" aria-label="Close" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-[#9AA3B5] hover:bg-white/5 hover:text-[#E8EAF0] sm:h-8 sm:w-8">

@@ -1,10 +1,20 @@
+import type { ArchiveInfo } from '../lib/drive/appArchive'
 import { useDrive, type PromptChoice, type PromptView } from '../lib/drive/DriveProvider'
+import { DriveIcon } from './icons'
 import { Modal } from './Modal'
 
 type Option = { choice: PromptChoice; title: string; text: string; primary?: boolean }
 
 function count(value: number, noun: string): string {
   return `${value} ${noun}${value === 1 ? '' : 's'}`
+}
+
+/** What an archive holds: where its activities come from, how many and over which dates. */
+function archiveSummary(info: ArchiveInfo): string {
+  const source = info.source === 'strava' ? 'Strava' : info.source === 'garmin' ? 'Garmin' : 'Strava and Garmin'
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const range = info.from && info.to ? `, from ${day(info.from)} to ${day(info.to)}` : ''
+  return `${source} activities: ${count(info.sessions, 'session')}${range}`
 }
 
 /** What each choice does, written for the question that is open. */
@@ -14,14 +24,51 @@ function describe(prompt: PromptView): { title: string; intro: string; options: 
     return prompt.archive
       ? {
           title: 'Profile loaded with its archive',
-          intro: `"${prompt.profileName}" was loaded${where} together with its Strava archive.`,
+          intro: `"${prompt.profileName}" was loaded${where} together with its activity archive.`,
           options: [{ choice: 'cancel', primary: true, title: 'OK', text: '' }],
         }
       : {
           title: 'Profile loaded without an archive',
-          intro: `"${prompt.profileName}" was loaded${where}, but no archive was found next to it, so no activities came with it. To add them, import your Strava zip on this device (Profile, Activities, Import zip), then come back to the Google Drive card and click Back up archive.`,
+          intro: `"${prompt.profileName}" was loaded${where}, but no archive was found next to it, so no activities came with it. To add them, import your Strava or Garmin zip on this device (Import zip), then come back to the Google Drive card and click Back up archive.`,
           options: [{ choice: 'cancel', primary: true, title: 'OK', text: '' }],
         }
+  }
+  if (prompt.kind === 'profileOnly') {
+    return {
+      title: 'Profile without an archive',
+      intro: `You picked only the profile file "${prompt.profileName}". This loads your profile history: ${count(prompt.sessions, 'planned session')}, ${count(prompt.plans, 'plan')}, week blocks and heart-rate settings. No activities come with it.`,
+      options: [
+        {
+          choice: 'load',
+          primary: true,
+          title: 'Load the profile',
+          text: 'Links the profile file and loads its plans, sessions, week blocks and settings. The activities on this device are kept, and the archive is created in Drive by the first backup.',
+        },
+        { choice: 'again', title: 'Choose both files', text: 'Opens the Drive chooser again, to pick the profile file and the archive together.' },
+        { choice: 'cancel', title: 'Cancel', text: 'Nothing is linked and nothing changes.' },
+      ],
+    }
+  }
+  if (prompt.kind === 'archiveOnly') {
+    const both: Option = { choice: 'again', primary: !prompt.canCreate, title: 'Choose both files', text: 'Opens the Drive chooser again, to pick the profile file and the archive together.' }
+    return {
+      title: 'Archive without a profile',
+      intro: `You picked only the archive. ${archiveSummary(prompt.info)}. An archive holds activities only: no profile, plans or settings.${prompt.canCreate ? '' : ' This device already has a profile, so pick its profile file together with the archive.'}`,
+      options: [
+        ...(prompt.canCreate
+          ? [
+              {
+                choice: 'create' as const,
+                primary: true,
+                title: 'Load the history and create the profile file',
+                text: 'Loads the activities, then asks for a folder and creates a new profile file there, with the settings of this device, linked to this archive.',
+              },
+            ]
+          : []),
+        both,
+        { choice: 'cancel', title: 'Cancel', text: 'Nothing is linked and nothing changes.' },
+      ],
+    }
   }
   if (prompt.kind === 'other') {
     return {
@@ -33,7 +80,7 @@ function describe(prompt: PromptView): { title: string; intro: string; options: 
           primary: true,
           title: `Load "${prompt.remoteName}"`,
           text: prompt.archive
-            ? `Replaces everything on this device with "${prompt.remoteName}" and its Strava archive: sessions, plans, week blocks, heart-rate settings and activities. This cannot be undone.`
+            ? `Replaces everything on this device with "${prompt.remoteName}" and its archive: sessions, plans, week blocks, heart-rate settings and activities. This cannot be undone.`
             : `Replaces the sessions, plans, week blocks and heart-rate settings of this device with those of "${prompt.remoteName}". The folder has no archive, so the activities on this device are kept. This cannot be undone.`,
         },
         { choice: 'cancel', title: 'Cancel', text: 'Nothing is linked and nothing changes.' },
@@ -54,30 +101,17 @@ function describe(prompt: PromptView): { title: string; intro: string; options: 
         {
           choice: 'new',
           title: 'Start over with an empty profile',
-          text: `Erases everything on this device: "${prompt.localName}" with its sessions, plans, week blocks and heart-rate settings, the activities, the Strava zip and the Garmin connection. An empty profile is then saved in the folder, ready for you to create plans or import a zip. This cannot be undone.`,
+          text: `Erases everything on this device: "${prompt.localName}" with its sessions, plans, week blocks and heart-rate settings, the activities and the Garmin connection. An empty profile is then saved in the folder, ready for you to create plans or import a zip. This cannot be undone.`,
         },
         { choice: 'cancel', title: 'Cancel', text: 'Nothing changes.' },
       ],
     }
   }
-  if (prompt.kind === 'archive') {
+  if (prompt.kind === 'fresh') {
     return {
-      title: 'Restore the archive',
-      intro: `The Strava archive in "${prompt.folderName}" will be loaded on this device, which already has activities.`,
-      options: [
-        {
-          choice: 'merge',
-          primary: true,
-          title: 'Merge',
-          text: 'Adds the activities of the archive that this device does not have yet. An activity that is already here, with the same date and name, is left untouched.',
-        },
-        {
-          choice: 'replace',
-          title: 'Replace',
-          text: 'Deletes the activities on this device and reloads the whole archive from Drive. Garmin activities on days the archive does not cover are kept.',
-        },
-        { choice: 'cancel', title: 'Cancel', text: 'Nothing changes.' },
-      ],
+      title: 'Empty profile saved',
+      intro: `An empty profile was saved in "${prompt.folderName}". Open your profile (top right) and drop your Strava or Garmin archive in the Activities zone to see your whole history. You can also change the profile name there.`,
+      options: [{ choice: 'cancel', primary: true, title: 'OK', text: '' }],
     }
   }
   return {
@@ -107,7 +141,7 @@ export function DrivePrompt() {
   const { title, intro, options } = describe(drive.prompt)
 
   return (
-    <Modal title={title} onClose={() => void drive.answer('cancel')}>
+    <Modal title={title} icon={<DriveIcon size={22} />} onClose={() => void drive.answer('cancel')}>
       <p className="mb-4 text-sm leading-relaxed text-[#C5CAD3]">{intro}</p>
       <div className="flex flex-col gap-2.5">
         {options.map((option) => (

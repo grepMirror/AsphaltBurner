@@ -69,12 +69,14 @@ export function DriveCard() {
         <div className="mt-3 space-y-2">
           {linked ? (
             <>
-              <p className="text-xs text-white/70">Folder: {linked.folderName ?? '…'}</p>
+              <p className="text-xs text-white/70">Folder: {linked.folderName ?? 'not shown'}</p>
               <p className="text-xs text-white/70">Last sync: {linked.lastSyncAt ? new Date(linked.lastSyncAt).toLocaleString() : 'never'}</p>
               <p className="text-xs text-white/70">Archive: {linked.archiveId ? 'backed up in Drive' : 'not backed up'}</p>
               {linked.canEdit ? null : <p className="text-xs text-amber-200">You have view access to this file. Your changes stay on this device.</p>}
             </>
-          ) : null}
+          ) : (
+            <p className="text-xs text-white/70">To load existing data, choose both your profile file and your archive in the Drive chooser.</p>
+          )}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {linked ? (
               <>
@@ -87,24 +89,22 @@ export function DriveCard() {
               </>
             ) : (
               <>
-                <button type="button" disabled={busy} onClick={() => void drive.saveToDrive()} className={PRIMARY}>
-                  Sync to Drive
+                <button type="button" disabled={busy} onClick={() => void drive.linkFiles()} className={PRIMARY}>
+                  Choose Drive files
+                </button>
+                <button type="button" disabled={busy} onClick={() => void drive.saveToDrive()} className={QUIET}>
+                  Save in a folder
                 </button>
               </>
             )}
             {linked ? (
-              <>
-                <button type="button" disabled={busy} onClick={() => void drive.backupArchive()} className={QUIET}>
-                  Back up archive
-                </button>
-                <button type="button" disabled={busy} onClick={() => void drive.restoreArchive()} className={QUIET}>
-                  Restore archive
-                </button>
-                <button type="button" onClick={drive.unlink} className={QUIET}>
-                  Unlink
-                </button>
-              </>
+              <button type="button" disabled={busy} onClick={() => void drive.backupArchive()} className={QUIET}>
+                Back up archive
+              </button>
             ) : null}
+            <button type="button" onClick={drive.logOut} className={QUIET}>
+              Log out
+            </button>
           </div>
         </div>
       )}
