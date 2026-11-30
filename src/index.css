@@ -157,9 +157,36 @@ button.cal-cell:focus-visible,
   }
 
   .cal-cell {
-    min-height: 58px;
+    min-height: 44px;
     padding: 5px;
     border-radius: 9px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "day icons"
+      "km km";
+    align-content: space-between;
+    align-items: center;
+    row-gap: 2px;
+  }
+
+  /* The number and the sport icons share the first row. */
+  .cal-head {
+    display: contents;
+  }
+
+  .cal-day {
+    grid-area: day;
+  }
+
+  .cal-icons {
+    grid-area: icons;
+    justify-content: flex-end;
+    gap: 0;
+  }
+
+  .cal-kmrow {
+    grid-area: km;
   }
 
   .cal-glyph {
@@ -172,6 +199,11 @@ button.cal-cell:focus-visible,
     width: 16px !important;
   }
 
+  .cal-icons > span:not(:only-child) {
+    height: 12px !important;
+    width: 12px !important;
+  }
+
   .cal-icons > span + span {
     margin-left: -4px;
   }
@@ -182,5 +214,35 @@ button.cal-cell:focus-visible,
 
   .cal-km small {
     display: none;
+  }
+}
+
+/* The weeks slide in from the side the user moved towards (button or swipe). */
+@keyframes cal-slide-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes cal-slide-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+.cal-slide-next {
+  animation: cal-slide-from-right 0.22s ease-out;
+}
+
+.cal-slide-prev {
+  animation: cal-slide-from-left 0.22s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cal-slide-next,
+  .cal-slide-prev {
+    animation: none;
   }
 }
