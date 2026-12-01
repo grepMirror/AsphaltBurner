@@ -4,16 +4,17 @@ import { SportIcon } from './SportIcon'
 import { formatDistance, formatHours, SPORT_COLOR, SPORT_LABEL } from '../lib/format'
 import { activeWeeks, buildBuckets, formatWindow, grainFor, periodBounds, windowBounds } from '../lib/period'
 import { BaseChart } from './BaseChart'
+import { num, plural, useT, type Key } from '../lib/i18n'
 import { Segment } from './Segment'
 
-const RANGES: { id: Exclude<RangeId, 'custom'>; label: string }[] = [
+const RANGES: { id: Exclude<RangeId, 'custom'>; label: Key }[] = [
   { id: '4w', label: '4 wk' },
   { id: '12w', label: '12 wk' },
   { id: '12m', label: '12 mo' },
   { id: 'all', label: 'All' },
 ]
 
-const METRICS: { id: MetricId; label: string }[] = [
+const METRICS: { id: MetricId; label: Key }[] = [
   { id: 'km', label: 'Km' },
   { id: 'h', label: 'Hours' },
   { id: 'sessions', label: 'Sessions' },
@@ -38,7 +39,7 @@ type VolumeRow = {
 function formatTotal(metric: MetricId, value: number): string {
   if (metric === 'sessions') return `${Math.round(value)}`
   if (metric === 'elev') return `${Math.round(value)}`
-  if (value < 10) return value.toFixed(1)
+  if (value < 10) return num(value, 1)
   return `${Math.round(value)}`
 }
 
@@ -65,6 +66,7 @@ export function VolumeChart({
   onMetric: (metric: MetricId) => void
   onClearFocus: () => void
 }) {
+  const t = useT()
   const bounds = focus ? windowBounds(focus) : periodBounds(range, new Date(), custom)
   const grain = focus ? 'day' : grainFor(range, bounds)
   const buckets = buildBuckets(activities, bounds, metric, grain)
@@ -94,13 +96,13 @@ export function VolumeChart({
   return (
     <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-1 font-display text-xs font-semibold tracking-[0.16em] text-white/70">VOLUME</h2>
+        <h2 className="mr-1 font-display text-xs font-semibold tracking-[0.16em] text-white/70">{t('VOLUME')}</h2>
         <Segment
-          label="Date range"
+          label={t('Date range')}
           value={range}
           options={[
-            ...RANGES,
-            { id: 'custom', label: !focus && range === 'custom' && custom ? formatWindow(custom) : 'Custom' },
+            ...RANGES.map((item) => ({ id: item.id, label: t(item.label) })),
+            { id: 'custom', label: !focus && range === 'custom' && custom ? formatWindow(custom) : t('Custom') },
           ]}
           onChange={(next) => {
             if (next !== 'custom') {
@@ -113,7 +115,7 @@ export function VolumeChart({
             setDatesOpen((open) => !open)
           }}
         />
-        <Segment label="Metric" value={metric} options={METRICS} onChange={onMetric} />
+        <Segment label={t('Metric')} value={metric} options={METRICS.map((item) => ({ id: item.id, label: t(item.label) }))} onChange={onMetric} />
       </div>
 
       {datesOpen ? (
@@ -127,7 +129,7 @@ export function VolumeChart({
           }}
         >
           <label className="text-xs text-white/55">
-            From
+            {t('From')}
             <input
               required
               type="date"
@@ -137,7 +139,7 @@ export function VolumeChart({
             />
           </label>
           <label className="text-xs text-white/55">
-            To
+            {t('To')}
             <input
               required
               type="date"
@@ -147,27 +149,27 @@ export function VolumeChart({
             />
           </label>
           <button type="submit" className="rounded-md bg-sky-400 px-3 py-1.5 text-sm font-medium text-slate-950">
-            Apply
+            {t('Apply')}
           </button>
         </form>
       ) : null}
 
       <p className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
         <span>
-          <strong className="text-lg font-semibold tabular-nums">{distanceKm < 10 ? distanceKm.toFixed(1) : Math.round(distanceKm)}</strong> km
+          <strong className="text-lg font-semibold tabular-nums">{num(distanceKm, distanceKm < 10 ? 1 : 0)}</strong>{' '}km
         </span>
         <span>
-          <strong className="text-lg font-semibold tabular-nums">{visible.length}</strong> {visible.length === 1 ? 'session' : 'sessions'}
+          <strong className="text-lg font-semibold tabular-nums">{visible.length}</strong> {plural(visible.length, 'session', 'sessions')}
         </span>
         <span>
-          <strong className="text-lg font-semibold tabular-nums">{hours < 10 ? hours.toFixed(1) : Math.round(hours)}</strong> h
+          <strong className="text-lg font-semibold tabular-nums">{num(hours, hours < 10 ? 1 : 0)}</strong>{' '}h
         </span>
         <span className="text-white/70">
-          <strong className="text-lg font-semibold tabular-nums text-white">{weeks.active}</strong>/{weeks.total} active wk
+          <strong className="text-lg font-semibold tabular-nums text-white">{weeks.active}</strong>/{weeks.total} {t('active wk')}
         </span>
         {focus ? (
           <button type="button" onClick={onClearFocus} className="text-xs text-sky-300">
-            Week of {formatWindow(focus)} · show full period
+            {t('Week of {window} · show full period', { window: formatWindow(focus) })}
           </button>
         ) : null}
       </p>
@@ -177,13 +179,13 @@ export function VolumeChart({
           <span key={sport} className="flex items-center gap-1.5">
             <SportIcon sport={sport} className="h-3.5 w-3.5" />
             <span className="h-2 w-2 rounded-sm" style={{ background: SPORT_COLOR[sport] }} />
-            {SPORT_LABEL[sport]}
+            {t(SPORT_LABEL[sport])}
           </span>
         ))}
       </div>
 
       <BaseChart
-        label="Volume"
+        label={t('Volume')}
         rows={rows}
         xKey="label"
         className="mt-2 h-48 rounded-md bg-black/25"
@@ -203,10 +205,10 @@ function VolumeTip({ row, metric }: { row: VolumeRow; metric: MetricId }) {
     <>
       <p className="text-[11px] uppercase tracking-wide text-white/45">{row.label}</p>
       <p className="mt-1 font-medium text-white">
-        {formatTotal(metric, total)} {metric === 'km' ? 'km' : metric === 'h' ? 'h' : metric === 'elev' ? 'm' : 'sessions'}
+        {metric === 'sessions' ? plural(Math.round(total), '{count} session', '{count} sessions') : `${formatTotal(metric, total)} ${metric === 'km' ? 'km' : metric === 'h' ? 'h' : 'm'}`}
       </p>
       <p className="text-white/70">
-        {formatDistance(row.km * 1000)} · {formatHours(row.hours * 3600)} · {row.sessions} {row.sessions === 1 ? 'session' : 'sessions'}
+        {formatDistance(row.km * 1000)} · {formatHours(row.hours * 3600)} · {plural(row.sessions, '{count} session', '{count} sessions')}
       </p>
     </>
   )

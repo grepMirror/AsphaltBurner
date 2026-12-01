@@ -1,6 +1,8 @@
 {
   "name": "AsphaltBurner",
   "short_name": "AsphaltBurner",
+  "description": "Suivez vos sorties, votre charge d’entraînement, votre allure et vos plans de course à pied.",
+  "lang": "fr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

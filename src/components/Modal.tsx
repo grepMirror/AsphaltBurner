@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useT } from '../lib/i18n'
 
 /**
  * Dialog shared by the planner and the profile popup.
  * Centered card on desktop, bottom sheet on a phone. Escape and a tap outside close it.
  */
 export function Modal({ title, onClose, wide = false, icon, children }: { title: string; onClose: () => void; wide?: boolean; icon?: ReactNode; children: ReactNode }) {
+  const t = useT()
   const titleId = useId()
   const closeRef = useRef(onClose)
 
@@ -48,7 +50,7 @@ export function Modal({ title, onClose, wide = false, icon, children }: { title:
             {icon}
             {title}
           </h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-[#9AA3B5] hover:bg-white/5 hover:text-[#E8EAF0] sm:h-8 sm:w-8">
+          <button type="button" aria-label={t('Close')} onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-[#9AA3B5] hover:bg-white/5 hover:text-[#E8EAF0] sm:h-8 sm:w-8">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
               <path d="m2.5 2.5 9 9m0-9-9 9" />
             </svg>

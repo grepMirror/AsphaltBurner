@@ -1,3 +1,4 @@
+import { fmtDate } from './i18n'
 import type { Activity, DateWindow, MetricId, RangeId, Sport } from '../types'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
@@ -99,9 +100,9 @@ function metricValue(activity: Activity, metric: MetricId): number {
 }
 
 function bucketLabel(start: Date, grain: Grain): string {
-  if (grain === 'day') return start.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })
-  if (grain === 'week') return start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-  return start.toLocaleDateString('en-GB', { month: 'short' })
+  if (grain === 'day') return fmtDate(start, { weekday: 'short', day: 'numeric' })
+  if (grain === 'week') return fmtDate(start, { day: 'numeric', month: 'short' })
+  return fmtDate(start, { month: 'short' })
 }
 
 export function buildBuckets(
@@ -202,10 +203,10 @@ export function activeWeeks(activities: Activity[], bounds: Bounds): { active: n
 export function formatWindow(window: DateWindow): string {
   const start = parseDay(window.start)
   const end = parseDay(window.end)
-  const startLabel = start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  const startLabel = fmtDate(start, { day: 'numeric', month: 'short' })
   const endOptions: Intl.DateTimeFormatOptions =
     start.getFullYear() === end.getFullYear()
       ? { day: 'numeric', month: 'short' }
       : { day: 'numeric', month: 'short', year: 'numeric' }
-  return `${startLabel} – ${end.toLocaleDateString('en-GB', endOptions)}`
+  return `${startLabel} – ${fmtDate(end, endOptions)}`
 }

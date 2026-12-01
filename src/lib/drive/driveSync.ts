@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { downloadFile, getFile, uploadFile, type DriveFile } from '../google/drive'
 import type { DriveLink, Profile } from '../profiles'
 import { applyDoc, buildDoc, mergeDocs, PROFILE_FILE, readDoc, sameDoc, type ProfileDoc } from './profileDoc'
@@ -21,7 +22,7 @@ export async function readRemote(fileId: string, token: string): Promise<{ file:
   } catch {
     doc = null
   }
-  if (!doc) throw new Error('This file is not an AsphaltBurner profile.')
+  if (!doc) throw new Error(t('This file is not an AsphaltBurner profile.'))
   return { file, doc }
 }
 
@@ -40,7 +41,7 @@ export async function syncWithDrive(profileId: string, profile: Profile, link: D
   if (file.version !== link.lastVersion) {
     const pulled = await downloadFile(link.fileId, token)
     remote = readDoc(JSON.parse(await pulled.text()))
-    if (!remote) throw new Error('This file is no longer an AsphaltBurner profile.')
+    if (!remote) throw new Error(t('This file is no longer an AsphaltBurner profile.'))
   }
 
   let doc = before

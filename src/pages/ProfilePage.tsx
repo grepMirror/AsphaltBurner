@@ -8,6 +8,7 @@ import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
 import { SpeedProfile } from './SpeedProfile'
 import { formatDuration } from '../lib/format'
+import { getLang, num, t, useT, type Key } from '../lib/i18n'
 import { ZONE_BANDS, type ZoneStyle } from '../lib/load'
 import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
@@ -17,19 +18,20 @@ import { PACE_SOLID_SEC, buildHrBins, buildPaceCost, paceRows, paceWindows, zone
 type ProfileTab = 'physiology' | 'speed'
 type ChartId = 'pace' | 'hr'
 
-const TABS: { id: ProfileTab; label: string }[] = [
+const TABS: { id: ProfileTab; label: Key }[] = [
   { id: 'physiology', label: 'Physiology' },
   { id: 'speed', label: 'Speed' },
 ]
 
 export function ProfilePage({ maxHr, restHr, method, zones }: { maxHr: number; restHr: number; method: HrMethod; zones: ZoneEdges }) {
   const { ready, activities } = useActivities()
+  const t = useT()
   const [tab, setTab] = useState<ProfileTab>('physiology')
 
   return (
     <div className={`${PAGE_BOX} flex flex-col pb-16 pt-2`}>
-      <h1 className="sr-only">Profile</h1>
-      <div role="tablist" aria-label="Profile" className={SUBTAB_ROW}>
+      <h1 className="sr-only">{t('Profile')}</h1>
+      <div role="tablist" aria-label={t('Profile')} className={SUBTAB_ROW}>
         {TABS.map((item) => {
           const on = tab === item.id
           return (
@@ -38,14 +40,14 @@ export function ProfilePage({ maxHr, restHr, method, zones }: { maxHr: number; r
               type="button"
               role="tab"
               aria-selected={on}
-              aria-label={item.label}
-              title={item.label}
+              aria-label={t(item.label)}
+              title={t(item.label)}
               onClick={() => setTab(item.id)}
               className={subtabClass(on)}
             >
               <span className={SUBTAB_ICON}>{item.id === 'physiology' ? <HeartLed on={on} /> : <SpeedLed on={on} />}</span>
               {/* Phone: icon only. The label comes back from the sm breakpoint up. */}
-              <span className={`hidden sm:inline ${on ? 'border-b border-white pb-0.5' : 'border-b border-transparent pb-0.5'}`}>{item.label}</span>
+              <span className={`hidden sm:inline ${on ? 'border-b border-white pb-0.5' : 'border-b border-transparent pb-0.5'}`}>{t(item.label)}</span>
             </button>
           )
         })}
@@ -99,6 +101,8 @@ function Physiology({
   method: HrMethod
   zones: ZoneEdges
 }) {
+  const t = useT()
+  const lang = getLang()
   const [front, setFront] = useState<ChartId>('pace')
   const [style, setStyle] = useState<ZoneStyle>('5')
   const [span, setSpan] = useState<PaceSpan>('1y')
@@ -120,10 +124,11 @@ function Physiology({
   const pace = useMemo(() => (ready ? buildPaceCost(activitiesIn(activities, windows.start, windows.end)) : null), [ready, activities, windows])
   const prior = useMemo(() => (ready ? buildPaceCost(activitiesIn(activities, windows.compareStart, windows.compareEnd)) : null), [ready, activities, windows])
   const bins = useMemo(() => (ready ? buildHrBins(activities) : []), [ready, activities])
-  const slices = useMemo(() => zoneSlices(bins, style, maxHr, restHr, zones, method), [bins, style, maxHr, restHr, zones, method])
+  // The zone names are translated when the slices are built, so they follow the language.
+  const slices = useMemo(() => zoneSlices(bins, style, maxHr, restHr, zones, method), [bins, style, maxHr, restHr, zones, method, lang])
   const swap = () => setFront((current) => (current === 'pace' ? 'hr' : 'pace'))
 
-  if (!ready || !pace || !prior) return <p className="py-10 text-sm text-white/55">Loading saved sessions…</p>
+  if (!ready || !pace || !prior) return <p className="py-10 text-sm text-white/55">{t('Loading saved sessions…')}</p>
 
   const paceCard = (compact = false) => (
     <PaceCard
@@ -151,7 +156,7 @@ function Physiology({
         <button
           type="button"
           onClick={swap}
-          aria-label={front === 'pace' ? 'Show heart-rate time as the main chart' : 'Show pace cost as the main chart'}
+          aria-label={front === 'pace' ? t('Show heart-rate time as the main chart') : t('Show pace cost as the main chart')}
           className="absolute inset-0 z-0 rounded-xl"
         />
         <div className="pointer-events-none relative z-10">
@@ -196,6 +201,7 @@ function PaceCard({
   onAllSpeeds?: (all: boolean) => void
   compact?: boolean
 }) {
+  const t = useT()
   const rows = useMemo(() => paceRows(model.points, prior.points, allSpeeds), [model, prior, allSpeeds])
   const [zoom, setZoom] = useState<[number, number] | null>(null)
   const [band, setBand] = useState<[number, number] | null>(null)
@@ -250,59 +256,59 @@ function PaceCard({
     setZoom([Math.min(start, finish), Math.max(start, finish)])
   }
   const count = formatDuration(model.used)
-  const spanLabel = span === '1y' ? 'year' : '90 days'
-  const compareLabel = compare === 'year' ? 'same days last year' : compare === 'custom' ? `same days in ${year}` : span === '1y' ? 'previous year' : 'previous 90 days'
+  const compareLabel = compare === 'year' ? t('same days last year') : compare === 'custom' ? t('same days in {year}', { year }) : span === '1y' ? t('previous year') : t('previous 90 days')
+  const summaryParams = { compare: compareLabel, count, bands: model.bands }
   const maxN = Math.max(1, ...hrSource.map((row) => row.n))
   const hasBefore = rows.some((row) => row.before !== null || row.beforeThin !== null)
 
   return (
     <section className={compact ? '' : 'rounded-xl border border-white/10 bg-white/[0.03] p-4'}>
       <div className="flex items-start justify-between gap-3">
-        <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>What does your pace cost, in beats?</h2>
-        <ChartNote label="How pace cost is built" align="right">
+        <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>{t('What does your pace cost, in beats?')}</h2>
+        <ChartNote label={t('How pace cost is built')} align="right">
             <ul className="space-y-1.5">
-              <li>Runs only. Each session is stored as at most 360 evenly spaced points. A point stands for the seconds until the next one, so a long run outweighs a short one. A gap over 3 minutes is dropped.</li>
-              <li>Heart rate outside 40–230 bpm is dropped. A pace slower than 15:00/km or faster than 2:20/km is dropped.</li>
-              <li>Points fall into 0.25 km/h bins. The line is the time-weighted median. The band is the 25th to 75th percentile of those same weights.</li>
-              <li>One run is scaled until it is at most a quarter of the time in that bin. The sample count stays the raw number of points.</li>
-              <li>A pace is drawn only when this period has at least 20 samples and both periods have at least 3 different runs. Under 60 seconds the line fades and the band stays off.</li>
-              <li>Slower than 8:00/km, and the thin fast tail, stay off unless All speeds is on.</li>
-              <li>The beats-per-km/h figure fits bins with at least 60 seconds, weighted by raw time, so a long run can still pull it after the quarter cap.</li>
-              <li>Zoom: drag a pace range. On touch, pinch to zoom and double-tap to reset.</li>
-              <li>No correction for hills, heat, or fatigue. A session with no FIT file is missing.</li>
+              <li>{t('Runs only. Each session is stored as at most 360 evenly spaced points. A point stands for the seconds until the next one, so a long run outweighs a short one. A gap over 3 minutes is dropped.')}</li>
+              <li>{t('Heart rate outside 40–230 bpm is dropped. A pace slower than 15:00/km or faster than 2:20/km is dropped.')}</li>
+              <li>{t('Points fall into 0.25 km/h bins. The line is the time-weighted median. The band is the 25th to 75th percentile of those same weights.')}</li>
+              <li>{t('One run is scaled until it is at most a quarter of the time in that bin. The sample count stays the raw number of points.')}</li>
+              <li>{t('A pace is drawn only when this period has at least 20 samples and both periods have at least 3 different runs. Under 60 seconds the line fades and the band stays off.')}</li>
+              <li>{t('Slower than 8:00/km, and the thin fast tail, stay off unless All speeds is on.')}</li>
+              <li>{t('The beats-per-km/h figure fits bins with at least 60 seconds, weighted by raw time, so a long run can still pull it after the quarter cap.')}</li>
+              <li>{t('Zoom: drag a pace range. On touch, pinch to zoom and double-tap to reset.')}</li>
+              <li>{t('No correction for hills, heat, or fatigue. A session with no FIT file is missing.')}</li>
             </ul>
           </ChartNote>
       </div>
       {!compact ? (
         <p className="mt-1 text-xs text-white/45">
-          Last {spanLabel} · {compareLabel} · {count} · {model.bands} bands
+          {span === '1y' ? t('Last year · {compare} · {count} · {bands} bands', summaryParams) : t('Last 90 days · {compare} · {count} · {bands} bands', summaryParams)}
           {model.slope === null ? '' : ` · ${formatSlope(model.slope)}`}
         </p>
       ) : null}
       {!compact && onSpan && onCompare && onYear && onAllSpeeds ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Segment
-            label="Period"
+            label={t('Period')}
             value={span}
             options={[
-              { id: '90d', label: '90d' },
-              { id: '1y', label: '1y' },
+              { id: '90d', label: t('90d') },
+              { id: '1y', label: t('1y') },
             ]}
             onChange={onSpan}
           />
           <Segment
-            label="Compare to"
+            label={t('Compare to')}
             value={compare}
             options={[
-              { id: 'previous', label: 'Previous' },
-              { id: 'year', label: 'Last year' },
-              { id: 'custom', label: 'Year' },
+              { id: 'previous', label: t('Previous') },
+              { id: 'year', label: t('Last year') },
+              { id: 'custom', label: t('Year') },
             ]}
             onChange={onCompare}
           />
           {compare === 'custom' ? (
             <details className="relative">
-              <summary aria-label="Comparison year" className="flex cursor-pointer list-none items-center gap-1 rounded bg-white/5 px-2 py-1 text-xs text-white marker:content-none [&::-webkit-details-marker]:hidden">
+              <summary aria-label={t('Comparison year')} className="flex cursor-pointer list-none items-center gap-1 rounded bg-white/5 px-2 py-1 text-xs text-white marker:content-none [&::-webkit-details-marker]:hidden">
                 {year}
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
                   <path d="M2 3.5 5 6.5 8 3.5" />
@@ -313,7 +319,7 @@ function PaceCard({
                   <button
                     key={option}
                     type="button"
-                    aria-label={`Comparison year ${option}`}
+                    aria-label={t('Comparison year {year}', { year: option })}
                     onClick={(event) => {
                       onYear(option)
                       event.currentTarget.closest('details')?.removeAttribute('open')
@@ -332,22 +338,22 @@ function PaceCard({
             onClick={() => onAllSpeeds(!allSpeeds)}
             className={`rounded px-2.5 py-1.5 text-xs ${allSpeeds ? 'bg-white/15 text-white' : 'text-white/55'}`}
           >
-            All speeds
+            {t('All speeds')}
           </button>
           {zoom ? (
             <button type="button" onClick={() => setZoom(null)} className="rounded px-2.5 py-1.5 text-xs text-white/80">
-              Reset zoom
+              {t('Reset zoom')}
             </button>
           ) : null}
         </div>
       ) : null}
-      {model.points.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">No speed and heart-rate samples in this period.</p> : null}
-      {model.points.length > 0 && rows.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">No pace has 20 samples and 3 runs on both sides.</p> : null}
+      {model.points.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No speed and heart-rate samples in this period.')}</p> : null}
+      {model.points.length > 0 && rows.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No pace has 20 samples and 3 runs on both sides.')}</p> : null}
       {rows.length > 0 && compact ? (
         <PaceChart compact hrSource={hrSource} domain={domain} yDomain={yDomain} band={band} className="mt-2 h-36 overflow-hidden" />
       ) : null}
       {rows.length > 0 && !compact ? (
-        <ChartFrame label="What does your pace cost, in beats?">
+        <ChartFrame label={t('What does your pace cost, in beats?')}>
           {(full) => (
             <PaceZoom
               full={full}
@@ -378,12 +384,12 @@ function PaceCard({
       {!compact && rows.length > 0 ? (
         <>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[#9AA3B5]">
-            <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-[#38bdf8]" />This {spanLabel}</span>
-            <span className="flex items-center gap-2"><span className="h-2.5 w-4 rounded-sm bg-[#075985]" />25th–75th</span>
+            <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-[#38bdf8]" />{span === '1y' ? t('This year') : t('This 90 days')}</span>
+            <span className="flex items-center gap-2"><span className="h-2.5 w-4 rounded-sm bg-[#075985]" />{t('25th–75th')}</span>
             {hasBefore ? (
-              <span className="flex items-center gap-2"><span className="w-4 border-t border-dashed border-[#a8a29e]" />{compare === 'custom' ? String(year) : compare === 'year' ? 'Last year' : 'Previous'}</span>
+              <span className="flex items-center gap-2"><span className="w-4 border-t border-dashed border-[#a8a29e]" />{compare === 'custom' ? String(year) : compare === 'year' ? t('Last year') : t('Previous')}</span>
             ) : null}
-            <span className="ml-auto">Pace on top · km/h below</span>
+            <span className="ml-auto">{t('Pace on top · km/h below')}</span>
           </div>
         </>
       ) : null}
@@ -530,8 +536,9 @@ function PaceChart({
   onReset?: () => void
   className: string
 }) {
+  const t = useT()
   return (
-    <div role="group" aria-label="Pace cost chart" className={className}>
+    <div role="group" aria-label={t('Pace cost chart')} className={className}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart
           data={hrSource}
@@ -550,7 +557,7 @@ function PaceChart({
           {compact ? null : (
             <XAxis xAxisId="pace" dataKey="speed" type="number" domain={domain} allowDataOverflow orientation="top" tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => paceLabel(value)} />
           )}
-          <XAxis xAxisId="speed" dataKey="speed" type="number" domain={domain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => value.toFixed(1)} />
+          <XAxis xAxisId="speed" dataKey="speed" type="number" domain={domain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => num(value, 1)} />
           <YAxis width={36} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => `${Math.round(value)}`} />
           {compact ? null : <Tooltip axisId="speed" content={(props) => <PaceTip {...props} />} cursor={{ stroke: 'rgba(255,255,255,0.35)' }} />}
           {band && band[0] !== band[1] ? (
@@ -600,6 +607,7 @@ function HrCard({
   onStyle?: (style: ZoneStyle) => void
   compact?: boolean
 }) {
+  const t = useT()
   const total = slices.reduce((sum, slice) => sum + slice.seconds, 0)
   const rows = useMemo(() => hrRows(bins, slices), [bins, slices])
   const lo = bins[0]?.hr ?? 0
@@ -610,38 +618,42 @@ function HrCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>Time at each heart rate</h2>
-            <ChartNote label="How heart-rate time is built">
+            <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>{t('Time at each heart rate')}</h2>
+            <ChartNote label={t('How heart-rate time is built')}>
                 <ul className="space-y-1.5">
-                  <li>All runs, not the period on the pace chart. Same 360-point streams. Time is the gap to the next sample. A gap over 3 minutes is dropped.</li>
-                  <li>Both ends of a gap must be 40–230 bpm. Each bin is 2 bpm wide.</li>
-                  <li>{method === 'karvonen' ? 'Zones use heart-rate reserve: rest plus your percents of (max − rest). Rest stays at least 30 bpm under max.' : 'Zones are a percent of max heart rate.'} Three zones fold five: 1–2 easy, 3 medium, 4–5 hard.</li>
-                  <li>There is no per-run cap and no minimum sample count. A session with no FIT file is missing. The CSV average heart rate is not used.</li>
+                  <li>{t('All runs, not the period on the pace chart. Same 360-point streams. Time is the gap to the next sample. A gap over 3 minutes is dropped.')}</li>
+                  <li>{t('Both ends of a gap must be 40–230 bpm. Each bin is 2 bpm wide.')}</li>
+                  <li>
+                    {method === 'karvonen'
+                      ? t('Zones use heart-rate reserve: rest plus your percents of (max − rest). Rest stays at least 30 bpm under max. Three zones fold five: 1–2 easy, 3 medium, 4–5 hard.')
+                      : t('Zones are a percent of max heart rate. Three zones fold five: 1–2 easy, 3 medium, 4–5 hard.')}
+                  </li>
+                  <li>{t('There is no per-run cap and no minimum sample count. A session with no FIT file is missing. The CSV average heart rate is not used.')}</li>
                 </ul>
               </ChartNote>
           </div>
-          {!compact ? <p className="mt-1 text-xs text-white/45">All running history · 2 bpm bins · {method === 'karvonen' ? 'FCR' : '% max'}</p> : null}
+          {!compact ? <p className="mt-1 text-xs text-white/45">{t('All running history · 2 bpm bins · {basis}', { basis: method === 'karvonen' ? 'FCR' : '% max' })}</p> : null}
         </div>
         {!compact && onStyle ? (
           <Segment
-            label="Zone grouping"
+            label={t('Zone grouping')}
             value={style}
             options={[
-              { id: '5', label: '5 zones' },
-              { id: '3', label: '3 zones' },
+              { id: '5', label: t('5 zones') },
+              { id: '3', label: t('3 zones') },
             ]}
             onChange={onStyle}
           />
         ) : null}
       </div>
-      {total <= 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">No heart-rate samples in running sessions.</p> : null}
+      {total <= 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No heart-rate samples in running sessions.')}</p> : null}
       {total > 0 && compact ? (
         <div className="mt-2 h-36">
           <HrChart rows={rows} slices={slices} style={style} lo={lo} hi={hi} />
         </div>
       ) : null}
       {total > 0 && !compact ? (
-        <ChartFrame label="Time at each heart rate">
+        <ChartFrame label={t('Time at each heart rate')}>
           {(full) => (
             <div className={full ? 'h-full' : 'mt-4 h-[260px] sm:h-[360px]'}>
               <HrChart rows={rows} slices={slices} style={style} lo={lo} hi={hi} tip />
@@ -659,7 +671,7 @@ function HrCard({
                 <span className="w-16 font-semibold">{slice.label}</span>
                 <span className="w-28 text-[#9AA3B5]">{rangeLabel(slice)}</span>
                 <span className="tabular-nums text-[#E8EAF0]">{formatDuration(slice.seconds)}</span>
-                <span className="text-[#9AA3B5]">{percent}%</span>
+                <span className="text-[#9AA3B5]">{t('{percent}%', { percent })}</span>
               </li>
             )
           })}
@@ -715,9 +727,9 @@ function sliceKeyAt(hr: number, slices: ZoneSlice[]): string {
 function rangeLabel(slice: ZoneSlice): string {
   const from = slice.from === null ? null : Math.round(slice.from)
   const to = slice.to === null ? null : Math.round(slice.to)
-  if (from === null && to !== null) return `under ${to} bpm`
-  if (from !== null && to === null) return `${from}+ bpm`
-  if (from !== null && to !== null) return `${from}–${to} bpm`
+  if (from === null && to !== null) return t('under {bpm} bpm', { bpm: to })
+  if (from !== null && to === null) return `${from}+\u00a0bpm`
+  if (from !== null && to !== null) return `${from}–${to}\u00a0bpm`
   return ''
 }
 
@@ -729,37 +741,42 @@ function paceLabel(kmh: number): string {
 }
 
 function formatSlope(slope: number): string {
-  const shown = Math.abs(slope) >= 10 ? Math.abs(slope).toFixed(0) : Math.abs(slope).toFixed(1)
-  return `${slope > 0 ? '+' : '−'}${shown} bpm per km/h`
+  const shown = num(Math.abs(slope), Math.abs(slope) >= 10 ? 0 : 1)
+  return t('{slope} bpm per km/h', { slope: `${slope > 0 ? '+' : '−'}${shown}` })
 }
 
 function formatTimeTick(seconds: number): string {
-  if (seconds >= 3600) return `${Math.round(seconds / 3600)}h`
-  if (seconds >= 60) return `${Math.round(seconds / 60)}m`
-  return `${Math.round(seconds)}s`
+  if (seconds >= 3600) return t('{n}h', { n: Math.round(seconds / 3600) })
+  if (seconds >= 60) return t('{n}m', { n: Math.round(seconds / 60) })
+  return t('{n}s', { n: Math.round(seconds) })
 }
 
 function PaceTip({ active, payload }: TooltipContentProps) {
+  const t = useT()
   const row = payload?.[0]?.payload as PaceRow | undefined
   if (!active || !row) return null
   const now = row.median ?? row.medianThin
   const before = row.before ?? row.beforeThin
   if (now === null && before === null) return null
-  let line = `At ${paceLabel(row.speed)}/km`
-  if (now !== null) line += `: ${Math.round(now)} bpm${before !== null ? compared(now, before) : ''}`
-  else if (before !== null) line += `: ${Math.round(before)} bpm before`
+  const pace = paceLabel(row.speed)
+  let line = ''
+  if (now !== null && before !== null) line = compared(pace, now, before)
+  else if (now !== null) line = t('At {pace}/km: {bpm} bpm.', { pace, bpm: Math.round(now) })
+  else if (before !== null) line = t('At {pace}/km: {bpm} bpm before.', { pace, bpm: Math.round(before) })
   return (
     <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="font-medium text-white">{line}.</p>
-      <p className="mt-1 text-white/45">{row.samples.toLocaleString('en-GB')} samples now · {row.beforeSamples.toLocaleString('en-GB')} before</p>
+      <p className="font-medium text-white">{line}</p>
+      <p className="mt-1 text-white/45">{t('{now} samples now · {before} before', { now: num(row.samples), before: num(row.beforeSamples) })}</p>
     </div>
   )
 }
 
-function compared(now: number, before: number): string {
+/** The tooltip sentence when both periods have a value at this pace. */
+function compared(pace: string, now: number, before: number): string {
   const diff = Math.round(now) - Math.round(before)
-  if (diff === 0) return ', same as before'
-  return `, ${Math.abs(diff)} ${diff < 0 ? 'lower' : 'higher'} than before`
+  const params = { pace, bpm: Math.round(now), diff: Math.abs(diff) }
+  if (diff === 0) return t('At {pace}/km: {bpm} bpm, same as before.', params)
+  return diff < 0 ? t('At {pace}/km: {bpm} bpm, {diff} lower than before.', params) : t('At {pace}/km: {bpm} bpm, {diff} higher than before.', params)
 }
 
 function HrTip({ active, payload }: TooltipContentProps) {
@@ -767,7 +784,7 @@ function HrTip({ active, payload }: TooltipContentProps) {
   if (!active || !row || row.hr === undefined || !row.seconds) return null
   return (
     <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="text-white/45">{row.hr}–{row.hr + 2} bpm</p>
+      <p className="text-white/45">{row.hr}–{row.hr + 2}{'\u00a0'}bpm</p>
       <p className="mt-1 font-medium text-white">{formatDuration(row.seconds)}</p>
     </div>
   )

@@ -1,5 +1,6 @@
 import { localDayKey } from './calendar'
 import { formatDistance } from './format'
+import { num, setLang, t } from './i18n'
 import { formatDayInput, parseDay, startOfWeek } from './period'
 import { noteChange, profileKey } from './profileData'
 import { loadTombstones, stableJson, stampItems, storeTombstones, tombstoneRemoved } from './stamp'
@@ -82,6 +83,11 @@ export function isSimple(tag: SessionTag): boolean {
 
 export function tagOf(id: SessionTag) {
   return SESSION_TAGS.find((tag) => tag.id === id) ?? SESSION_TAGS[0]
+}
+
+/** Name of a session type in the current language. */
+export function tagLabel(id: SessionTag): string {
+  return t(tagOf(id).label)
 }
 
 export function newId(): string {
@@ -489,8 +495,10 @@ export function formatSpan(seconds: number): string {
 }
 
 export function formatMeters(meters: number): string {
-  if (meters < 1000) return `${Math.round(meters)} m`
-  return `${parseFloat((meters / 1000).toFixed(2))} km`
+  if (meters < 1000) return `${Math.round(meters)}\u00a0m`
+  const km = parseFloat((meters / 1000).toFixed(2))
+  const decimals = Number.isInteger(km) ? 0 : Math.round(km * 10) === km * 10 ? 1 : 2
+  return `${num(km, decimals)}\u00a0km`
 }
 
 export function stepLabel(item: Step): string {
@@ -521,6 +529,7 @@ export function totalsText(blocks: Block[], tag: SessionTag, kmh: number | null)
 
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('plan.ts')) {
+  setLang('en')
   const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-6
   const zone = zone1Pace(
     [
@@ -546,15 +555,15 @@ if (entry?.endsWith('plan.ts')) {
   if (isBlock(original) || !near(blockTotals(targeted, 12).seconds, 3320) || original.pace !== null) throw new Error('pace target')
   const blind = blockTotals(vma, null)
   if (blind.seconds !== null || blind.meters !== null) throw new Error(`blind ${JSON.stringify(blind)}`)
-  if (blocksSummary(vma) !== '20′ · 8 × (400 m / 1′30) · 10′') throw new Error(blocksSummary(vma))
+  if (blocksSummary(vma) !== '20′ · 8 × (400\u00a0m / 1′30) · 10′') throw new Error(blocksSummary(vma))
   const nested = [{ repeat: 2, steps: [step('active', 'time', 60), { repeat: 3, steps: [step('active', 'km', 100)] }] }]
   const nestedTotals = blockTotals(nested, 12)
-  if (!near(nestedTotals.seconds, 300) || !near(nestedTotals.meters, 1000) || blocksSummary(nested) !== '2 × (1′ / 3 × 100 m)') throw new Error(`nested ${blocksSummary(nested)} ${JSON.stringify(nestedTotals)}`)
+  if (!near(nestedTotals.seconds, 300) || !near(nestedTotals.meters, 1000) || blocksSummary(nested) !== '2 × (1′ / 3 × 100\u00a0m)') throw new Error(`nested ${blocksSummary(nested)} ${JSON.stringify(nestedTotals)}`)
   const ef = totalsText([{ repeat: 1, steps: [step('active', 'km', 10000)] }], 'ef', 12)
-  if (ef.time !== '≈ 50′' || ef.distance !== '10 km') throw new Error(`ef ${JSON.stringify(ef)}`)
+  if (ef.time !== '≈ 50′' || ef.distance !== formatDistance(10000)) throw new Error(`ef ${JSON.stringify(ef)}`)
 
   if (parseClock('1:30') !== 90 || parseClock('45') !== 2700 || parseClock('1:05:00') !== 3900 || parseClock('1:75') !== null || parseClock('') !== null) throw new Error('clock')
-  if (formatClock(90) !== '1:30' || formatClock(3900) !== '1:05:00' || formatSpan(3900) !== '1h05' || formatMeters(1500) !== '1.5 km') throw new Error('format')
+  if (formatClock(90) !== '1:30' || formatClock(3900) !== '1:05:00' || formatSpan(3900) !== '1h05' || formatMeters(1500) !== '1.5\u00a0km') throw new Error('format')
 
   if (weekOf(new Date(2026, 10, 19)) !== '2026-11-16' || shiftWeek('2026-11-16', -1) !== '2026-11-09' || shiftWeek('2026-12-28', 1) !== '2027-01-04') throw new Error('week')
 

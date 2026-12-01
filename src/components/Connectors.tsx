@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useActivities } from '../lib/activities'
 import { backendOnline } from '../lib/garmin'
+import { fmtDate, useT } from '../lib/i18n'
 import { DriveCard } from './DriveCard'
 import { GarminIcon } from './icons'
 
 /** Connectors of the active profile. Google Drive is the first card, then Garmin; more cards are added to this list. */
 export function ConnectorsPanel() {
+  const t = useT()
   const [online, setOnline] = useState<boolean | null>(null)
 
   useEffect(() => {
@@ -20,7 +22,11 @@ export function ConnectorsPanel() {
 
   return (
     <div>
-      {online === false ? <p className="mb-3 text-xs text-red-200">Backend is not running. Connectors need it. Strava and Garmin zip import still works.</p> : null}
+      {online === false ? (
+        <p className="mb-3 text-xs text-red-200">
+          {t('Backend is not running. Connectors need it. Strava and Garmin zip import still works.')}
+        </p>
+      ) : null}
       <div className="space-y-3">
         <DriveCard />
         <GarminCard />
@@ -31,10 +37,11 @@ export function ConnectorsPanel() {
 
 function formatDay(day: string): string {
   const [year, month, dayOfMonth] = day.split('-').map(Number)
-  return new Date(year, month - 1, dayOfMonth).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  return fmtDate(new Date(year, month - 1, dayOfMonth), { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 function GarminCard() {
+  const t = useT()
   const { garmin, garminSyncing, garminBusy, garminError, connectGarmin, syncGarmin, disconnectGarmin } = useActivities()
   const [apiKey, setApiKey] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -47,7 +54,7 @@ function GarminCard() {
       await connectGarmin(apiKey)
       setApiKey('')
     } catch (cause) {
-      setConnectError(cause instanceof Error ? cause.message : 'Garmin could not be reached.')
+      setConnectError(cause instanceof Error ? cause.message : t('Garmin could not be reached.'))
     } finally {
       setConnecting(false)
     }
@@ -56,10 +63,10 @@ function GarminCard() {
   const history = !garmin
     ? null
     : garmin.historyComplete
-      ? 'Full history loaded.'
+      ? t('Full history loaded.')
       : garmin.oldestDay
-        ? `Loaded back to ${formatDay(garmin.oldestDay)}. Sync again to continue older history.`
-        : 'No history loaded yet.'
+        ? t('Loaded back to {day}. Sync again to continue older history.', { day: formatDay(garmin.oldestDay) })
+        : t('No history loaded yet.')
 
   return (
     <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
@@ -68,15 +75,19 @@ function GarminCard() {
           <GarminIcon />
           Garmin
         </h3>
-        <span className={`text-xs ${garmin ? 'text-emerald-300' : 'text-white/45'}`}>{garmin ? 'Connected' : 'Not connected'}</span>
+        <span className={`text-xs ${garmin ? 'text-emerald-300' : 'text-white/45'}`}>{garmin ? t('Connected') : t('Not connected')}</span>
       </div>
       <p className="mt-1 text-xs text-white/55">
-        Your own activities through the Garmin Personal API. Days already covered by your zip are kept as they are.
+        {t('Your own activities through the Garmin Personal API. Days already covered by your zip are kept as they are.')}
       </p>
 
       {garmin ? (
         <div className="mt-3 space-y-2">
-          <p className="text-xs text-white/70">Last sync: {garmin.lastSync ? new Date(garmin.lastSync).toLocaleString() : 'never'}</p>
+          <p className="text-xs text-white/70">
+            {t('Last sync: {when}', {
+              when: garmin.lastSync ? fmtDate(garmin.lastSync, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : t('never'),
+            })}
+          </p>
           {history ? <p className="text-xs text-white/70">{history}</p> : null}
           <div className="flex gap-2 pt-1">
             <button
@@ -85,10 +96,10 @@ function GarminCard() {
               onClick={() => void syncGarmin()}
               className="rounded-md border border-sky-300/40 bg-sky-400/10 px-3 py-2 text-sm text-sky-100 disabled:opacity-50"
             >
-              {garminSyncing ? 'Syncing…' : garminBusy ? 'Another profile is syncing' : 'Sync now'}
+              {garminSyncing ? t('Syncing…') : garminBusy ? t('Another profile is syncing') : t('Sync now')}
             </button>
             <button type="button" onClick={() => void disconnectGarmin()} className="rounded-md border border-white/15 px-3 py-2 text-sm text-white/70 hover:text-white">
-              Disconnect
+              {t('Disconnect')}
             </button>
           </div>
         </div>
@@ -102,15 +113,15 @@ function GarminCard() {
         >
           <input
             type="password"
-            aria-label="Garmin Personal API key"
+            aria-label={t('Garmin Personal API key')}
             autoComplete="off"
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
-            placeholder="Personal API key"
+            placeholder={t('Personal API key')}
             className="min-w-0 flex-1 rounded-md border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none focus:border-white/40"
           />
           <button type="submit" disabled={connecting || apiKey.trim() === ''} className="rounded-md border border-sky-300/40 bg-sky-400/10 px-3 py-2 text-sm text-sky-100 disabled:opacity-50">
-            {connecting ? 'Connecting…' : 'Connect'}
+            {connecting ? t('Connecting…') : t('Connect')}
           </button>
         </form>
       )}
