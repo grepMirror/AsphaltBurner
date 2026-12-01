@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 const FILES = 'https://www.googleapis.com/drive/v3/files'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
 const FIELDS = 'id,name,version,capabilities(canEdit)'
@@ -15,10 +17,10 @@ export class DriveError extends Error {
 }
 
 function explain(status: number): string {
-  if (status === 401) return 'Google sign-in expired. Sign in again.'
-  if (status === 403) return 'Google Drive refused this. Check that the file is shared with your account.'
-  if (status === 404) return 'This file is not available. It may have been removed or not shared with you.'
-  return `Google Drive answered ${status}.`
+  if (status === 401) return t('Google sign-in expired. Sign in again.')
+  if (status === 403) return t('Google Drive refused this. Check that the file is shared with your account.')
+  if (status === 404) return t('This file is not available. It may have been removed or not shared with you.')
+  return t('Google Drive answered {status}.', { status })
 }
 
 async function call(url: string, init: { method?: string; headers?: Record<string, string>; body?: BodyInit }, token?: string): Promise<Response> {
@@ -72,7 +74,7 @@ export async function parentsOf(fileId: string, token: string): Promise<string[]
 /** The folder a file sits in, by name. A file at the root gives `My Drive`. */
 export async function folderOf(fileId: string, token: string): Promise<{ id: string; name: string }> {
   const [parent] = await parentsOf(fileId, token)
-  if (!parent) return { id: 'root', name: 'My Drive' }
+  if (!parent) return { id: 'root', name: t('My Drive') }
   const folder = await getFile(parent, token)
   return { id: folder.id, name: folder.name }
 }
@@ -113,7 +115,7 @@ export async function uploadFile(
     token,
   )
   const location = session.headers.get('location')
-  if (!location) throw new DriveError('Google Drive did not open an upload.', 500)
+  if (!location) throw new DriveError(t('Google Drive did not open an upload.'), 500)
   const sent = await call(location, { method: 'PUT', headers: { 'content-type': options.mimeType }, body })
   const created = toFile(await sent.json())
   // The version and the edit right come from a plain read, not from the upload response.

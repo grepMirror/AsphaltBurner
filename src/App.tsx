@@ -7,6 +7,7 @@ import { CalendarPage } from './pages/CalendarPage'
 import { LoadPage } from './pages/LoadPage'
 import { PlannerPage } from './pages/PlannerPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { useT, type Key } from './lib/i18n'
 import { activeProfile, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
 import { DrivePrompt } from './components/DrivePrompt'
 import { DriveWelcome } from './components/DriveWelcome'
@@ -33,7 +34,7 @@ function loadSingleProfile(): ProfileBook {
 
 type PagePath = '/' | '/load' | '/activities' | '/profile' | '/planner'
 
-const PAGES: { href: PagePath; label: string }[] = [
+const PAGES: { href: PagePath; label: Key }[] = [
   { href: '/', label: 'Calendar' },
   { href: '/load', label: 'Load' },
   { href: '/planner', label: 'Planner' },
@@ -111,6 +112,7 @@ function Shell({
   onBook: (book: ProfileBook, silent?: boolean) => void
   revision: number
 }) {
+  const t = useT()
   const { progress, error } = useActivities()
   const drive = useDrive()
   const [profileOpen, setProfileOpen] = useState(false)
@@ -126,7 +128,7 @@ function Shell({
   const nav = (tab: boolean) =>
     PAGES.map((page) => (
       <NavItem key={page.href} href={page.href} active={path === page.href} onNavigate={go} tab={tab}>
-        {page.label}
+        {t(page.label)}
       </NavItem>
     ))
 
@@ -150,7 +152,7 @@ function Shell({
       {error ? <p className={`${PAGE_BOX} pt-4 text-sm text-red-200`}>{error}</p> : null}
       {progress ? (
         <p className={`${PAGE_BOX} pt-4 text-sm text-white/70`}>
-          Reading {progress.done}/{progress.total}
+          {t('Reading {done}/{total}', { done: progress.done, total: progress.total })}
           {progress.label ? ` · ${progress.label}` : ''}
         </p>
       ) : null}
@@ -203,11 +205,12 @@ function Shell({
  * Anything else (not connected, signed out, view only, problem) reads "Not saved" in red. It opens the profile popup on the Drive connector.
  */
 function DriveBadge({ status, onOpen }: { status: DriveStatus; onOpen: () => void }) {
+  const t = useT()
   const saving = status === 'syncing'
   const saved = status === 'saved'
-  const label = saving ? 'Saving…' : saved ? 'Saved' : 'Not saved'
+  const label = saving ? t('Saving…') : saved ? t('Saved') : t('Not saved')
   const tone = saving ? 'text-sky-200' : saved ? 'text-emerald-300' : 'text-red-400'
-  const hint = saved ? 'Saved in Google Drive' : saving ? 'Saving to Google Drive' : 'Not saved. Open the Google Drive connector'
+  const hint = saved ? t('Saved in Google Drive') : saving ? t('Saving to Google Drive') : t('Not saved. Open the Google Drive connector')
   return (
     <button
       type="button"
@@ -225,11 +228,12 @@ function DriveBadge({ status, onOpen }: { status: DriveStatus; onOpen: () => voi
 
 /** Header button showing who is active. It opens the profile popup. */
 function ProfileButton({ name, onOpen }: { name: string; onOpen: () => void }) {
+  const t = useT()
   return (
     <button
       type="button"
       aria-haspopup="dialog"
-      aria-label={`Profile: ${name}`}
+      aria-label={t('Profile: {name}', { name })}
       title={name}
       onClick={onOpen}
       className="flex h-9 items-center gap-2 rounded-lg border border-white/10 px-2.5 text-white/70 hover:border-white/30 hover:text-white"

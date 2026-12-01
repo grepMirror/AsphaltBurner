@@ -3,6 +3,7 @@ import { useActivities } from '../lib/activities'
 import { dismissWelcome, welcomeDismissed } from '../lib/google/auth'
 import { useDrive } from '../lib/drive/DriveProvider'
 import { ARCHIVE_FILE, PROFILE_FILE } from '../lib/drive/profileDoc'
+import { useT } from '../lib/i18n'
 import { DriveIcon } from './icons'
 import { Modal } from './Modal'
 
@@ -16,6 +17,7 @@ const TEXT = 'mb-4 text-sm leading-relaxed text-[#C5CAD3]'
  * gets a sign-in only. "Not now" holds for the tab session, a refresh included; Log out lifts it.
  */
 export function DriveWelcome() {
+  const t = useT()
   const drive = useDrive()
   const { ready } = useActivities()
   const [dismissed, setDismissed] = useState(welcomeDismissed)
@@ -39,14 +41,16 @@ export function DriveWelcome() {
 
   if (reconnect) {
     return (
-      <Modal title="Sign in to Google Drive" icon={<DriveIcon size={22} />} onClose={later}>
-        <p className={TEXT}>This profile is linked to Google Drive, but the sign-in has ended. Sign in to resume syncing it. The data on this device is unchanged.</p>
+      <Modal title={t('Sign in to Google Drive')} icon={<DriveIcon size={22} />} onClose={later}>
+        <p className={TEXT}>
+          {t('This profile is linked to Google Drive, but the sign-in has ended. Sign in to resume syncing it. The data on this device is unchanged.')}
+        </p>
         <div className="flex flex-col gap-2.5">
           <button type="button" onClick={() => void drive.signIn()} className={PRIMARY}>
-            Sign in
+            {t('Sign in')}
           </button>
           <button type="button" onClick={later} className={QUIET}>
-            Not now
+            {t('Not now')}
           </button>
         </div>
       </Modal>
@@ -55,8 +59,10 @@ export function DriveWelcome() {
 
   if (warned) {
     return (
-      <Modal title="Not saved in Drive" icon={<DriveIcon size={22} />} onClose={later}>
-        <p className={TEXT}>Your data is not saved except in this browser. The "Not saved" badge in the header stays as a reminder until you connect Google Drive.</p>
+      <Modal title={t('Not saved in Drive')} icon={<DriveIcon size={22} />} onClose={later}>
+        <p className={TEXT}>
+          {t('Your data is not saved except in this browser. The "Not saved" badge in the header stays as a reminder until you connect Google Drive.')}
+        </p>
         <button type="button" onClick={later} className={PRIMARY}>
           OK
         </button>
@@ -68,31 +74,34 @@ export function DriveWelcome() {
     <Modal title="Google Drive" icon={<DriveIcon size={22} />} onClose={() => setWarned(true)}>
       {drive.signedIn ? (
         <>
-          <p className={TEXT}>Save this profile to Google Drive, or load one that is already there.</p>
+          <p className={TEXT}>{t('Save this profile to Google Drive, or load one that is already there.')}</p>
           <div className="flex flex-col gap-2.5">
             <button type="button" onClick={() => void drive.saveToDrive()} className={PRIMARY}>
-              Save to Drive
+              {t('Save to Drive')}
             </button>
             <button type="button" onClick={() => void drive.linkFiles()} className={QUIET}>
-              Load from Drive
+              {t('Load from Drive')}
               <span className="mt-1 block text-xs font-normal leading-relaxed text-[#9AA3B5]">
-                In the Drive chooser, select both your profile file ("{PROFILE_FILE}") and your archive ("{ARCHIVE_FILE}"). Files shared with you are under "Shared with me".
+                {t('In the Drive chooser, select both your profile file ("{profile}") and your archive ("{archive}"). Files shared with you are under "Shared with me".', {
+                  profile: PROFILE_FILE,
+                  archive: ARCHIVE_FILE,
+                })}
               </span>
             </button>
             <button type="button" onClick={() => setWarned(true)} className={QUIET}>
-              Not now
+              {t('Not now')}
             </button>
           </div>
         </>
       ) : (
         <>
-          <p className={TEXT}>Save to or load from Google Drive? Connect the Google account that holds your data.</p>
+          <p className={TEXT}>{t('Save to or load from Google Drive? Connect the Google account that holds your data.')}</p>
           <div className="flex flex-col gap-2.5">
             <button type="button" onClick={() => void drive.signIn()} className={PRIMARY}>
-              Connect Google Drive
+              {t('Connect Google Drive')}
             </button>
             <button type="button" onClick={() => setWarned(true)} className={QUIET}>
-              Not now
+              {t('Not now')}
             </button>
           </div>
         </>

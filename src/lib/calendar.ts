@@ -1,13 +1,10 @@
 import { SPORT_LABEL } from './format'
 import { DEFAULT_ZONES, INTENSITY_CELL, INTENSITY_LABEL, intensityOf, type HrBasis, type Intensity, type ZoneEdges } from './intensity'
+import { fmtDate, monthName, num, plural, t } from './i18n'
 import { formatDayInput, startOfWeek } from './period'
 import type { Activity, Sport } from '../types'
 
 const INTENSITIES: Intensity[] = ['easy', 'medium', 'hard']
-
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 export type DayCell = {
   key: string
@@ -89,9 +86,9 @@ export function isoWeekNumber(monday: Date): number {
 
 export function rangeLabel(start: Date, end: Date): string {
   if (start.getMonth() === end.getMonth()) {
-    return `${start.getDate()} – ${end.getDate()} ${MONTHS_SHORT[end.getMonth()]}`
+    return `${start.getDate()} – ${end.getDate()} ${fmtDate(end, { month: 'short' })}`
   }
-  return `${start.getDate()} ${MONTHS_SHORT[start.getMonth()]} – ${end.getDate()} ${MONTHS_SHORT[end.getMonth()]}`
+  return `${start.getDate()} ${fmtDate(start, { month: 'short' })} – ${end.getDate()} ${fmtDate(end, { month: 'short' })}`
 }
 
 function addDays(date: Date, days: number): Date {
@@ -100,8 +97,8 @@ function addDays(date: Date, days: number): Date {
   return next
 }
 
-function pluralDays(count: number): string {
-  return `${count} ${count === 1 ? 'day' : 'days'}`
+function daysWithSession(count: number): string {
+  return plural(count, '{count} day with a session', '{count} days with a session')
 }
 
 /** Up to three different sports, longest distance first. */
@@ -169,7 +166,7 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
       const isToday = key === todayKey
       if (isToday) isCurrent = true
       const sessions = future ? [] : (byDay.get(key) ?? [])
-      const head = `${WEEKDAYS[offset]} ${date.getDate()} ${MONTHS_SHORT[date.getMonth()]}`
+      const head = fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })
 
       if (sessions.length === 0) {
         const live = inMonth && !future
@@ -186,7 +183,7 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
           sports: [],
           km: '',
           unit: '',
-          tip: `${head} · ${future ? 'upcoming' : 'rest'}`,
+          tip: `${head} · ${future ? t('upcoming') : t('rest')}`,
           sessions: [],
         })
         continue
@@ -204,7 +201,7 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
       const level = intensityOf(lead, maxHr, zones, basis)
       const palette = level ? INTENSITY_CELL[level] : null
       const totals = sum(sessions)
-      const km = (totals.meters / 1000).toFixed(1)
+      const km = num(totals.meters / 1000, 1)
       weekActivities.push(...sessions)
       if (inMonth) {
         monthTotals.seconds += totals.seconds
@@ -226,7 +223,7 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
         sports,
         km,
         unit: 'km',
-        tip: `${head} · ${sports.map((sport) => SPORT_LABEL[sport]).join(', ')}${level ? ` · ${INTENSITY_LABEL[level]}` : ''} · ${km} km · ${formatHm(totals.seconds)} · ${Math.round(totals.elevation)} m`,
+        tip: `${head} · ${sports.map((sport) => t(SPORT_LABEL[sport])).join(', ')}${level ? ` · ${t(INTENSITY_LABEL[level])}` : ''} · ${km} km · ${formatHm(totals.seconds)} · ${Math.round(totals.elevation)} m`,
         sessions,
       })
     }
@@ -236,15 +233,15 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
     const sunday = addDays(monday, 6)
     weeks.push({
       id: formatDayInput(monday),
-      label: `W${isoWeekNumber(monday)}`,
+      label: t('W{week}', { week: isoWeekNumber(monday) }),
       range: rangeLabel(monday, sunday),
       isCurrent,
       border: isCurrent ? '#E8EAF0' : '#1E2330',
       metrics: [
-        { label: 'Time', value: started ? formatHm(week.seconds) : '—', unit: '' },
-        { label: 'Distance', value: started ? (week.meters / 1000).toFixed(1) : '—', unit: started ? 'km' : '' },
-        { label: 'Sessions', value: started ? String(week.sessions) : '—', unit: '' },
-        { label: 'Elevation', value: started ? Math.round(week.elevation).toLocaleString('en-US') : '—', unit: started ? 'm' : '' },
+        { label: t('Time'), value: started ? formatHm(week.seconds) : '—', unit: '' },
+        { label: t('Distance'), value: started ? num(week.meters / 1000, 1) : '—', unit: started ? 'km' : '' },
+        { label: t('Sessions'), value: started ? String(week.sessions) : '—', unit: '' },
+        { label: t('Elevation'), value: started ? num(Math.round(week.elevation)) : '—', unit: started ? 'm' : '' },
       ],
       days,
     })
@@ -254,38 +251,38 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
   const km = monthTotals.meters / 1000
   const tiles: MonthTile[] = [
     {
-      label: 'Time',
+      label: t('Time'),
       value: hasData ? formatHm(monthTotals.seconds) : '—',
       unit: '',
-      sub: hasData ? `avg ${formatHm(monthTotals.seconds / monthTotals.sessions)} per session` : 'No sessions yet',
+      sub: hasData ? t('avg {time} per session', { time: formatHm(monthTotals.seconds / monthTotals.sessions) }) : t('No sessions yet'),
     },
     {
-      label: 'Distance',
-      value: hasData ? km.toFixed(1) : '—',
+      label: t('Distance'),
+      value: hasData ? num(km, 1) : '—',
       unit: hasData ? 'km' : '',
-      sub: hasData ? `avg ${(km / monthTotals.sessions).toFixed(1)} km per session` : 'No sessions yet',
+      sub: hasData ? t('avg {distance} km per session', { distance: num(km / monthTotals.sessions, 1) }) : t('No sessions yet'),
     },
     {
-      label: 'Sessions',
+      label: t('Sessions'),
       value: hasData ? String(monthTotals.sessions) : '—',
       unit: '',
-      sub: hasData ? `${pluralDays(monthTotals.days)} with a session` : 'No sessions yet',
+      sub: hasData ? daysWithSession(monthTotals.days) : t('No sessions yet'),
     },
     {
-      label: 'Elevation',
-      value: hasData ? Math.round(monthTotals.elevation).toLocaleString('en-US') : '—',
+      label: t('Elevation'),
+      value: hasData ? num(Math.round(monthTotals.elevation)) : '—',
       unit: hasData ? 'm' : '',
-      sub: hasData ? `${km > 0 ? Math.round(monthTotals.elevation / km) : 0} m per km` : 'No sessions yet',
+      sub: hasData ? t('{value} m per km', { value: km > 0 ? Math.round(monthTotals.elevation / km) : 0 }) : t('No sessions yet'),
     },
   ]
 
   return {
-    title: `${MONTHS[month]} ${year}`,
+    title: `${monthName(month)} ${year}`,
     tiles,
     weeks,
     legend: INTENSITIES.map((id) => ({
       id,
-      name: INTENSITY_LABEL[id],
+      name: t(INTENSITY_LABEL[id]),
       days: intensityDays[id],
       bg: INTENSITY_CELL[id].bg,
       fg: INTENSITY_CELL[id].fg,

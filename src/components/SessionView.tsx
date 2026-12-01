@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
+import { fmtDate, num, plural, t as tr, useT } from '../lib/i18n'
 import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, intensityFromHeartRate, type HrMethod, type ZoneEdges } from '../lib/intensity'
 import { deriveSamples, distanceSplits, formatPace, median, smooth, type DistanceSplit } from '../lib/series'
 import type { Activity } from '../types'
@@ -22,7 +23,7 @@ type StreamRow = {
 export function SessionView({
   activity,
   onBack,
-  backLabel = '← Back to activities',
+  backLabel,
   maxHr = null,
   split = DEFAULT_ZONES,
   restHr = DEFAULT_REST_HR,
@@ -36,6 +37,7 @@ export function SessionView({
   restHr?: number
   method?: HrMethod
 }) {
+  const t = useT()
   const stream = activity.stream ?? []
   const samples = useMemo(() => deriveSamples(stream), [stream])
   const pace = useMemo(() => smooth(samples, (sample) => sample.pace), [samples])
@@ -66,7 +68,7 @@ export function SessionView({
   return (
     <div className="space-y-4">
       <button type="button" onClick={onBack} className="-my-2 py-2 text-sm text-white/60 hover:text-white">
-        {backLabel}
+        {backLabel ?? t('← Back to activities')}
       </button>
       <header>
         <h1 className="font-display text-2xl font-semibold">{activity.name}</h1>
@@ -74,20 +76,20 @@ export function SessionView({
           {activity.type} · {formatDistance(activity.distanceM)} ·{' '}
           {Number.isNaN(when.getTime())
             ? activity.date
-            : when.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+            : fmtDate(when, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
         </p>
       </header>
 
       {samples.length < 2 ? (
         <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-6 text-sm text-white/60">
-          This session has no pace or heart-rate stream yet. Drop the Strava zip again so the FIT file can be read.
+          {t('This session has no pace or heart-rate stream yet. Drop the Strava zip again so the FIT file can be read.')}
         </p>
       ) : (
         <>
           <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-              <h2 className="font-display text-sm font-semibold">The session</h2>
-              <div className="flex rounded-md bg-white/5 p-0.5" role="group" aria-label="Chart axis">
+              <h2 className="font-display text-sm font-semibold">{t('The session')}</h2>
+              <div className="flex rounded-md bg-white/5 p-0.5" role="group" aria-label={t('Chart axis')}>
                 {(['time', 'distance'] as Axis[]).map((item) => (
                   <button
                     key={item}
@@ -95,24 +97,24 @@ export function SessionView({
                     onClick={() => setAxis(item)}
                     className={`rounded px-2.5 py-1.5 text-xs sm:py-1 capitalize ${axis === item ? 'bg-sky-400/20 text-sky-100' : 'text-white/55'}`}
                   >
-                    {item}
+                    {t(item)}
                   </button>
                 ))}
               </div>
             </div>
 
             <dl className="mb-4 grid grid-cols-3 gap-x-4 gap-y-3 border-y border-white/10 py-3">
-              <Stat swatch={SERIES.pace} label="Avg pace" value={formatPaceOrSpeed(activity)} />
-              <Stat swatch={SERIES.hr} label="Median HR" value={heart.length ? `${Math.round(median(heart) ?? 0)} bpm` : '—'} />
-              <Stat swatch={SERIES.profile} label="Elevation gain" value={`${Math.round(activity.elevationM)} m`} />
+              <Stat swatch={SERIES.pace} label={t('Avg pace')} value={formatPaceOrSpeed(activity)} />
+              <Stat swatch={SERIES.hr} label={t('Median HR')} value={heart.length ? `${Math.round(median(heart) ?? 0)} bpm` : '—'} />
+              <Stat swatch={SERIES.profile} label={t('Elevation gain')} value={`${Math.round(activity.elevationM)} m`} />
             </dl>
 
             <div className="space-y-1" onMouseLeave={() => setHover(null)}>
               <StreamLayer
                 rows={rows}
                 axis={axis}
-                title="Profile"
-                detail="altitude, m"
+                title={t('Profile')}
+                detail={t('altitude, m')}
                 color={SERIES.profile}
                 dataKey="alt"
                 height={96}
@@ -123,11 +125,11 @@ export function SessionView({
               <StreamLayer
                 rows={rows}
                 axis={axis}
-                title="Pace"
-                detail="min/km, 30 s smoothed"
+                title={t('Pace')}
+                detail={t('min/km, 30 s smoothed')}
                 color={SERIES.pace}
                 dataKey="pace"
-                extra={{ key: 'gap', color: SERIES.gap, title: 'Grade-adjusted pace', detail: 'min/km, 30 s smoothed' }}
+                extra={{ key: 'gap', color: SERIES.gap, title: t('Grade-adjusted pace'), detail: t('min/km, 30 s smoothed') }}
                 height={148}
                 reversed
                 formatTick={formatPace}
@@ -137,7 +139,7 @@ export function SessionView({
               <StreamLayer
                 rows={rows}
                 axis={axis}
-                title="Heart rate"
+                title={t('Heart rate')}
                 detail="bpm"
                 color={SERIES.hr}
                 dataKey="hr"
@@ -151,15 +153,21 @@ export function SessionView({
               <span className="text-white/70">
                 {current ? (
                   <>
-                    {formatDuration(current.t)} · {formatDistance(current.d)} · {current.alt === null ? '—' : `${Math.round(current.alt)} m`} · pace{' '}
-                    {formatPace(pace[hover ?? 0])} · GAP {formatPace(gap[hover ?? 0])} · {current.hr === null ? '—' : `${Math.round(current.hr)} bpm`}
+                    {t('{time} · {distance} · {altitude} · pace {pace} · GAP {gap} · {hr}', {
+                      time: formatDuration(current.t),
+                      distance: formatDistance(current.d),
+                      altitude: current.alt === null ? '—' : `${Math.round(current.alt)} m`,
+                      pace: formatPace(pace[hover ?? 0]),
+                      gap: formatPace(gap[hover ?? 0]),
+                      hr: current.hr === null ? '—' : `${Math.round(current.hr)} bpm`,
+                    })}
                     {current.cad === null ? '' : ` · ${Math.round(current.cad)} spm`}
                   </>
                 ) : (
-                  <span className="text-white/40">Slide across the charts to read altitude, pace and heart rate together.</span>
+                  <span className="text-white/40">{t('Slide across the charts to read altitude, pace and heart rate together.')}</span>
                 )}
               </span>
-              <span className="shrink-0 text-[11px] text-white/35">{axis === 'time' ? 'time (h:mm)' : 'distance (km)'}</span>
+              <span className="shrink-0 text-[11px] text-white/35">{axis === 'time' ? t('time (h:mm)') : t('distance (km)')}</span>
             </p>
           </section>
 
@@ -321,7 +329,7 @@ function formatClock(seconds: number): string {
 
 function formatAxisKm(meters: number): string {
   const km = meters / 1000
-  if (km < 10) return km.toFixed(1)
+  if (km < 10) return num(km, 1)
   return `${Math.round(km)}`
 }
 
@@ -346,18 +354,19 @@ function PaceBySplit({
   restHr: number
   method: HrMethod
 }) {
+  const t = useT()
   const choices = SPLITS.filter((meters) => meters === 1000 || distanceM >= meters * 2)
   return (
     <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-sm font-semibold">Pace by split</h2>
+          <h2 className="font-display text-sm font-semibold">{t('Pace by split')}</h2>
           <p className="mt-1 text-xs text-white/45">
-            Clock pace for each {splitM === 1000 ? 'kilometre' : '5 km'}, colored by heart-rate zone.
+            {splitM === 1000 ? t('Clock pace for each kilometre, colored by heart-rate zone.') : t('Clock pace for each 5 km, colored by heart-rate zone.')}
           </p>
         </div>
         {choices.length > 1 ? (
-          <div className="flex rounded-md bg-white/5 p-0.5" role="group" aria-label="Split length">
+          <div className="flex rounded-md bg-white/5 p-0.5" role="group" aria-label={t('Split length')}>
             {choices.map((meters) => (
               <button
                 key={meters}
@@ -372,9 +381,9 @@ function PaceBySplit({
         ) : null}
       </div>
       {splits.length === 0 ? (
-        <p className="mt-4 text-sm text-white/45">Not enough distance to build a split.</p>
+        <p className="mt-4 text-sm text-white/45">{t('Not enough distance to build a split.')}</p>
       ) : (
-        <Collapse label={`${splits.length} splits`} className="mt-2 lg:mt-0">
+        <Collapse label={plural(splits.length, '{count} split', '{count} splits', { count: splits.length })} className="mt-2 lg:mt-0">
           <SplitBars splits={splits} maxHr={maxHr} split={split} restHr={restHr} method={method} />
         </Collapse>
       )}
@@ -389,12 +398,13 @@ function splitColor(hr: number | null, maxHr: number | null, split: ZoneEdges, r
 }
 
 function SplitBars({ splits, maxHr, split, restHr, method }: { splits: DistanceSplit[]; maxHr: number | null; split: ZoneEdges; restHr: number; method: HrMethod }) {
+  const t = useT()
   const paces = splits.map((split) => split.pace)
   const min = Math.min(...paces)
   const max = Math.max(...paces)
   const pad = Math.max(6, (max - min) * 0.6)
   return (
-    <ChartFrame label="Pace by split">
+    <ChartFrame label={t('Pace by split')}>
       {(full) => (
     <div className={full ? 'h-full rounded-md bg-black/25' : 'mt-3 rounded-md bg-black/25'} style={full ? undefined : { height: Math.max(168, splits.length * 32) }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -429,7 +439,7 @@ function SplitTip({ active, payload }: TooltipContentProps) {
   return (
     <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
       <p className="text-white/45">
-        {split.label} km{split.partial ? ' · partial' : ''}
+        {split.label} km{split.partial ? ` · ${tr('partial')}` : ''}
       </p>
       <p className="mt-1 font-medium text-white">
         {formatPace(split.pace)} /km{split.hr === null ? '' : ` · ${Math.round(split.hr)} bpm`}

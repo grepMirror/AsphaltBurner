@@ -18,7 +18,7 @@ import {
   simpleBlocks,
   step,
   stepLabel,
-  tagOf,
+  tagLabel,
   totalsText,
   weekFacts,
   weekRuns,
@@ -31,6 +31,7 @@ import {
   type StepKind,
   type ZonePace,
 } from '../lib/plan'
+import { num, plural, useT, type Key } from '../lib/i18n'
 import { formatPace } from '../lib/series'
 import type { Activity } from '../types'
 
@@ -42,7 +43,7 @@ export const TAG_COLOR: Record<SessionTag, string> = {
   climb: '#9BB8F0',
 }
 
-const KIND_LABEL: Record<StepKind, string> = { warmup: 'Warm up', active: 'Active', recover: 'Recover' }
+const KIND_LABEL: Record<StepKind, Key> = { warmup: 'Warm up', active: 'Active', recover: 'Recover' }
 const KIND_COLOR: Record<Exclude<StepKind, 'active'>, string> = { warmup: '#5EB0C8', recover: '#4A5264' }
 const TIME_PRESETS = [30, 45, 60, 75, 90]
 const KM_PRESETS = [5, 8, 10, 12, 15]
@@ -71,6 +72,7 @@ export function SessionEditor({
   onSave: (session: PlannedSession) => void
   onDelete: () => void
 }) {
+  const t = useT()
   const [draft, setDraft] = useState(initial)
   const kmh = pace?.mid ?? null
   const totals = totalsText(draft.blocks, draft.tag, kmh)
@@ -88,7 +90,7 @@ export function SessionEditor({
   return (
     <div className="mx-auto w-full max-w-2xl">
       <BackLink onClick={onBack} />
-      <p className="mt-6 text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">{isNew ? 'New session' : 'Edit session'}</p>
+      <p className="mt-6 text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">{isNew ? t('New session') : t('Edit session')}</p>
       <div className="mt-4 flex flex-col gap-4">
         <SportPicker />
         <TagPicker value={draft.tag} onChange={pickTag} />
@@ -105,11 +107,11 @@ export function SessionEditor({
       )}
       <div className="mt-8 flex flex-col gap-2">
         <button type="button" onClick={() => onSave(draft)} className="w-full rounded-2xl bg-[#E8EAF0] py-3 text-sm font-semibold text-[#0B0D12]">
-          {isNew ? 'Add to week' : 'Save'}
+          {isNew ? t('Add to week') : t('Save')}
         </button>
         {isNew ? null : (
           <button type="button" onClick={onDelete} className="w-full py-2 text-sm text-[#9AA3B5] hover:text-[#E7A3A3]">
-            Delete session
+            {t('Delete session')}
           </button>
         )}
       </div>
@@ -136,42 +138,43 @@ export function SessionViewer({
   onUncomplete: () => void
   onOpenActivity: (id: string) => void
 }) {
+  const t = useT()
   const totals = totalsText(session.blocks, session.tag, kmh)
   return (
     <div className="mx-auto w-full max-w-2xl">
       <BackLink onClick={onBack} />
       <p className="mt-6 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-[#9DDBC0]">
         <CheckIcon />
-        Completed
+        {t('Completed')}
       </p>
       <div className="mt-4">
         <TagPicker value={session.tag} onChange={onTag} />
       </div>
       <div className="mt-6 grid grid-cols-2 gap-3">
-        <Stat label="Planned" value={totals.time} sub={totals.distance} />
-        <Stat label="Realized" value={activity ? formatDuration(activity.movingSec) : '—'} sub={activity ? formatDistance(activity.distanceM) : 'No activity linked'} />
+        <Stat label={t('Planned')} value={totals.time} sub={totals.distance} />
+        <Stat label={t('Realized')} value={activity ? formatDuration(activity.movingSec) : '—'} sub={activity ? formatDistance(activity.distanceM) : t('No activity linked')} />
       </div>
 
-      <Section label="Activity realized">
+      <Section label={t('Activity realized')}>
         {activity ? (
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#1E2330] bg-[#12161E] p-4">
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{activity.name}</p>
               <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[#9AA3B5]">
                 <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
-                {formatWhen(activity.date)} · {formatPaceOrSpeed(activity)} · {Math.round(activity.elevationM)} m
+                {formatWhen(activity.date)} · {formatPaceOrSpeed(activity)} · {Math.round(activity.elevationM)}&nbsp;m
               </p>
             </div>
             <button type="button" onClick={() => onOpenActivity(activity.id)} className="shrink-0 rounded-xl bg-[#E8EAF0] px-3 py-2 text-sm font-semibold text-[#0B0D12]">
-              Open
+              {t('Open')}
             </button>
           </div>
         ) : (
-          <p className="text-sm text-[#9AA3B5]">Completed without an activity.</p>
+          <p className="text-sm text-[#9AA3B5]">{t('Completed without an activity.')}</p>
         )}
       </Section>
 
-      <Section label="Session created" action={<TextButton onClick={onEdit}>Edit</TextButton>}>
+      <Section label={t('Session created')} action={<TextButton onClick={onEdit}>{t('Edit')}</TextButton>}>
         <div className="rounded-2xl border border-[#1E2330] bg-[#0F1218] p-4">
           <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} />
           <ol className="mt-4 flex flex-col gap-2">
@@ -186,13 +189,14 @@ export function SessionViewer({
       </Section>
 
       <button type="button" onClick={onUncomplete} className="mt-8 w-full py-2 text-sm text-[#9AA3B5] hover:text-white">
-        Mark as not completed
+        {t('Mark as not completed')}
       </button>
     </div>
   )
 }
 
 function StepList({ block, tag }: { block: Block; tag: SessionTag }) {
+  const t = useT()
   return (
     <span className="flex flex-col gap-1">
       {block.steps.map((item, index) =>
@@ -204,7 +208,7 @@ function StepList({ block, tag }: { block: Block; tag: SessionTag }) {
         ) : (
           <span key={index} className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ background: kindColor(item.kind, tag) }} />
-            <span className="text-[#C5CAD3]">{isSimple(tag) ? tagOf(tag).label : KIND_LABEL[item.kind]}</span>
+            <span className="text-[#C5CAD3]">{isSimple(tag) ? tagLabel(tag) : t(KIND_LABEL[item.kind])}</span>
             <span className="tabular-nums">{stepLabel(item)}</span>
             {item.pace ? <span className="text-xs tabular-nums text-[#9AA3B5]">@ {formatPace(item.pace)}/km</span> : null}
           </span>
@@ -215,6 +219,7 @@ function StepList({ block, tag }: { block: Block; tag: SessionTag }) {
 }
 
 function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: PlannedSession; plan: PlannedSession[]; pace: ZonePace | null; activities: ReadonlyMap<string, Activity>; onBlocks: (blocks: Block[]) => void }) {
+  const t = useT()
   const kmh = pace?.mid ?? null
   const head = draft.blocks[0]?.steps[0]
   const current = head && !isBlock(head) ? head : step('active', 'time', 2700)
@@ -223,7 +228,7 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
     const run = activities.get(id)
     return run ? { seconds: run.movingSec, meters: run.distanceM } : null
   })
-  const label = tagOf(draft.tag).label
+  const label = tagLabel(draft.tag)
   const byTime = current.by === 'time'
 
   const switchTo = (by: Measure) => {
@@ -238,26 +243,26 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
   return (
     <>
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        <InfoCard label={`${label} last week`}>
+        <InfoCard label={t('{type} last week', { type: label })}>
           {mean ? (
             <>
-              <span className="tabular-nums">avg {mean.seconds != null ? formatSpan(mean.seconds) : '—'}</span>
+              <span className="tabular-nums">{t('avg {value}', { value: mean.seconds != null ? formatSpan(mean.seconds) : '—' })}</span>
               <span className="text-[#9AA3B5]">
-                {mean.meters != null ? ` · ${mean.done === mean.count ? '' : '≈ '}${formatDistance(mean.meters)}` : ''} · {mean.count} {mean.count === 1 ? 'session' : 'sessions'}
-                {mean.done > 0 ? ` · ${mean.done === mean.count ? 'done' : `${mean.done} done`}` : mean.count > 0 ? ' · planned' : ''}
+                {mean.meters != null ? ` · ${mean.done === mean.count ? '' : '≈ '}${formatDistance(mean.meters)}` : ''} · {plural(mean.count, '{count} session', '{count} sessions')}
+                {mean.done > 0 ? ` · ${mean.done === mean.count ? t('done') : t('{count} done', { count: mean.done })}` : mean.count > 0 ? ` · ${t('planned')}` : ''}
               </span>
             </>
           ) : (
-            <span className="text-[#9AA3B5]">No {label} planned last week</span>
+            <span className="text-[#9AA3B5]">{t('No {type} planned last week', { type: label })}</span>
           )}
         </InfoCard>
-        <InfoCard label="Zone 1 · 90 days">
+        <InfoCard label={t('Zone 1 · 90 days')}>
           {pace ? (
             <span className="tabular-nums">
               {paceText(pace.low)} – {paceText(pace.high)} <span className="text-[#9AA3B5]">/km</span>
             </span>
           ) : (
-            <span className="text-[#9AA3B5]">Import runs with heart rate</span>
+            <span className="text-[#9AA3B5]">{t('Import runs with heart rate')}</span>
           )}
         </InfoCard>
       </div>
@@ -265,25 +270,29 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
       <div className="mt-3 rounded-2xl border border-[#1E2330] bg-[#0F1218] p-5">
         <div className="flex justify-center">
           <Toggle
-            label="Measure"
+            label={t('Measure')}
             value={current.by}
             options={[
-              { id: 'time', label: 'Time' },
-              { id: 'km', label: 'Distance' },
+              { id: 'time', label: t('Time') },
+              { id: 'km', label: t('Distance') },
             ]}
             onChange={switchTo}
           />
         </div>
         <div className="mt-6 flex items-center justify-center gap-5">
-          <RoundButton label={byTime ? '5 minutes less' : '500 m less'} onClick={() => nudge(-1)}>
+          <RoundButton label={byTime ? t('5 minutes less') : t('500 m less')} onClick={() => nudge(-1)}>
             −
           </RoundButton>
           <div className="w-32 text-center">
             <Field
               key={current.by}
-              label={byTime ? 'Duration in minutes' : 'Distance in km'}
+              label={byTime ? t('Duration in minutes') : t('Distance in km')}
               value={current.value}
-              format={(value) => (byTime ? String(Math.round(value / 60)) : String(parseFloat((value / 1000).toFixed(1))))}
+              format={(value) => {
+                if (byTime) return String(Math.round(value / 60))
+                const km = parseFloat((value / 1000).toFixed(1))
+                return num(km, Number.isInteger(km) ? 0 : 1)
+              }}
               parse={(text) => {
                 const parsed = Number(text.replace(',', '.'))
                 return Number.isFinite(parsed) && parsed > 0 ? Math.min(byTime ? 360 : 100, parsed) * unit : null
@@ -292,9 +301,9 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
               className="justify-center"
               inputClass="w-full text-center font-display text-5xl font-semibold"
             />
-            <span className="mt-1 block text-xs text-[#9AA3B5]">{byTime ? 'minutes' : 'km'}</span>
+            <span className="mt-1 block text-xs text-[#9AA3B5]">{byTime ? t('minutes') : 'km'}</span>
           </div>
-          <RoundButton label={byTime ? '5 minutes more' : '500 m more'} onClick={() => nudge(1)}>
+          <RoundButton label={byTime ? t('5 minutes more') : t('500 m more')} onClick={() => nudge(1)}>
             +
           </RoundButton>
         </div>
@@ -310,7 +319,7 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
                 className={`rounded-full px-3 py-1.5 text-xs tabular-nums ${on ? 'bg-white/10 text-[#E8EAF0]' : 'text-[#9AA3B5] hover:text-[#E8EAF0]'}`}
               >
                 {preset}
-                {byTime ? '′' : ' km'}
+                {byTime ? '′' : '\u00a0km'}
               </button>
             )
           })}
@@ -326,26 +335,27 @@ function spanOf(seconds: number): string {
 }
 
 function runLine(run: Activity): string {
-  return `${spanOf(run.movingSec)} · ${formatDistance(run.distanceM)} · ${formatPaceOrSpeed(run)} · ${Math.round(run.elevationM)} m`
+  return `${spanOf(run.movingSec)} · ${formatDistance(run.distanceM)} · ${formatPaceOrSpeed(run)} · ${Math.round(run.elevationM)}\u00a0m`
 }
 
 /** The main facts of a session for a chip card: what was realized when a run is linked, the plan otherwise. */
 function SessionBrief({ session, run, kmh }: { session: PlannedSession; run: Activity | null; kmh: number | null }) {
+  const t = useT()
   const totals = totalsText(session.blocks, session.tag, kmh)
   return (
     <div className="flex flex-col gap-1.5">
       <p className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-semibold" style={{ color: TAG_COLOR[session.tag] }}>
-          {tagOf(session.tag).label}
+          {tagLabel(session.tag)}
         </span>
-        <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#9AA3B5]">{session.status === 'done' ? 'Completed' : 'Planned'}</span>
+        <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-[#9AA3B5]">{session.status === 'done' ? t('Completed') : t('Planned')}</span>
       </p>
       {run ? (
         <>
           <p className="truncate text-[#C5CAD3]">{run.name}</p>
           <p className="tabular-nums text-[#E8EAF0]">{runLine(run)}</p>
           <p className="tabular-nums text-[#9AA3B5]">
-            Planned {totals.time} · {totals.distance}
+            {t('Planned')} {totals.time} · {totals.distance}
           </p>
         </>
       ) : (
@@ -354,7 +364,7 @@ function SessionBrief({ session, run, kmh }: { session: PlannedSession; run: Act
           <p className="tabular-nums text-[#E8EAF0]">
             {totals.time} · {totals.distance}
           </p>
-          {session.status === 'done' ? <p className="text-[#9AA3B5]">No run linked</p> : null}
+          {session.status === 'done' ? <p className="text-[#9AA3B5]">{t('No run linked')}</p> : null}
         </>
       )}
     </div>
@@ -374,6 +384,7 @@ function WorkoutCreator({
   activities: ReadonlyMap<string, Activity>
   onBlocks: (blocks: Block[]) => void
 }) {
+  const t = useT()
   const kmh = pace?.mid ?? null
   const realized = (session: PlannedSession) => (session.status === 'done' && session.activityId ? (activities.get(session.activityId) ?? null) : null)
   const color = TAG_COLOR[draft.tag]
@@ -394,7 +405,7 @@ function WorkoutCreator({
       .filter((session) => session.week === draft.week && session.status !== 'cancelled' && session.id !== draft.id)
       .map((session) => ({
         id: session.id,
-        label: tagOf(session.tag).label,
+        label: tagLabel(session.tag),
         color: TAG_COLOR[session.tag],
         done: session.status === 'done',
         body: <SessionBrief session={session} run={realized(session)} kmh={kmh} />,
@@ -403,14 +414,14 @@ function WorkoutCreator({
       .filter((run) => !linked.has(run.id))
       .map((run) => ({
         id: run.id,
-        label: 'Run',
+        label: t('Run'),
         color: '#9AA3B5',
         done: true,
         body: (
           <div className="flex flex-col gap-1.5">
             <p className="flex items-baseline justify-between gap-2">
               <span className="truncate text-sm font-semibold text-[#E8EAF0]">{run.name}</span>
-              <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.12em] text-[#9AA3B5]">Not planned</span>
+              <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.12em] text-[#9AA3B5]">{t('Not planned')}</span>
             </p>
             <p className="tabular-nums text-[#E8EAF0]">{runLine(run)}</p>
           </div>
@@ -431,10 +442,10 @@ function WorkoutCreator({
 
   return (
     <>
-      <Section label={shared ? 'VMA & Threshold last week' : `${tagOf(draft.tag).label} last week`} fold={{ open: showLast, onToggle: () => setShowLast((value) => !value) }}
+      <Section label={shared ? t('VMA & Threshold last week') : t('{type} last week', { type: tagLabel(draft.tag) })} fold={{ open: showLast, onToggle: () => setShowLast((value) => !value) }}
         action={
           lastWeek.count > 0 ? (
-            <span title="Everything of last week, planned and completed" className="text-xs font-semibold tabular-nums text-[#C5CAD3]">
+            <span title={t('Everything of last week, planned and completed')} className="text-xs font-semibold tabular-nums text-[#C5CAD3]">
               {lastWeek.meters == null ? '—' : `${lastWeek.estimated ? '≈ ' : ''}${formatDistance(lastWeek.meters)}`}
               <span className="px-1.5 text-[#5A6275]">·</span>
               {lastWeek.seconds == null ? '—' : formatDuration(lastWeek.seconds)}
@@ -443,7 +454,7 @@ function WorkoutCreator({
         }
       >
         {templates.length === 0 ? (
-          <p className="text-sm text-[#9AA3B5]">Nothing to reuse from last week.</p>
+          <p className="text-sm text-[#9AA3B5]">{t('Nothing to reuse from last week.')}</p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {templates.map((session) => {
@@ -458,19 +469,19 @@ function WorkoutCreator({
                 >
                   <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small />
                   <span className="truncate text-xs text-[#C5CAD3]">
-                    {shared ? <span style={{ color: TAG_COLOR[session.tag] }}>{tagOf(session.tag).label} · </span> : null}
+                    {shared ? <span style={{ color: TAG_COLOR[session.tag] }}>{tagLabel(session.tag)} · </span> : null}
                     {blocksSummary(session.blocks)}
                   </span>
                   <span className="flex items-center justify-between text-xs text-[#9AA3B5]">
                     <span className="tabular-nums">
                       {totals.time} · {totals.distance}
                     </span>
-                    <span className="font-semibold text-[#E8EAF0] opacity-60 group-hover:opacity-100">Use</span>
+                    <span className="font-semibold text-[#E8EAF0] opacity-60 group-hover:opacity-100">{t('Use')}</span>
                   </span>
                   {run ? (
                     <span className="flex items-center gap-1.5 text-xs tabular-nums text-[#9DDBC0]">
                       <CheckIcon />
-                      Realized {spanOf(run.movingSec)} · {formatDistance(run.distanceM)}
+                      {t('Realized')} {spanOf(run.movingSec)} · {formatDistance(run.distanceM)}
                     </span>
                   ) : null}
                 </button>
@@ -481,12 +492,12 @@ function WorkoutCreator({
       </Section>
 
       {chips.length > 0 ? (
-        <Section label="This week · hover or hold for the details">
+        <Section label={t('This week · hover or hold for the details')}>
           <InfoChips chips={chips} />
         </Section>
       ) : null}
 
-      <Section label="Workout">
+      <Section label={t('Workout')}>
         <div className="flex flex-col gap-2">
           {draft.blocks.map((block, index) => (
             <BlockCard
@@ -502,13 +513,13 @@ function WorkoutCreator({
               onMove={(delta) => moveBlock(index, delta)}
             />
           ))}
-          {draft.blocks.length === 0 ? <p className="rounded-2xl border border-dashed border-[#262C3B] p-4 text-center text-sm text-[#9AA3B5]">Add a first step.</p> : null}
+          {draft.blocks.length === 0 ? <p className="rounded-2xl border border-dashed border-[#262C3B] p-4 text-center text-sm text-[#9AA3B5]">{t('Add a first step.')}</p> : null}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <AddButton onClick={() => add({ repeat: 1, steps: [step('warmup', 'time', 900)] })}>Warm up</AddButton>
-          <AddButton onClick={() => add({ repeat: 1, steps: [step('active', 'time', 600)] })}>Active</AddButton>
-          <AddButton onClick={() => add({ repeat: 1, steps: [step('recover', 'time', 300)] })}>Recover</AddButton>
-          <AddButton onClick={() => add({ repeat: 6, steps: [step('active', 'km', 400), step('recover', 'time', 90)] })}>Intervals</AddButton>
+          <AddButton onClick={() => add({ repeat: 1, steps: [step('warmup', 'time', 900)] })}>{t('Warm up')}</AddButton>
+          <AddButton onClick={() => add({ repeat: 1, steps: [step('active', 'time', 600)] })}>{t('Active')}</AddButton>
+          <AddButton onClick={() => add({ repeat: 1, steps: [step('recover', 'time', 300)] })}>{t('Recover')}</AddButton>
+          <AddButton onClick={() => add({ repeat: 6, steps: [step('active', 'km', 400), step('recover', 'time', 90)] })}>{t('Intervals')}</AddButton>
         </div>
       </Section>
     </>
@@ -538,6 +549,7 @@ function BlockCard({
   onRemove: () => void
   onMove: (delta: number) => void
 }) {
+  const t = useT()
   const interval = block.repeat > 1 || block.steps.length > 1
   const setItem = (index: number, next: Step | Block) => onChange({ ...block, steps: block.steps.map((item, itemIndex) => (itemIndex === index ? next : item)) })
   const dropItem = (index: number) => (block.steps.length === 1 ? onRemove() : onChange({ ...block, steps: block.steps.filter((_, itemIndex) => itemIndex !== index) }))
@@ -550,10 +562,10 @@ function BlockCard({
   }
   const order = (
     <span className="flex">
-      <IconButton label="Move up" disabled={first} onClick={() => onMove(-1)}>
+      <IconButton label={t('Move up')} disabled={first} onClick={() => onMove(-1)}>
         <Arrow up />
       </IconButton>
-      <IconButton label="Move down" disabled={last} onClick={() => onMove(1)}>
+      <IconButton label={t('Move down')} disabled={last} onClick={() => onMove(1)}>
         <Arrow />
       </IconButton>
     </span>
@@ -564,17 +576,17 @@ function BlockCard({
       {interval ? (
         <div className="mb-2 flex items-center justify-between gap-2 pl-1">
           <div className="flex items-center gap-2">
-            <RoundButton small label="One repeat less" onClick={() => onChange({ ...block, repeat: Math.max(1, block.repeat - 1) })}>
+            <RoundButton small label={t('One repeat less')} onClick={() => onChange({ ...block, repeat: Math.max(1, block.repeat - 1) })}>
               −
             </RoundButton>
             <span className="min-w-[2.5rem] text-center font-display text-lg font-semibold tabular-nums">{block.repeat}×</span>
-            <RoundButton small label="One repeat more" onClick={() => onChange({ ...block, repeat: Math.min(50, block.repeat + 1) })}>
+            <RoundButton small label={t('One repeat more')} onClick={() => onChange({ ...block, repeat: Math.min(50, block.repeat + 1) })}>
               +
             </RoundButton>
           </div>
           <span className="flex items-center">
             {order}
-            <IconButton label="Remove intervals" onClick={onRemove}>
+            <IconButton label={t('Remove intervals')} onClick={onRemove}>
               <CloseIcon />
             </IconButton>
           </span>
@@ -604,7 +616,7 @@ function BlockCard({
       {interval ? (
         <div className="mt-2 flex gap-3 px-1">
           <button type="button" onClick={() => onChange({ ...block, steps: [...block.steps, step('recover', 'time', 60)] })} className="text-xs font-semibold text-[#9AA3B5] hover:text-[#E8EAF0]">
-            + Step
+            {t('+ Step')}
           </button>
           {depth < 1 ? (
             <button
@@ -612,7 +624,7 @@ function BlockCard({
               onClick={() => onChange({ ...block, steps: [...block.steps, { repeat: 3, steps: [step('active', 'km', 200), step('recover', 'time', 45)] }] })}
               className="text-xs font-semibold text-[#9AA3B5] hover:text-[#E8EAF0]"
             >
-              + Intervals
+              {t('+ Intervals')}
             </button>
           ) : null}
         </div>
@@ -638,6 +650,7 @@ function StepRow({
   onChange: (step: Step) => void
   onRemove: () => void
 }) {
+  const t = useT()
   const accent = item.kind === 'active' ? color : KIND_COLOR[item.kind]
   const switchTo = (by: Measure) => {
     if (by === item.by) return
@@ -648,31 +661,31 @@ function StepRow({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/[0.035] py-2 pl-3.5 pr-1.5" style={{ boxShadow: `inset 3px 0 0 ${accent}` }}>
       <select
-        aria-label="Step type"
+        aria-label={t('Step type')}
         value={item.kind}
         onChange={(event) => onChange({ ...item, kind: event.target.value as StepKind })}
         className="cursor-pointer rounded-md bg-transparent py-1 text-sm font-semibold text-[#E8EAF0] outline-none focus-visible:ring-1 focus-visible:ring-white/40"
       >
         {(Object.keys(KIND_LABEL) as StepKind[]).map((kind) => (
           <option key={kind} value={kind} className="bg-[#12161E]">
-            {KIND_LABEL[kind]}
+            {t(KIND_LABEL[kind])}
           </option>
         ))}
       </select>
       <Toggle
         small
-        label="Measure"
+        label={t('Measure')}
         value={item.by}
         options={[
-          { id: 'time', label: 'Time' },
-          { id: 'km', label: 'Dist' },
+          { id: 'time', label: t('Time') },
+          { id: 'km', label: t('Dist') },
         ]}
         onChange={switchTo}
       />
       {item.by === 'time' ? (
         <Field
           key="time"
-          label="Duration, minutes:seconds"
+          label={t('Duration, minutes:seconds')}
           value={item.value}
           format={formatClock}
           parse={(text) => {
@@ -687,7 +700,7 @@ function StepRow({
       ) : (
         <Field
           key="km"
-          label="Distance in metres"
+          label={t('Distance in metres')}
           value={item.value}
           format={(value) => String(Math.round(value))}
           parse={(text) => {
@@ -703,7 +716,7 @@ function StepRow({
       )}
       <Field
         optional
-        label="Pace target, minutes:seconds per km"
+        label={t('Pace target, minutes:seconds per km')}
         value={item.pace}
         format={formatPace}
         parse={(text) => {
@@ -711,7 +724,7 @@ function StepRow({
           return seconds && seconds >= 120 && seconds <= 900 ? seconds : null
         }}
         onCommit={(pace) => onChange({ ...item, pace })}
-        placeholder={item.kind === 'active' ? 'pace' : (zoneHint ?? 'pace')}
+        placeholder={item.kind === 'active' ? t('pace') : (zoneHint ?? t('pace'))}
         suffix="/km"
         className="rounded-lg bg-white/[0.04] px-2 py-1"
         inputClass="w-10 text-right text-sm"
@@ -719,7 +732,7 @@ function StepRow({
       />
       <span className="ml-auto flex items-center">
         {order}
-        <IconButton label="Remove step" onClick={onRemove}>
+        <IconButton label={t('Remove step')} onClick={onRemove}>
           <CloseIcon />
         </IconButton>
       </span>
@@ -767,8 +780,9 @@ function kindColor(kind: StepKind, tag: SessionTag): string {
 }
 
 export function TagPicker({ value, onChange }: { value: SessionTag; onChange: (tag: SessionTag) => void }) {
+  const t = useT()
   return (
-    <div role="radiogroup" aria-label="Session type" className="flex flex-wrap gap-2">
+    <div role="radiogroup" aria-label={t('Session type')} className="flex flex-wrap gap-2">
       {SESSION_TAGS.map((item) => {
         const on = value === item.id
         return (
@@ -781,7 +795,7 @@ export function TagPicker({ value, onChange }: { value: SessionTag; onChange: (t
             className="rounded-full px-4 py-2 text-sm font-semibold"
             style={on ? { background: TAG_COLOR[item.id], color: '#0B0D12' } : { boxShadow: 'inset 0 0 0 1px #262C3B', color: '#C5CAD3' }}
           >
-            {item.label}
+            {tagLabel(item.id)}
           </button>
         )
       })}
@@ -790,13 +804,14 @@ export function TagPicker({ value, onChange }: { value: SessionTag; onChange: (t
 }
 
 function SportPicker() {
-  const sports: { id: 'run' | 'swim' | 'ride'; label: string }[] = [
+  const t = useT()
+  const sports: { id: 'run' | 'swim' | 'ride'; label: Key }[] = [
     { id: 'run', label: 'Run' },
     { id: 'swim', label: 'Swim' },
     { id: 'ride', label: 'Bike' },
   ]
   return (
-    <div role="radiogroup" aria-label="Sport" className="flex gap-2">
+    <div role="radiogroup" aria-label={t('Sport')} className="flex gap-2">
       {sports.map((sport) => {
         const on = sport.id === 'run'
         return (
@@ -806,12 +821,12 @@ function SportPicker() {
             role="radio"
             aria-checked={on}
             disabled={!on}
-            title={on ? undefined : 'Coming soon'}
+            title={on ? undefined : t('Coming soon')}
             className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${on ? 'bg-[#1C2231] text-[#E8EAF0] ring-1 ring-inset ring-[#3A4150]' : 'cursor-not-allowed text-[#5A6275]'}`}
           >
             <SportIcon sport={sport.id} className="h-4 w-4" />
-            {sport.label}
-            {on ? null : <span className="text-[10px] font-medium uppercase tracking-wider">soon</span>}
+            {t(sport.label)}
+            {on ? null : <span className="text-[10px] font-medium uppercase tracking-wider">{t('soon')}</span>}
           </button>
         )
       })}
@@ -942,9 +957,10 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
 }
 
 function BackLink({ onClick }: { onClick: () => void }) {
+  const t = useT()
   return (
     <button type="button" onClick={onClick} className="-my-2 py-2 text-sm text-[#9AA3B5] hover:text-white">
-      ← Week
+      {t('← Week')}
     </button>
   )
 }
