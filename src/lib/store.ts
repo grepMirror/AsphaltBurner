@@ -1,7 +1,7 @@
 import { normalizeSport } from './format'
-import { DEFAULT_PROFILE_ID, garminKeyOf, type Profile } from './profiles'
+import { DEFAULT_PROFILE_ID, corosKeyOf, garminKeyOf, type Profile } from './profiles'
 import { sportFromType } from './strava'
-import type { Activity, GarminState, ImportReport } from '../types'
+import type { Activity, CorosState, GarminState, ImportReport } from '../types'
 
 export type SavedBundle = {
   activities: Activity[]
@@ -78,4 +78,16 @@ export async function saveGarmin(state: GarminState, profileId: string = DEFAULT
 
 export async function clearGarmin(profileId: string = DEFAULT_PROFILE_ID): Promise<void> {
   await request('readwrite', (store) => store.delete(garminKeyOf(profileId)))
+}
+
+export async function loadCoros(profileId: string = DEFAULT_PROFILE_ID): Promise<CorosState | null> {
+  return (await request<CorosState | undefined>('readonly', (store) => store.get(corosKeyOf(profileId)))) ?? null
+}
+
+export async function saveCoros(state: CorosState, profileId: string = DEFAULT_PROFILE_ID): Promise<void> {
+  await request('readwrite', (store) => store.put(state, corosKeyOf(profileId)))
+}
+
+export async function clearCoros(profileId: string = DEFAULT_PROFILE_ID): Promise<void> {
+  await request('readwrite', (store) => store.delete(corosKeyOf(profileId)))
 }

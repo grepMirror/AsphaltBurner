@@ -213,6 +213,11 @@ export function garminKeyOf(profileId: string): string {
   return profileId === DEFAULT_PROFILE_ID ? 'garmin' : `garmin:${profileId}`
 }
 
+/** Where a profile's COROS OAuth login is kept. */
+export function corosKeyOf(profileId: string): string {
+  return profileId === DEFAULT_PROFILE_ID ? 'coros' : `coros:${profileId}`
+}
+
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('profiles.ts')) {
   const base: ProfileBook = { profiles: [{ id: DEFAULT_PROFILE_ID, name: 'My profile', ...defaultHr() }], activeId: DEFAULT_PROFILE_ID }
@@ -244,8 +249,9 @@ if (entry?.endsWith('profiles.ts')) {
   if (messy.profiles[0].maxHr !== clampMaxHr(9999) || messy.profiles[0].restHr !== DEFAULT_REST_HR || messy.profiles[0].method !== 'max') throw new Error('normalize values')
   if (normalizeBook({ profiles: [] }) !== null || normalizeBook(null) !== null || normalizeBook('x') !== null) throw new Error('normalize empty')
 
-  // Garmin key: the first profile keeps the old key
+  // Garmin / Coros keys: the first profile keeps the short key
   if (garminKeyOf(DEFAULT_PROFILE_ID) !== 'garmin' || garminKeyOf('profile-abc') !== 'garmin:profile-abc') throw new Error('garmin key')
+  if (corosKeyOf(DEFAULT_PROFILE_ID) !== 'coros' || corosKeyOf('profile-abc') !== 'coros:profile-abc') throw new Error('coros key')
 
   console.log('SELFTEST profiles OK')
 }

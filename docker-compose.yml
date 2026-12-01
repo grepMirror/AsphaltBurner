@@ -11,8 +11,8 @@ services:
     environment:
       CHOKIDAR_USEPOLLING: "true"
 
-  # Optional. Zip import never calls it. Connectors do.
-  # Published on localhost only: the page sends the Garmin key through this port.
+  # Optional. Zip import never calls it. Connectors do (Garmin Personal API + COROS MCP/OAuth).
+  # Published on localhost only: the page talks to Garmin/COROS through this port.
   backend:
     build:
       context: ./backend

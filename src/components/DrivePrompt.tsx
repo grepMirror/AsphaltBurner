@@ -11,7 +11,8 @@ function count(value: number, noun: string): string {
 
 /** What an archive holds: where its activities come from, how many and over which dates. */
 function archiveSummary(info: ArchiveInfo): string {
-  const source = info.source === 'strava' ? 'Strava' : info.source === 'garmin' ? 'Garmin' : 'Strava and Garmin'
+  const source =
+    info.source === 'strava' ? 'Strava' : info.source === 'garmin' ? 'Garmin' : info.source === 'coros' ? 'COROS' : 'mixed sources'
   const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
   const range = info.from && info.to ? `, from ${day(info.from)} to ${day(info.to)}` : ''
   return `${source} activities: ${count(info.sessions, 'session')}${range}`
