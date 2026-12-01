@@ -1,4 +1,5 @@
 import { weeksBetween } from './blocks'
+import { setLang, t } from './i18n'
 import { blockTotals, blockZoneMeters, type PlannedSession } from './plan'
 import type { Activity } from '../types'
 
@@ -60,7 +61,7 @@ export function planStats(
   const days = weeksBetween(known[0], known[known.length - 1])
   const weeks: StatWeek[] = days.map((week, index) => ({
     week,
-    label: `W${index + 1}`,
+    label: t('W{n}', { n: index + 1 }),
     state: week < currentWeek ? 'past' : week === currentWeek ? 'current' : 'future',
     kindId: tags[week] ?? null,
     plannedM: 0,
@@ -124,6 +125,7 @@ function emptyTotals(): PlanTotals {
 
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('planStats.ts')) {
+  setLang('en')
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
   const session = (id: string, week: string, minutes: number, status: PlannedSession['status'] = 'planned', activityId: string | null = null): PlannedSession => ({
     id,

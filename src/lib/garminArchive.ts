@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { t } from './i18n'
 import { GARMIN_TYPE } from './garmin'
 import { parseFit, sportFromType, type ImportProgress } from './strava'
 import type { Activity, ImportedUser, ImportReport } from '../types'
@@ -52,7 +53,7 @@ export function activityOf(row: Row): Draft | null {
     gmtSec: Math.round(gmt / 1000),
     activity: {
       id: `garmin:${row.activityId}`,
-      name: row.name || 'Session',
+      name: row.name || t('Session'),
       type,
       sport: sportFromType(type),
       date: new Date(ms).toISOString(),
@@ -135,7 +136,7 @@ export async function readGarminZip(
   onProgress?: (progress: ImportProgress) => void,
 ): Promise<{ activities: Activity[]; report: ImportReport; user: ImportedUser }> {
   const drafts = await summariesOf(zip)
-  if (drafts.length === 0) throw new Error('This Garmin export has no activities (summarizedActivities.json).')
+  if (drafts.length === 0) throw new Error(t('This Garmin export has no activities (summarizedActivities.json).'))
   const bySecond = new Map<number, Draft>()
   for (const draft of drafts) bySecond.set(draft.gmtSec, draft)
 
@@ -164,11 +165,11 @@ export async function readGarminZip(
       }
     }
     if (index % 8 === 0) {
-      onProgress?.({ done: index, total: fits.length, label: 'Reading Garmin files' })
+      onProgress?.({ done: index, total: fits.length, label: t('Reading Garmin files') })
       await new Promise((resolve) => setTimeout(resolve, 0))
     }
   }
-  onProgress?.({ done: fits.length, total: fits.length, label: 'Done' })
+  onProgress?.({ done: fits.length, total: fits.length, label: t('Done') })
 
   const activities = drafts.map((draft) => draft.activity)
   return { activities, report: { sessions: activities.length, tracks, skipped, unreadable, source: 'garmin' }, user: await userOf(zip) }

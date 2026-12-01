@@ -46,7 +46,8 @@ export type ProfileBook = {
 /** The first profile holds the settings and the Garmin login saved before profiles existed. */
 export const DEFAULT_PROFILE_ID = 'main'
 export const NAME_MAX = 40
-export const DEFAULT_NAME = 'My profile'
+/** The name of a new or reset profile. Stored with the profile, so it is a plain string and not translated at display time. */
+export const DEFAULT_NAME = 'Mon profil'
 
 const KEY = 'asphaltburner.profiles.v1'
 // Keys used before profiles existed. Read once to build the first profile.
@@ -215,7 +216,7 @@ export function garminKeyOf(profileId: string): string {
 
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('profiles.ts')) {
-  const base: ProfileBook = { profiles: [{ id: DEFAULT_PROFILE_ID, name: 'My profile', ...defaultHr() }], activeId: DEFAULT_PROFILE_ID }
+  const base: ProfileBook = { profiles: [{ id: DEFAULT_PROFILE_ID, name: DEFAULT_NAME, ...defaultHr() }], activeId: DEFAULT_PROFILE_ID }
 
   // rename: empty keeps the old name
   if (renameProfile(base, DEFAULT_PROFILE_ID, '   ').profiles[0].name !== DEFAULT_NAME) throw new Error('rename empty')

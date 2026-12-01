@@ -5,6 +5,7 @@ import { isGarminRow, mergeActivities, type AppArchive } from './drive/appArchiv
 import { connectGarmin as createGarminState, syncGarmin as runGarminSync } from './garmin'
 import { isGarminZip, readGarminZip } from './garminArchive'
 import { clearBundle, clearGarmin, clearZip, loadBundle, loadGarmin, saveBundle, saveGarmin, type SavedBundle } from './store'
+import { t } from './i18n'
 import { readStravaZip, type ImportProgress } from './strava'
 import type { Activity, GarminState, ImportedUser, ImportReport } from '../types'
 
@@ -130,7 +131,7 @@ export function ActivitiesProvider({
         saveState: (next) => saveGarminState(id, next),
       })
     } catch (cause) {
-      if (profileRef.current === id) setGarminError(cause instanceof Error ? cause.message : 'Garmin sync failed.')
+      if (profileRef.current === id) setGarminError(cause instanceof Error ? cause.message : t('Garmin sync failed.'))
     } finally {
       syncingRef.current = null
       setSyncingId(null)
@@ -155,7 +156,7 @@ export function ActivitiesProvider({
         setReport(bundleRef.current.report)
       })
       .catch(() => {
-        if (!cancelled) setError('Saved sessions could not be opened. You can import the zip again.')
+        if (!cancelled) setError(t('Saved sessions could not be opened. You can import the zip again.'))
       })
       .finally(() => {
         if (!cancelled) setReady(true)
@@ -181,7 +182,7 @@ export function ActivitiesProvider({
         void runSync()
       })
       .catch(() => {
-        if (!cancelled) setGarminError('The saved Garmin login could not be opened.')
+        if (!cancelled) setGarminError(t('The saved Garmin login could not be opened.'))
       })
     return () => {
       cancelled = true
@@ -240,17 +241,17 @@ export function ActivitiesProvider({
     async (file: File | undefined): Promise<boolean> => {
       if (!file) return false
       if (!file.name.toLowerCase().endsWith('.zip')) {
-        setError('Choose a Strava or Garmin export .zip file.')
+        setError(t('Choose a Strava or Garmin export .zip file.'))
         return false
       }
       setError(null)
-      setProgress({ done: 0, total: 1, label: 'Opening zip' })
+      setProgress({ done: 0, total: 1, label: t('Opening zip') })
       try {
         const zip = await JSZip.loadAsync(file)
         await (isGarminZip(zip) ? importGarmin(zip) : importStrava(file))
         return true
       } catch (cause: unknown) {
-        setError(cause instanceof Error ? cause.message : 'The zip could not be read.')
+        setError(cause instanceof Error ? cause.message : t('The zip could not be read.'))
         return false
       } finally {
         setProgress(null)
@@ -276,7 +277,7 @@ export function ActivitiesProvider({
   const connectGarmin = useCallback(
     async (apiKey: string) => {
       const trimmed = apiKey.trim()
-      if (!trimmed) throw new Error('Paste the Personal API key from Garmin Connect.')
+      if (!trimmed) throw new Error(t('Paste the Personal API key from Garmin Connect.'))
       const id = profileRef.current
       const state = await createGarminState(trimmed)
       await saveGarmin(state, id)

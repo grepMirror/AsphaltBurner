@@ -8,9 +8,11 @@ import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import { buildMonthCalendar, monthOfLatest, type DayCell } from '../lib/calendar'
 import { SPORT_LABEL, formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
+import { capitalize, fmtDate, getLang, useT } from '../lib/i18n'
 import type { Sport } from '../types'
 
 export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
+  const t = useT()
   const { ready, activities } = useActivities()
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
@@ -29,7 +31,7 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
   }, [activities])
 
   const visible = useMemo(() => activities.filter((activity) => sports.has(activity.sport)), [activities, sports])
-  const model = useMemo(() => buildMonthCalendar(visible, cursor.year, cursor.month, maxHr, new Date(), split, { restHr, method }), [visible, cursor.year, cursor.month, maxHr, split, restHr, method])
+  const model = useMemo(() => buildMonthCalendar(visible, cursor.year, cursor.month, maxHr, new Date(), split, { restHr, method }), [visible, cursor.year, cursor.month, maxHr, split, restHr, method, getLang()])
   const selectedDay = model.weeks.flatMap((week) => week.days).find((day) => day.key === selectedKey) ?? null
   const detail = activities.find((activity) => activity.id === detailId) ?? null
 
@@ -56,14 +58,14 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
   }
 
   if (!ready) {
-    return <p className="calendar-page px-10 py-10 text-sm text-[#9AA3B5]">Loading saved sessions…</p>
+    return <p className="calendar-page px-10 py-10 text-sm text-[#9AA3B5]">{t('Loading saved sessions…')}</p>
   }
 
   if (detail) {
     return (
       <div className="calendar-page min-h-[calc(100vh-3.5rem)] px-4 py-5 sm:px-8 sm:py-8">
         <div className={PAGE_INNER}>
-          <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} backLabel="← Back to calendar" onBack={() => setDetailId(null)} />
+          <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} backLabel={t('← Back to calendar')} onBack={() => setDetailId(null)} />
         </div>
       </div>
     )
@@ -86,7 +88,7 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
         onSelectDay={(day) => setSelectedKey((current) => (current === day.key ? null : day.key))}
       />
       <div className={`${PAGE_INNER} mt-4 flex flex-col gap-4`}>
-        {ready && activities.length === 0 ? <p className="text-sm text-[#9AA3B5]">No activity found</p> : null}
+        {ready && activities.length === 0 ? <p className="text-sm text-[#9AA3B5]">{t('No activity found')}</p> : null}
         {selectedDay && selectedDay.sessions.length > 0 ? <DaySessions day={selectedDay} onOpen={setDetailId} /> : null}
       </div>
     </div>
@@ -94,8 +96,9 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
 }
 
 function DaySessions({ day, onOpen }: { day: DayCell; onOpen: (id: string) => void }) {
+  const t = useT()
   const when = new Date(`${day.key}T12:00:00`)
-  const title = when.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+  const title = capitalize(fmtDate(when, { weekday: 'long', day: 'numeric', month: 'long' }))
   const rootRef = useRef<HTMLElement>(null)
   useEffect(() => {
     rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -106,7 +109,7 @@ function DaySessions({ day, onOpen }: { day: DayCell; onOpen: (id: string) => vo
       <ul className="mt-4 divide-y divide-[#1E2330]">
         {day.sessions.map((activity) => {
           const stamp = new Date(activity.date)
-          const time = Number.isNaN(stamp.getTime()) ? '' : stamp.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+          const time = Number.isNaN(stamp.getTime()) ? '' : fmtDate(stamp, { hour: '2-digit', minute: '2-digit' })
           return (
             <li key={activity.id} className="flex items-center gap-3 py-3">
               <div className="min-w-0 flex-1">
@@ -114,10 +117,10 @@ function DaySessions({ day, onOpen }: { day: DayCell; onOpen: (id: string) => vo
                 <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#9AA3B5]">
                   <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
                   <span>
-                    {SPORT_LABEL[activity.sport]}
+                    {t(SPORT_LABEL[activity.sport])}
                     {time ? ` · ${time}` : ''}
                     {` · ${Math.round(activity.elevationM)} m`}
-                    {activity.track.length < 2 ? ' · no GPS track' : ''}
+                    {activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}
                   </span>
                 </p>
               </div>
@@ -130,8 +133,8 @@ function DaySessions({ day, onOpen }: { day: DayCell; onOpen: (id: string) => vo
               <button
                 type="button"
                 onClick={() => onOpen(activity.id)}
-                aria-label={`Open ${activity.name}`}
-                title="Open session"
+                aria-label={t('Open {name}', { name: activity.name })}
+                title={t('Open session')}
                 className="-mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#9AA3B5] transition-colors hover:bg-white/10 hover:text-[#E8EAF0]"
               >
                 <OpenIcon size={18} />

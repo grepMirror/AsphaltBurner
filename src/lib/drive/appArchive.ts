@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { readStravaZip } from '../strava'
 import type { Activity, ImportReport } from '../../types'
 
@@ -85,14 +86,14 @@ export async function readArchive(blob: Blob): Promise<AppArchive> {
     const legacy = await readStravaZip(blob)
     return { schema: SCHEMA, updatedAt: '', source: 'strava', activities: legacy.activities, report: legacy.report }
   }
-  if (head[0] !== 0x1f || head[1] !== 0x8b) throw new Error('This file is not an AsphaltBurner archive.')
+  if (head[0] !== 0x1f || head[1] !== 0x8b) throw new Error(t('This file is not an AsphaltBurner archive.'))
   let raw: Record<string, unknown>
   try {
     raw = JSON.parse(await gunzip(blob)) as Record<string, unknown>
   } catch {
-    throw new Error('This file is not an AsphaltBurner archive.')
+    throw new Error(t('This file is not an AsphaltBurner archive.'))
   }
-  if (raw.schema !== SCHEMA) throw new Error('This archive comes from a newer version of the app.')
+  if (raw.schema !== SCHEMA) throw new Error(t('This archive comes from a newer version of the app.'))
   const activities = cleanActivities(raw.activities)
   return {
     schema: SCHEMA,

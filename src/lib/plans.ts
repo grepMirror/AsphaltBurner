@@ -1,3 +1,4 @@
+import { setLang, t } from './i18n'
 import { formatDayInput, parseDay } from './period'
 import { DEFAULT_PLAN_ID, newId, weekOf } from './plan'
 import { noteChange, profileKey } from './profileData'
@@ -36,7 +37,8 @@ export const OBJECTIVE_MAX = 280
 
 const KEY = 'asphaltburner.plans.v1'
 const DAY = /^\d{4}-\d{2}-\d{2}$/
-const FALLBACK_NAME = 'Untitled plan'
+/** Saved with the plan, so it is a plain French string, not a translation. */
+const FALLBACK_NAME = 'Plan sans titre'
 
 /** A real calendar day written as YYYY-MM-DD. */
 export function isDay(value: unknown): value is string {
@@ -53,7 +55,7 @@ export function cleanDraft(draft: PlanDraft): CleanDraft {
 }
 
 export function defaultBook(): PlanBook {
-  return { plans: [{ id: DEFAULT_PLAN_ID, name: 'My plan', objective: '', raceDate: null, createdBy: '' }], activeId: DEFAULT_PLAN_ID }
+  return { plans: [{ id: DEFAULT_PLAN_ID, name: 'Mon plan', objective: '', raceDate: null, createdBy: '' }], activeId: DEFAULT_PLAN_ID }
 }
 
 function cleanPlan(raw: unknown): PlanInfo | null {
@@ -158,14 +160,15 @@ export function weeksToRace(raceDate: string, now: Date = new Date()): number {
 export function raceText(raceDate: string | null, now: Date = new Date()): string | null {
   if (!raceDate) return null
   const weeks = weeksToRace(raceDate, now)
-  if (weeks > 1) return `${weeks} weeks to go`
-  if (weeks === 1) return 'Next week'
-  if (weeks === 0) return 'This week'
+  if (weeks > 1) return t('{weeks} weeks to go', { weeks })
+  if (weeks === 1) return t('Next week')
+  if (weeks === 0) return t('This week')
   return null
 }
 
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('plans.ts')) {
+  setLang('en')
   const start = defaultBook()
   if (start.plans.length !== 1 || start.activeId !== DEFAULT_PLAN_ID) throw new Error('default book')
 
@@ -178,7 +181,7 @@ if (entry?.endsWith('plans.ts')) {
   if (blank.name !== FALLBACK_NAME || blank.raceDate !== null) throw new Error(`blank ${JSON.stringify(blank)}`)
 
   const renamed = updatePlan(added.book, added.id, { name: 'Marathon 2027', objective: '', raceDate: null })
-  if (renamed.plans[1].name !== 'Marathon 2027' || renamed.plans[1].raceDate !== null || renamed.plans[0].name !== 'My plan') throw new Error('update')
+  if (renamed.plans[1].name !== 'Marathon 2027' || renamed.plans[1].raceDate !== null || renamed.plans[0].name !== 'Mon plan') throw new Error('update')
   if (updatePlan(added.book, added.id, { name: '  ', objective: '', raceDate: null }).plans[1].name !== 'Marathon') throw new Error('empty name keeps the old one')
 
   const gone = removePlan(added.book, added.id)

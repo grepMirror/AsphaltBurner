@@ -1,4 +1,5 @@
 import type { Activity, DateWindow } from '../types'
+import { fmtDate, t, weekdayName, type Key } from './i18n'
 import { heartRateZone, intensityFromHeartRate, INTENSITY_COLOR, type HrBasis, type ZoneEdges, DEFAULT_ZONES } from './intensity'
 import { formatDayInput, formatWindow, parseDay, startOfWeek, windowBounds } from './period'
 
@@ -8,23 +9,35 @@ export type ZoneStyle = '5' | '3'
 
 export type ZoneBand = {
   key: string
-  label: string
+  /** Translated when read, so a render always shows the current language. */
+  readonly label: string
   color: string
   zone: number
 }
 
+function makeBand(key: string, label: Key, color: string, zone: number): ZoneBand {
+  return {
+    key,
+    get label() {
+      return t(label)
+    },
+    color,
+    zone,
+  }
+}
+
 export const ZONE_BANDS: Record<ZoneStyle, ZoneBand[]> = {
   '5': [
-    { key: 'z1', label: 'Z1', color: '#1F6F8B', zone: 1 },
-    { key: 'z2', label: 'Z2', color: '#5EB0C8', zone: 2 },
-    { key: 'z3', label: 'Z3', color: '#FACC15', zone: 3 },
-    { key: 'z4', label: 'Z4', color: '#FB923C', zone: 4 },
-    { key: 'z5', label: 'Z5', color: '#DC2626', zone: 5 },
+    makeBand('z1', 'Z1', '#1F6F8B', 1),
+    makeBand('z2', 'Z2', '#5EB0C8', 2),
+    makeBand('z3', 'Z3', '#FACC15', 3),
+    makeBand('z4', 'Z4', '#FB923C', 4),
+    makeBand('z5', 'Z5', '#DC2626', 5),
   ],
   '3': [
-    { key: 'easy', label: 'Easy', color: INTENSITY_COLOR.easy, zone: 1 },
-    { key: 'medium', label: 'Medium', color: INTENSITY_COLOR.medium, zone: 3 },
-    { key: 'hard', label: 'Hard', color: INTENSITY_COLOR.hard, zone: 4 },
+    makeBand('easy', 'Easy', INTENSITY_COLOR.easy, 1),
+    makeBand('medium', 'Medium', INTENSITY_COLOR.medium, 3),
+    makeBand('hard', 'Hard', INTENSITY_COLOR.hard, 4),
   ],
 }
 
@@ -138,8 +151,8 @@ export function buildLoadWeeks(activities: Activity[], range: LoadRange, custom:
     const total = bands.reduce((sum, band) => sum + values[band.key], 0)
     return {
       label: byDay
-        ? start.toLocaleDateString('en-GB', { weekday: 'short' })
-        : start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        ? weekdayName((start.getDay() + 6) % 7, 'short')
+        : fmtDate(start, { day: 'numeric', month: 'short' }),
       start: start.getTime(),
       values,
       total,
@@ -197,7 +210,8 @@ if (entry?.endsWith('load.ts')) {
   const bars = buildLoadWeeks([tuesday], 'current', null, 'volume', '3', 180, undefined, now)
   const labels = bars.map((bar) => bar.label).join()
   const hit = bars.filter((bar) => bar.total > 0)
-  if (labels !== 'Mon,Tue,Wed,Thu,Fri,Sat,Sun' || hit.length !== 1 || hit[0].label !== 'Tue') {
+  const week = [0, 1, 2, 3, 4, 5, 6].map((day) => weekdayName(day, 'short'))
+  if (labels !== week.join() || hit.length !== 1 || hit[0].label !== week[1]) {
     throw new Error(`current week: ${labels} hit ${hit.map((bar) => bar.label).join()}`)
   }
 }

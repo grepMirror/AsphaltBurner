@@ -4,6 +4,7 @@ import { LED_SKY, PAGE_BOX, TITLE } from '../components/layout'
 import { BaseChart } from '../components/BaseChart'
 import { Segment } from '../components/Segment'
 import { formatDuration } from '../lib/format'
+import { getLang, num, useT, type Key } from '../lib/i18n'
 import {
   buildLoadWeeks,
   loadWindowLabel,
@@ -19,7 +20,7 @@ import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import type { DateWindow } from '../types'
 
-const RANGES: { id: LoadRange; label: string }[] = [
+const RANGES: { id: LoadRange; label: Key }[] = [
   { id: 'current', label: 'Current' },
   { id: '4w', label: '4 wk' },
   { id: '8w', label: '8 wk' },
@@ -27,13 +28,15 @@ const RANGES: { id: LoadRange; label: string }[] = [
   { id: 'custom', label: 'Custom' },
 ]
 
-const METRICS: { id: LoadMetric; label: string; unit: string }[] = [
+const METRICS: { id: LoadMetric; label: Key; unit: string }[] = [
   { id: 'volume', label: 'Km', unit: 'km' },
   { id: 'hour', label: 'Hours', unit: 'h' },
   { id: 'elevation', label: 'd+', unit: 'm' },
 ]
 
 export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
+  const t = useT()
+  const lang = getLang()
   const { ready, activities } = useActivities()
   const [range, setRange] = useState<LoadRange>('8w')
   const [custom, setCustom] = useState<DateWindow | null>(null)
@@ -45,9 +48,10 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
   const [showLoad, setShowLoad] = useState(false)
 
   const windowLabel = loadWindowLabel(range, custom)
+  // Week and zone labels are built with the language, so the memos follow it.
   const basis = useMemo(() => ({ restHr, method }), [restHr, method])
-  const weeks = useMemo(() => buildLoadWeeks(activities, range, custom, metric, style, maxHr, split, new Date(), basis), [activities, range, custom, metric, style, maxHr, split, basis])
-  const shares = useMemo(() => periodZoneShares(activities, range, custom, polarStyle, maxHr, split, new Date(), basis), [activities, range, custom, polarStyle, maxHr, split, basis])
+  const weeks = useMemo(() => buildLoadWeeks(activities, range, custom, metric, style, maxHr, split, new Date(), basis), [activities, range, custom, metric, style, maxHr, split, basis, lang])
+  const shares = useMemo(() => periodZoneShares(activities, range, custom, polarStyle, maxHr, split, new Date(), basis), [activities, range, custom, polarStyle, maxHr, split, basis, lang])
   const rows = weeks.map((week, index) => {
     const previous = index > 0 ? weeks[index - 1].total : 0
     return {
@@ -82,13 +86,13 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
               <span className={LED_SKY}>
                 <LoadMark size={22} />
               </span>
-              Training load
+              {t('Training load')}
             </h1>
             <p className="mt-1 text-sm text-white/55">{windowLabel}</p>
           </div>
           {ready ? (
             <div className="flex flex-col items-end gap-2">
-              <Segment label="Date range" value={range} options={RANGES} onChange={chooseRange} />
+              <Segment label={t('Date range')} value={range} options={RANGES.map((item) => ({ id: item.id, label: t(item.label) }))} onChange={chooseRange} />
               {range === 'custom' ? (
                 <form
                   className="flex flex-wrap items-center justify-end gap-2"
@@ -101,7 +105,7 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
                   <input type="date" required value={draftStart} onChange={(event) => setDraftStart(event.target.value)} className="rounded-md border border-white/15 bg-black px-2 py-1 text-xs text-white [color-scheme:dark]" />
                   <input type="date" required value={draftEnd} onChange={(event) => setDraftEnd(event.target.value)} className="rounded-md border border-white/15 bg-black px-2 py-1 text-xs text-white [color-scheme:dark]" />
                   <button type="submit" className="rounded-md bg-sky-400 px-2.5 py-1 text-xs font-medium text-slate-950">
-                    Apply
+                    {t('Apply')}
                   </button>
                 </form>
               ) : null}
@@ -109,49 +113,49 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
           ) : null}
         </div>
 
-        {!ready ? <p className="text-sm text-white/55">Loading saved sessions…</p> : null}
-        {ready && activities.length === 0 ? <p className="py-16 text-center text-sm text-white/55">No activity found</p> : null}
+        {!ready ? <p className="text-sm text-white/55">{t('Loading saved sessions…')}</p> : null}
+        {ready && activities.length === 0 ? <p className="py-16 text-center text-sm text-white/55">{t('No activity found')}</p> : null}
 
         {ready && activities.length > 0 ? <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Segment
-              label="Zone style"
+              label={t('Zone style')}
               value={style}
               options={[
-                { id: '5', label: '5 zones' },
-                { id: '3', label: '3 zones' },
+                { id: '5', label: t('5 zones') },
+                { id: '3', label: t('3 zones') },
               ]}
               onChange={setStyle}
             />
             <Segment
-              label="Y axis"
+              label={t('Y axis')}
               value={metric}
-              options={METRICS.map((item) => ({ id: item.id, label: item.label }))}
+              options={METRICS.map((item) => ({ id: item.id, label: t(item.label) }))}
               onChange={setMetric}
             />
             <button
               type="button"
               aria-pressed={showLoad}
               onClick={() => setShowLoad((current) => !current)}
-              aria-label={byDay ? 'Day change' : 'Week change'}
-              title={byDay ? 'Day change' : 'Week change'}
+              aria-label={byDay ? t('Day change') : t('Week change')}
+              title={byDay ? t('Day change') : t('Week change')}
               className={`flex items-center rounded-md px-2 py-1.5 sm:py-1 ${showLoad ? 'bg-sky-400/20 text-sky-200' : 'bg-white/5 text-white/55'}`}
             >
               <LoadMark />
             </button>
           </div>
 
-          {ready && !hasBars && !byDay ? <p className="mt-8 text-sm text-[#9AA3B5]">No heart-rate data in this period, so the zones cannot be split.</p> : null}
+          {ready && !hasBars && !byDay ? <p className="mt-8 text-sm text-[#9AA3B5]">{t('No heart-rate data in this period, so the zones cannot be split.')}</p> : null}
           {hasBars || byDay ? (
             <>
               <BaseChart
-                label="Training load"
+                label={t('Training load')}
                 rows={rows}
                 xKey="label"
                 className="mt-4 h-[260px] sm:h-[360px]"
                 yWidth={48}
                 yFormat={(value) => formatTick(metric, value)}
-                rightAxis={showLoad ? { id: 'change', format: (value) => `${Math.round(value)}%` } : undefined}
+                rightAxis={showLoad ? { id: 'change', format: (value) => t('{percent}%', { percent: Math.round(value) }) } : undefined}
                 bars={ZONE_BANDS[style].map((band, index) => ({
                   key: band.key,
                   color: band.color,
@@ -174,15 +178,15 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
                 ))}
                 <span className="flex items-center gap-2 text-xs text-[#9AA3B5]">
                   <span className="h-2.5 w-4 rounded-sm bg-white/15" />
-                  ±20% of previous {barNoun}
+                  {byDay ? t('±20% of previous day') : t('±20% of previous week')}
                 </span>
                 {showLoad ? (
                   <span className="flex items-center gap-2 text-xs text-[#9AA3B5]">
                     <span className="h-0.5 w-4 bg-[#E8EAF0]" />
-                    {byDay ? 'Day change' : 'Week change'}
+                    {byDay ? t('Day change') : t('Week change')}
                   </span>
                 ) : null}
-                <span className="ml-auto text-xs text-[#9AA3B5]">{byDay ? 'Days' : 'Weeks'} · {unit}</span>
+                <span className="ml-auto text-xs text-[#9AA3B5]">{byDay ? t('Days') : t('Weeks')} · {unit}</span>
               </div>
             </>
           ) : null}
@@ -192,15 +196,15 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
           <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-medium">Period polarization</h2>
-                <p className="mt-0.5 text-xs text-white/45">Time in each zone for {windowLabel}</p>
+                <h2 className="text-sm font-medium">{t('Period polarization')}</h2>
+                <p className="mt-0.5 text-xs text-white/45">{t('Time in each zone for {window}', { window: windowLabel })}</p>
               </div>
               <Segment
-                label="Polarization zones"
+                label={t('Polarization zones')}
                 value={polarStyle}
                 options={[
-                  { id: '3', label: '3 zones' },
-                  { id: '5', label: '5 zones' },
+                  { id: '3', label: t('3 zones') },
+                  { id: '5', label: t('5 zones') },
                 ]}
                 onChange={setPolarStyle}
               />
@@ -213,8 +217,9 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
 }
 
 function PolarBar({ shares }: { shares: { key: string; label: string; color: string; seconds: number }[] }) {
+  const t = useT()
   const total = shares.reduce((sum, share) => sum + share.seconds, 0)
-  if (total <= 0) return <p className="mt-8 text-sm text-[#9AA3B5]">No heart-rate data in this period.</p>
+  if (total <= 0) return <p className="mt-8 text-sm text-[#9AA3B5]">{t('No heart-rate data in this period.')}</p>
   return (
     <div className="mt-3">
       <div className="flex h-1.5 overflow-hidden rounded-full">
@@ -232,7 +237,7 @@ function PolarBar({ shares }: { shares: { key: string; label: string; color: str
               <span className="h-2.5 w-2.5 rounded-sm" style={{ background: share.color }} />
               <span className="w-16 font-semibold">{share.label}</span>
               <span className="tabular-nums text-[#E8EAF0]">{formatDuration(share.seconds)}</span>
-              <span className="text-[#9AA3B5]">{percent}%</span>
+              <span className="text-[#9AA3B5]">{t('{percent}%', { percent })}</span>
             </li>
           )
         })}
@@ -243,19 +248,20 @@ function PolarBar({ shares }: { shares: { key: string; label: string; color: str
 
 function formatTick(metric: LoadMetric, value: number): string {
   if (metric === 'elevation') return `${Math.round(value)}`
-  if (value < 10) return value.toFixed(1)
+  if (value < 10) return num(value, 1)
   return `${Math.round(value)}`
 }
 
 function formatValue(metric: LoadMetric, value: number): string {
   const unit = metric === 'hour' ? 'h' : metric === 'elevation' ? 'm' : 'km'
-  const shown = metric === 'elevation' || value >= 10 ? Math.round(value) : value.toFixed(1)
-  return `${shown} ${unit}`
+  const shown = metric === 'elevation' || value >= 10 ? num(Math.round(value)) : num(value, 1)
+  return `${shown} ${unit}`
 }
 
 type ChartRow = Record<string, unknown> & { label: string; total: number; change: number | null; bandLow: number | null; bandHigh: number | null }
 
 function LoadTip({ row, metric, showLoad, style, barNoun }: { row: ChartRow; metric: LoadMetric; showLoad: boolean; style: ZoneStyle; barNoun: 'day' | 'week' }) {
+  const t = useT()
   return (
     <>
       <p className="text-white/45">{row.label}</p>
@@ -267,19 +273,24 @@ function LoadTip({ row, metric, showLoad, style, barNoun }: { row: ChartRow; met
           return (
             <li key={band.key} className="flex items-center gap-2 text-white/70">
               <span className="h-2 w-2 rounded-sm" style={{ background: band.color }} />
-              {band.label} {share}%
+              {band.label} {t('{percent}%', { percent: share })}
             </li>
           )
         })}
       </ul>
       {row.bandLow != null && row.bandHigh != null ? (
         <p className="mt-1 text-white/55">
-          ±20% of previous {barNoun} · {formatValue(metric, row.bandLow)}–{formatValue(metric, row.bandHigh)}
+          {barNoun === 'day' ? t('±20% of previous day') : t('±20% of previous week')} · {formatValue(metric, row.bandLow)}–{formatValue(metric, row.bandHigh)}
         </p>
       ) : null}
-      {showLoad && row.change !== null ? <p className="mt-1 text-white/70">{row.change > 0 ? '+' : ''}{Math.round(row.change)}% vs previous {barNoun}</p> : null}
+      {showLoad && row.change !== null ? <p className="mt-1 text-white/70">{barNoun === 'day' ? t('{change}% vs previous day', { change: signed(row.change) }) : t('{change}% vs previous week', { change: signed(row.change) })}</p> : null}
     </>
   )
+}
+
+/** Rounded change with an explicit plus sign (the minus sign comes from the number). */
+function signed(change: number): string {
+  return `${change > 0 ? '+' : ''}${num(Math.round(change))}`
 }
 
 type LoadRow = { label: string; bandLow: number | null; bandHigh: number | null }

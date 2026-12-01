@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { BaseChart } from './BaseChart'
 import { Segment } from './Segment'
-import type { BlockKind } from '../lib/blocks'
+import { kindLabel, type BlockKind } from '../lib/blocks'
 import { rangeLabel } from '../lib/calendar'
 import { formatDistance, formatDuration } from '../lib/format'
+import { fmtDate, getLang, num, plural, useT, type Key as TextKey } from '../lib/i18n'
 import { weekOf, type PlannedSession } from '../lib/plan'
 import { ZONE_BANDS, type ZoneBand, type ZoneStyle } from '../lib/load'
 import { planStats, type PlanTotals, type StatWeek } from '../lib/planStats'
@@ -18,7 +19,7 @@ const GOOD = '#9DDBC0'
 
 /** What the bars show: the block type of each week, or the estimated zones of its sessions. */
 type Mode = 'blocks' | ZoneStyle
-const MODES: { id: Mode; label: string }[] = [
+const MODES: { id: Mode; label: TextKey }[] = [
   { id: 'blocks', label: 'Blocks' },
   { id: '3', label: '3 zones' },
   { id: '5', label: '5 zones' },
@@ -60,8 +61,11 @@ export function PlanStats({
   kinds: BlockKind[]
   raceWeek: string | null
 }) {
+  const t = useT()
+  const lang = getLang()
   const current = weekOf(new Date())
-  const data = useMemo(() => planStats(plan, tags, raceWeek, kmh, byId, current), [plan, tags, raceWeek, kmh, byId, current])
+  // The week labels (S1, S2…) follow the language, so the stats are rebuilt when it changes.
+  const data = useMemo(() => planStats(plan, tags, raceWeek, kmh, byId, current), [plan, tags, raceWeek, kmh, byId, current, lang])
   const race = raceText(info.raceDate)
   const { totals } = data
 
@@ -85,7 +89,7 @@ export function PlanStats({
         <h1 className="font-display text-[34px] font-semibold leading-tight tracking-tight sm:text-[44px]">{info.name}</h1>
         {info.raceDate ? (
           <p className="mt-2 text-xs font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">
-            Run {parseDay(info.raceDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+            {t('Run {date}', { date: fmtDate(parseDay(info.raceDate), { day: 'numeric', month: 'short', year: 'numeric' }) })}
             {race ? ` · ${race}` : ''}
           </p>
         ) : null}
@@ -97,23 +101,27 @@ export function PlanStats({
 
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-[#2A3140] px-5 py-8 text-center text-sm text-[#9AA3B5] col-span-2">
-          No session yet. Plan sessions in the Plan tab and the volume of every week will show here.
+          {t('No session yet. Plan sessions in the Plan tab and the volume of every week will show here.')}
         </p>
       ) : (
         <>
           <section aria-labelledby="realized-title" className="min-w-0 rounded-2xl border border-[#1E2330] bg-[#10131A] px-3.5 py-2 lg:col-start-1 lg:row-start-2 lg:self-center lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
             <h2 id="realized-title" className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5] max-lg:sr-only lg:text-center">
-              Realized
+              {t('Realized')}
             </h2>
             {/* Desktop: a T. Distance and sessions side by side, a line under them, the time centered below. */}
             <div className="grid lg:mt-2 lg:grid-cols-2">
-              <Progress label="Distance" done={formatDistance(totals.doneM)} total={`≈ ${formatDistance(totals.plannedM)}`} ratio={ratio(totals.doneM, totals.plannedM)} className="lg:border-b lg:border-r" />
-              <Progress label="Sessions" done={String(totals.sessionsDone)} total={String(totals.sessions)} ratio={ratio(totals.sessionsDone, totals.sessions)} className="max-lg:border-t lg:border-b" />
-              <Progress label="Time" done={formatDuration(totals.doneSec)} total={formatDuration(totals.plannedSec)} ratio={ratio(totals.doneSec, totals.plannedSec)} className="max-lg:border-t lg:col-span-2" />
+              <Progress label={t('Distance')} done={formatDistance(totals.doneM)} total={`≈ ${formatDistance(totals.plannedM)}`} ratio={ratio(totals.doneM, totals.plannedM)} className="lg:border-b lg:border-r" />
+              <Progress label={t('Sessions')} done={String(totals.sessionsDone)} total={String(totals.sessions)} ratio={ratio(totals.sessionsDone, totals.sessions)} className="max-lg:border-t lg:border-b" />
+              <Progress label={t('Time')} done={formatDuration(totals.doneSec)} total={formatDuration(totals.plannedSec)} ratio={ratio(totals.doneSec, totals.plannedSec)} className="max-lg:border-t lg:col-span-2" />
             </div>
             {totals.unknown > 0 ? (
               <p className="mt-2 text-xs text-[#9AA3B5]">
-                {totals.unknown} {totals.unknown === 1 ? 'session has' : 'sessions have'} no pace to estimate its distance yet, so {totals.unknown === 1 ? 'it is' : 'they are'} left out of the km. Import runs with heart rate to get one.
+                {plural(
+                  totals.unknown,
+                  '{count} session has no pace to estimate its distance yet, so it is left out of the km. Import runs with heart rate to get one.',
+                  '{count} sessions have no pace to estimate its distance yet, so they are left out of the km. Import runs with heart rate to get one.',
+                )}
               </p>
             ) : null}
           </section>
@@ -133,12 +141,13 @@ function ratio(done: number, total: number): number | null {
 
 /** Ring with the share of the plan done. The ring stops at 100%, the number does not. */
 function Gauge({ totals }: { totals: PlanTotals }) {
+  const t = useT()
   const percent = totals.ratio === null ? null : Math.round(totals.ratio * 100)
   const fill = Math.min(1, Math.max(0, totals.ratio ?? 0))
   const radius = 34
   const length = 2 * Math.PI * radius
   return (
-    <div className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#1E2330] bg-[#10131A] p-3 text-center lg:flex-row lg:gap-4 lg:py-3 lg:pl-3 lg:pr-5 lg:text-left" role="group" aria-label="Share of the plan realized">
+    <div className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-[#1E2330] bg-[#10131A] p-3 text-center lg:flex-row lg:gap-4 lg:py-3 lg:pl-3 lg:pr-5 lg:text-left" role="group" aria-label={t('Share of the plan realized')}>
       <svg viewBox="0 0 84 84" aria-hidden="true" className="h-[68px] w-[68px] shrink-0 -rotate-90 lg:h-[84px] lg:w-[84px]">
         <circle cx="42" cy="42" r={radius} fill="none" stroke="#1E2330" strokeWidth="7" />
         <circle
@@ -154,9 +163,9 @@ function Gauge({ totals }: { totals: PlanTotals }) {
         />
       </svg>
       <div>
-        <p className="font-display text-2xl font-semibold leading-none tabular-nums lg:text-3xl">{percent === null ? '—' : `${percent}%`}</p>
-        <p className="mt-1 text-[11px] leading-tight text-[#9AA3B5] lg:mt-1.5 lg:text-xs">of the plan realized</p>
-        {percent === null ? null : <p className="text-[11px] text-[#5A6275]">by {totals.basis}</p>}
+        <p className="font-display text-2xl font-semibold leading-none tabular-nums lg:text-3xl">{percent === null ? '—' : `${num(percent)}\u00a0%`}</p>
+        <p className="mt-1 text-[11px] leading-tight text-[#9AA3B5] lg:mt-1.5 lg:text-xs">{t('of the plan realized')}</p>
+        {percent === null ? null : <p className="text-[11px] text-[#5A6275]">{totals.basis === 'distance' ? t('by distance') : t('by sessions')}</p>}
       </div>
     </div>
   )
@@ -182,6 +191,7 @@ function Progress({ label, done, total, ratio: share, className = '' }: { label:
 }
 
 function VolumeChart({ rows, raceLabel }: { rows: Row[]; raceLabel: string | null }) {
+  const t = useT()
   const [mode, setMode] = useState<Mode>('blocks')
   const bands = mode === 'blocks' ? null : ZONE_BANDS[mode]
   const used = useMemo(() => {
@@ -191,15 +201,15 @@ function VolumeChart({ rows, raceLabel }: { rows: Row[]; raceLabel: string | nul
   }, [rows])
   const plain = rows.some((row) => row.kind === null)
   const currentLabel = rows.find((row) => row.state === 'current')?.label ?? null
-  const summary = rows.map((row) => `${row.label} ${Math.round(row.plannedKm)} km planned`).join(', ')
+  const summary = rows.map((row) => t('{week} {km} km planned', { week: row.label, km: Math.round(row.plannedKm) })).join(', ')
 
   return (
     <section aria-labelledby="volume-title" className="rounded-[22px] border border-[#1E2330] bg-[#10131A] p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="volume-title" className="font-display text-lg font-semibold">
-          Estimated km per week
+          {t('Estimated km per week')}
         </h2>
-        <Segment label="Bars" value={mode} options={MODES} onChange={setMode} />
+        <Segment label={t('Bars')} value={mode} options={MODES.map((item) => ({ id: item.id, label: t(item.label) }))} onChange={setMode} />
       </div>
 
       <ul className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#C5CAD3]">
@@ -211,19 +221,19 @@ function VolumeChart({ rows, raceLabel }: { rows: Row[]; raceLabel: string | nul
             ))
           : used.map((kind) => (
               <Key key={kind.id} swatch={<span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: kind.color }} />}>
-                {kind.label}
+                {kindLabel(kind)}
               </Key>
             ))}
         {!bands && plain ? (
-          <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: NO_BLOCK }} />}>No block</Key>
+          <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: NO_BLOCK }} />}>{t('No block')}</Key>
         ) : null}
-        <Key swatch={<span className="flex items-center"><span className="h-px w-2 bg-[#E8EAF0]" /><span className="h-2 w-2 rounded-full border border-[#10131A] bg-[#E8EAF0]" /><span className="h-px w-2 bg-[#E8EAF0]" /></span>}>Done</Key>
-        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] border border-white bg-white/10" />}>This week</Key>
-        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] bg-white/25" />}>Passed</Key>
+        <Key swatch={<span className="flex items-center"><span className="h-px w-2 bg-[#E8EAF0]" /><span className="h-2 w-2 rounded-full border border-[#10131A] bg-[#E8EAF0]" /><span className="h-px w-2 bg-[#E8EAF0]" /></span>}>{t('Done')}</Key>
+        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] border border-white bg-white/10" />}>{t('This week')}</Key>
+        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] bg-white/25" />}>{t('Passed')}</Key>
       </ul>
 
       <BaseChart
-        label="Estimated km per week"
+        label={t('Estimated km per week')}
         rows={rows}
         xKey="label"
         current={currentLabel}
@@ -242,14 +252,14 @@ function VolumeChart({ rows, raceLabel }: { rows: Row[]; raceLabel: string | nul
             : [{ key: 'plannedKm', color: NO_BLOCK, colorOf: (row) => row.kind?.color ?? NO_BLOCK }]
         }
         lines={[{ key: 'doneKm', color: DONE }]}
-        markers={raceLabel ? [{ x: raceLabel, label: 'Run', color: GOOD }] : undefined}
+        markers={raceLabel ? [{ x: raceLabel, label: t('Run day'), color: GOOD }] : undefined}
         // Weeks gone are shaded, this week is outlined.
         rowStyle={(row) => ({ opacity: row.state === 'past' ? 0.42 : row.state === 'current' ? 1 : 0.9, outline: row.state === 'current' ? '#FFFFFF' : undefined })}
         tooltip={(row) => <VolumeTip row={row} bands={bands} />}
       />
       {bands ? (
         <p className="mt-2 text-xs text-[#9AA3B5]">
-          Zones are estimated from the pace of each step. A hard step with no pace follows the type of its session: VMA zone 5, Threshold and Grimpette zone 4, Long Run zone 2, EF zone 1.
+          {t('Zones are estimated from the pace of each step. A hard step with no pace follows the type of its session: VMA zone 5, Threshold and Grimpette zone 4, Long Run zone 2, EF zone 1.')}
         </p>
       ) : null}
     </section>
@@ -266,6 +276,7 @@ function Key({ swatch, children }: { swatch: ReactNode; children: ReactNode }) {
 }
 
 function VolumeTip({ row, bands }: { row: Row; bands: ZoneBand[] | null }) {
+  const t = useT()
   const monday = parseDay(row.week)
   const sunday = new Date(monday)
   sunday.setDate(monday.getDate() + 6)
@@ -274,27 +285,27 @@ function VolumeTip({ row, bands }: { row: Row; bands: ZoneBand[] | null }) {
       <p className="flex items-baseline justify-between gap-3">
         <span className="font-semibold text-[#E8EAF0]">
           {row.label}
-          {row.state === 'current' ? <span className="ml-1.5 font-medium text-[#9DDBC0]">this week</span> : null}
+          {row.state === 'current' ? <span className="ml-1.5 font-medium text-[#9DDBC0]">{t('this week')}</span> : null}
         </span>
         <span className="text-[#9AA3B5]">{rangeLabel(monday, sunday)}</span>
       </p>
       <p className="mt-1 flex items-center gap-1.5" style={{ color: row.kind?.color ?? '#9AA3B5' }}>
         <span className="h-2 w-2 rounded-[2px]" style={{ background: row.kind?.color ?? NO_BLOCK }} />
-        {row.kind?.label ?? 'No block'}
+        {row.kind ? kindLabel(row.kind) : t('No block')}
       </p>
       {row.sessions === 0 ? (
-        <p className="mt-1.5 text-[#9AA3B5]">Nothing planned</p>
+        <p className="mt-1.5 text-[#9AA3B5]">{t('Nothing planned')}</p>
       ) : (
         <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
-          <dt className="text-[#9AA3B5]">Planned</dt>
+          <dt className="text-[#9AA3B5]">{t('Planned')}</dt>
           <dd className="text-right text-[#E8EAF0]">≈ {formatDistance(row.plannedM)} · {formatDuration(row.plannedSec)}</dd>
           {row.state === 'future' ? null : (
             <>
-              <dt className="text-[#9AA3B5]">Done</dt>
+              <dt className="text-[#9AA3B5]">{t('Done')}</dt>
               <dd className="text-right text-[#E8EAF0]">{formatDistance(row.doneM)} · {formatDuration(row.doneSec)}</dd>
             </>
           )}
-          <dt className="text-[#9AA3B5]">Sessions</dt>
+          <dt className="text-[#9AA3B5]">{t('Sessions')}</dt>
           <dd className="text-right text-[#E8EAF0]">
             {row.sessionsDone} / {row.sessions}
           </dd>

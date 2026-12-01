@@ -1,5 +1,6 @@
 import JSZip from 'jszip'
 import type { Activity, GarminState } from '../types'
+import { t } from './i18n'
 import { parseFit, sportFromType } from './strava'
 
 // The page talks to the backend container, which calls Garmin. The browser cannot (CORS).
@@ -76,7 +77,7 @@ async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch {
-    throw new GarminStop('Connector backend is not running. Start it with docker compose up backend. Zip import still works.')
+    throw new GarminStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
   }
 }
 
@@ -87,9 +88,9 @@ export async function issueToken(apiKey: string): Promise<{ token: string; expir
     headers: { Authorization: `ApiKey ${apiKey}` },
   })
   if (response.status === 401 || response.status === 403) {
-    throw new GarminStop('Garmin rejected this key. Create a new one on Garmin Connect.')
+    throw new GarminStop(t('Garmin rejected this key. Create a new one on Garmin Connect.'))
   }
-  if (!response.ok) throw new GarminStop(`Garmin answered ${response.status} to the token request.`)
+  if (!response.ok) throw new GarminStop(t('Garmin answered {status} to the token request.', { status: response.status }))
   const text = (await response.text()).trim()
   // Garmin returns the JWT itself. A JSON wrapper is accepted if they change that.
   let token = text
@@ -97,7 +98,7 @@ export async function issueToken(apiKey: string): Promise<{ token: string; expir
     const body = JSON.parse(text) as { access_token?: string } | string
     token = typeof body === 'string' ? body : body.access_token ?? ''
   }
-  if (!token.startsWith('eyJ')) throw new GarminStop('Garmin sent no access token.')
+  if (!token.startsWith('eyJ')) throw new GarminStop(t('Garmin sent no access token.'))
   return { token, expiresAt: Date.now() + TOKEN_MS }
 }
 
@@ -117,9 +118,9 @@ export async function connectGarmin(apiKey: string): Promise<GarminState> {
 
 async function garminGet(path: string, token: string): Promise<Response> {
   const response = await fetchGarmin(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } })
-  if (response.status === 401) throw new GarminStop('Garmin session expired. Sync again to refresh it.', true)
-  if (response.status === 429) throw new GarminStop('Garmin rate limit reached. What was saved is kept; sync again later.')
-  if (!response.ok) throw new GarminStop(`Garmin answered ${response.status}. Sync stopped; what was saved is kept.`)
+  if (response.status === 401) throw new GarminStop(t('Garmin session expired. Sync again to refresh it.'), true)
+  if (response.status === 429) throw new GarminStop(t('Garmin rate limit reached. What was saved is kept; sync again later.'))
+  if (!response.ok) throw new GarminStop(t('Garmin answered {status}. Sync stopped; what was saved is kept.', { status: response.status }))
   return response
 }
 
@@ -137,7 +138,7 @@ function summaryActivity(summary: Summary, iso: string): Activity {
   const moving = summary.movingDuration ?? summary.duration ?? 0
   return {
     id: `garmin:${summary.activityId}`,
-    name: summary.activityName || 'Session',
+    name: summary.activityName || t('Session'),
     type,
     sport: sportFromType(type),
     date: iso,

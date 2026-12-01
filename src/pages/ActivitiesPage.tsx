@@ -8,10 +8,12 @@ import { VolumeChart } from '../components/VolumeChart'
 import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import { SPORTS, SPORT_LABEL, formatDistance, formatDuration, formatPaceOrSpeed, formatWhen } from '../lib/format'
+import { fmtDate, plural, useT } from '../lib/i18n'
 import { formatWindow, inPeriod, weekWindow, windowBounds } from '../lib/period'
 import type { Activity, DateWindow, MetricId, RangeId, Sport } from '../types'
 
 export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
+  const t = useT()
   const { ready, activities, report } = useActivities()
   const [sports, setSports] = useState<Set<Sport>>(() => new Set(SPORTS))
   const [range, setRange] = useState<RangeId>('12m')
@@ -71,7 +73,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
   const detail = activities.find((activity) => activity.id === detailId) ?? null
 
   if (!ready) {
-    return <p className="text-sm text-white/60">Loading saved sessions…</p>
+    return <p className="text-sm text-white/60">{t('Loading saved sessions…')}</p>
   }
 
   if (detail) {
@@ -83,19 +85,19 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
       <header className="mb-4">
         <h1 className={`flex items-center gap-2.5 ${TITLE}`}>
           <SportIcon sport="run" className={`h-6 w-6 ${LED_GREEN}`} />
-          Activities
+          {t('Activities')}
         </h1>
       </header>
 
       {report && (report.source === 'zip' || report.source === 'garmin') ? (
         <p className="mb-4 text-sm text-white/55">
-          {report.sessions} sessions · {report.tracks} with a map
-          {report.skipped ? ` · ${report.skipped} files skipped` : ''}
-          {report.unreadable ? ` · ${report.unreadable} unreadable` : ''}
+          {plural(report.sessions, '{count} session · {tracks} with a map', '{count} sessions · {tracks} with a map', { tracks: report.tracks })}
+          {report.skipped ? ` · ${plural(report.skipped, '{count} file skipped', '{count} files skipped')}` : ''}
+          {report.unreadable ? ` · ${t('{count} unreadable', { count: report.unreadable })}` : ''}
         </p>
       ) : null}
 
-      {activities.length === 0 ? <p className="py-16 text-center text-sm text-white/55">No activity found</p> : (
+      {activities.length === 0 ? <p className="py-16 text-center text-sm text-white/55">{t('No activity found')}</p> : (
         <div className="space-y-4">
           <div className="grid grid-cols-4 gap-2">
             {SPORTS.map((sport) => {
@@ -112,7 +114,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
                 >
                   <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                     <SportIcon sport={sport} className="h-4 w-4" />
-                    <span className="truncate">{SPORT_LABEL[sport]}</span>
+                    <span className="truncate">{t(SPORT_LABEL[sport])}</span>
                   </span>
                   <span className={`hidden sm:inline ${on ? 'text-sky-300' : 'text-white/25'}`}>{on ? '✓' : ''}</span>
                 </button>
@@ -142,17 +144,17 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             <section className="order-2 rounded-xl border border-white/10 bg-white/[0.03] lg:order-1">
-              <Collapse label={`Sessions · ${visible.length}`} className="px-4 lg:px-0">
+              <Collapse label={t('Sessions · {count}', { count: visible.length })} className="px-4 lg:px-0">
                 <div className="border-b border-white/10 p-3">
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search sessions"
+                    placeholder={t('Search sessions')}
                     className="w-full rounded-md border border-white/10 bg-black/40 px-3 py-2 text-sm outline-none placeholder:text-white/35"
                   />
                 </div>
                 {visible.length === 0 ? (
-                  <p className="px-4 py-10 text-center text-sm text-white/50">No session in this period.</p>
+                  <p className="px-4 py-10 text-center text-sm text-white/50">{t('No session in this period.')}</p>
                 ) : (
                   <ul className="max-h-[45vh] divide-y divide-white/5 overflow-auto lg:max-h-[640px]">
                     {visible.map((activity) => {
@@ -168,7 +170,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
                               <span className="block text-sm font-medium">{activity.name}</span>
                               <span className="mt-1 flex items-center gap-2 text-xs text-white/50">
                                 <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
-                                {SPORT_LABEL[activity.sport]} · {formatWhen(activity.date)}
+                                {t(SPORT_LABEL[activity.sport])} · {formatWhen(activity.date)}
                               </span>
                             </span>
                             <span className="text-right text-xs text-white/70">
@@ -191,7 +193,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
                 </Collapse>
               ) : (
                 <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-6 text-sm text-white/45 lg:order-last">
-                  Select a session in the list or on the map.
+                  {t('Select a session in the list or on the map.')}
                 </p>
               )}
             </div>
@@ -204,6 +206,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
 }
 
 function ActivityDetail({ activity, peers, onOpen }: { activity: Activity; peers: Activity[]; onOpen: () => void }) {
+  const t = useT()
   const when = new Date(activity.date)
   const week = weekWindow(when)
   const bounds = windowBounds(week)
@@ -218,7 +221,7 @@ function ActivityDetail({ activity, peers, onOpen }: { activity: Activity; peers
   const share = weekKm > 0 ? Math.round((activity.distanceM / weekKm) * 100) : 0
   const stamp = Number.isNaN(when.getTime())
     ? activity.date
-    : `${when.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${when.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`
+    : `${fmtDate(when, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${fmtDate(when, { hour: '2-digit', minute: '2-digit' })}`
   const rootRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (window.matchMedia('(max-width: 1023px)').matches) rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -228,26 +231,26 @@ function ActivityDetail({ activity, peers, onOpen }: { activity: Activity; peers
     <section ref={rootRef} className="scroll-mb-20 scroll-mt-16 py-3 lg:rounded-xl lg:border lg:border-white/10 lg:bg-white/[0.03] lg:p-4">
       <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-sky-300">
         <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
-        {SPORT_LABEL[activity.sport]}
+        {t(SPORT_LABEL[activity.sport])}
       </p>
       <h2 className="mt-1 font-display text-xl font-semibold">{activity.name}</h2>
       <p className="mt-1 text-sm text-white/55">
         {activity.type} · {stamp}
-        {activity.track.length < 2 ? ' · no GPS track' : ''}
+        {activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}
       </p>
       <dl className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
-        <Stat label="Distance" value={formatDistance(activity.distanceM)} />
-        <Stat label="Time" value={formatDuration(activity.movingSec)} />
-        <Stat label={activity.sport === 'ride' ? 'Avg. speed' : 'Avg. pace'} value={formatPaceOrSpeed(activity)} />
-        <Stat label="Elevation" value={`${Math.round(activity.elevationM)} m`} />
-        <Stat label="Avg. HR" value={activity.avgHr === null ? '—' : `${Math.round(activity.avgHr)} bpm`} />
+        <Stat label={t('Distance')} value={formatDistance(activity.distanceM)} />
+        <Stat label={t('Time')} value={formatDuration(activity.movingSec)} />
+        <Stat label={activity.sport === 'ride' ? t('Avg. speed') : t('Avg. pace')} value={formatPaceOrSpeed(activity)} />
+        <Stat label={t('Elevation')} value={`${Math.round(activity.elevationM)} m`} />
+        <Stat label={t('Avg. HR')} value={activity.avgHr === null ? '—' : `${Math.round(activity.avgHr)} bpm`} />
       </dl>
       <p className="mt-4 text-sm text-white/70">
-        In the week: session {index} of {inWeek.length || 1} · {share} % of the volume
+        {t('In the week: session {index} of {total} · {share} % of the volume', { index, total: inWeek.length || 1, share })}
         <span className="text-white/40"> · {formatWindow(week)}</span>
       </p>
       <button type="button" onClick={onOpen} className="mt-4 w-full rounded-md bg-sky-400 px-3 py-2 text-sm font-medium text-slate-950">
-        See details
+        {t('See details')}
       </button>
     </section>
   )
