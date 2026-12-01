@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { NAME_MAX, type HrSettings, type Profile } from '../lib/profiles'
-import { LANGS, setLang, useLang, useT, type Lang } from '../lib/i18n'
+import { setLang, useLang, useT, type Lang } from '../lib/i18n'
 import { ConnectorsPanel } from './Connectors'
 import { DRIVE_CONNECTOR_ID } from './DriveCard'
 import { HeartRatePanel } from './HeartRatePanel'
@@ -18,10 +18,9 @@ type Props = {
   onClose: () => void
 }
 
-/** Profile popup: the name, the language, the heart rate, the activities import and the connectors. */
+/** Profile popup: the name, the heart rate, the activities import, the connectors and the language. */
 export function ProfileModal({ profile, revision, focusDrive = false, onRename, onHr, onClose }: Props) {
   const t = useT()
-  const lang = useLang()
 
   useEffect(() => {
     if (!focusDrive) return
@@ -45,40 +44,62 @@ export function ProfileModal({ profile, revision, focusDrive = false, onRename, 
           <ConnectorsPanel />
         </Section>
 
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={onClose} className="min-w-0 flex-1 rounded-2xl bg-[#E8EAF0] py-3 text-sm font-semibold text-[#0B0D12] hover:bg-white">
-            {t('Done')}
-          </button>
-          <LanguageToggle lang={lang} />
-        </div>
+        <LanguageSwitch />
+
+        <button type="button" onClick={onClose} className="w-full rounded-2xl bg-[#E8EAF0] py-3 text-sm font-semibold text-[#0B0D12] hover:bg-white">
+          {t('Done')}
+        </button>
       </div>
     </Modal>
   )
 }
 
-/** Compact language switch at the bottom of the popup. One press flips between French and English. */
-function LanguageToggle({ lang }: { lang: Lang }) {
+/** Language switch under the connectors. French and English flags; the active side is lit. */
+function LanguageSwitch() {
   const t = useT()
-  const next = lang === 'fr' ? 'en' : 'fr'
-  const label = LANGS.find((item) => item.id === next)?.label ?? next
+  const lang = useLang()
+  return (
+    <div role="group" aria-label={t('Language')} className="flex rounded-md bg-white/5 p-0.5">
+      <LangOption id="fr" active={lang === 'fr'} label="Français" flag={<FrenchFlag />} />
+      <LangOption id="en" active={lang === 'en'} label="English" flag={<BritishFlag />} />
+    </div>
+  )
+}
+
+function LangOption({ id, active, label, flag }: { id: Lang; active: boolean; label: string; flag: ReactNode }) {
   return (
     <button
       type="button"
-      aria-label={t('Language')}
+      aria-pressed={active}
+      aria-label={label}
       title={label}
-      onClick={() => setLang(next)}
-      className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-[#262C3B] bg-[#12161E] text-[#E8EAF0] hover:border-[#4A5264]"
+      onClick={() => setLang(id)}
+      className={`flex flex-1 items-center justify-center gap-2 rounded px-3 py-2 ${active ? 'bg-white/15 text-white' : 'text-white/45 hover:text-white/70'}`}
     >
-      <GlobeIcon />
+      {flag}
+      <span className="text-xs font-medium">{label}</span>
     </button>
   )
 }
 
-function GlobeIcon() {
+function FrenchFlag() {
   return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="10" cy="10" r="7.25" />
-      <path d="M3 10h14M10 2.75c2 2.4 3 4.7 3 7.25s-1 4.85-3 7.25M10 2.75c-2 2.4-3 4.7-3 7.25s1 4.85 3 7.25" />
+    <svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true" className="shrink-0 overflow-hidden rounded-[2px]">
+      <rect width="6" height="12" fill="#002395" />
+      <rect x="6" width="6" height="12" fill="#fff" />
+      <rect x="12" width="6" height="12" fill="#ED2939" />
+    </svg>
+  )
+}
+
+function BritishFlag() {
+  return (
+    <svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true" className="shrink-0 overflow-hidden rounded-[2px]">
+      <rect width="18" height="12" fill="#012169" />
+      <path d="M0 0 18 12M18 0 0 12" stroke="#fff" strokeWidth="2.4" />
+      <path d="M0 0 18 12M18 0 0 12" stroke="#C8102E" strokeWidth="1.2" />
+      <path d="M9 0v12M0 6h18" stroke="#fff" strokeWidth="4" />
+      <path d="M9 0v12M0 6h18" stroke="#C8102E" strokeWidth="2.2" />
     </svg>
   )
 }
