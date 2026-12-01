@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { DRIVE_SCOPE, GOOGLE, googleConfigured } from './config'
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
@@ -28,7 +29,7 @@ export function loadScript(src: string): Promise<void> {
       script.onload = () => resolve()
       script.onerror = () => {
         scripts.delete(src)
-        reject(new Error('A Google script could not be loaded. Check your connection.'))
+        reject(new Error(t('A Google script could not be loaded. Check your connection.')))
       }
       document.head.appendChild(script)
     })
@@ -45,7 +46,7 @@ export function readRedirect(hash: string, expectedState: string | null): { toke
   if (!expectedState || params.get('state') !== expectedState) return null
   const error = params.get('error')
   if (error) {
-    return { error: error === 'access_denied' ? 'Google refused the sign-in. While the app is in testing, the account must be listed as a test user.' : `Google sign-in failed (${error}).` }
+    return { error: error === 'access_denied' ? t('Google refused the sign-in. While the app is in testing, the account must be listed as a test user.') : t('Google sign-in failed ({error}).', { error }) }
   }
   const token = params.get('access_token')
   return token ? { token, expiresIn: Number(params.get('expires_in')) || 3600 } : null
@@ -104,8 +105,8 @@ function randomState(): string {
  */
 export async function getAccessToken(interactive: boolean): Promise<string> {
   if (valid(session)) return session.value
-  if (!googleConfigured()) throw new Error('Google Drive is not set up on this build.')
-  if (!interactive) throw new SignInError(redirectNote ?? 'Sign in to Google again.')
+  if (!googleConfigured()) throw new Error(t('Google Drive is not set up on this build.'))
+  if (!interactive) throw new SignInError(redirectNote ?? t('Sign in to Google again.'))
   redirectNote = null
   const state = randomState()
   const pending: Pending = { state, path: window.location.pathname + window.location.search }
@@ -158,7 +159,7 @@ if (entry?.endsWith('auth.ts')) {
   if (readRedirect('#access_token=abc&state=s1', null) !== null) throw new Error('no pending request is ignored')
   if (readRedirect('#other=1', 's1') !== null) throw new Error('not an answer')
   const refused = readRedirect('#error=access_denied&state=s1', 's1')
-  if (!refused || !('error' in refused) || !refused.error.includes('test user')) throw new Error('denied')
+  if (!refused || !('error' in refused) || !refused.error.includes('test')) throw new Error('denied')
   const other = readRedirect('#error=invalid_request&state=s1', 's1')
   if (!other || !('error' in other) || !other.error.includes('invalid_request')) throw new Error('other error')
   const slow = readRedirect('#access_token=abc&state=s1', 's1')

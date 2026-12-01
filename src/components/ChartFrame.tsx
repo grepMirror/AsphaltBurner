@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useT } from '../lib/i18n'
 
 /** Pointer position in the chart SVG's own pixels, including a CSS rotation on an ancestor. */
 export function svgLocalPoint(el: HTMLElement, clientX: number, clientY: number): { x: number; y: number } | null {
@@ -14,6 +15,7 @@ export function svgLocalPoint(el: HTMLElement, clientX: number, clientY: number)
 
 /** On phones, a button opens the chart fullscreen, rotated to landscape while the phone stays portrait. */
 export function ChartFrame({ label, children }: { label: string; children: (full: boolean) => ReactNode }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -22,7 +24,7 @@ export function ChartFrame({ label, children }: { label: string; children: (full
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label={`Show ${label} fullscreen`}
+          aria-label={t('Show {label} fullscreen', { label })}
           className="absolute bottom-1 right-1 z-10 grid h-9 w-9 place-items-center rounded-md bg-black/70 text-white/80 lg:hidden"
         >
           <Expand />
@@ -38,6 +40,7 @@ export function ChartFrame({ label, children }: { label: string; children: (full
 }
 
 function ChartStage({ label, onClose, children }: { label: string; onClose: () => void; children: () => ReactNode }) {
+  const t = useT()
   const frameRef = useRef<HTMLDivElement>(null)
   const [portrait, setPortrait] = useState(true)
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -82,7 +85,7 @@ function ChartStage({ label, onClose, children }: { label: string; onClose: () =
         onClick={onClose}
         className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 rounded-md bg-white/10 px-3 py-2 text-sm text-white"
       >
-        Close
+        {t('Close')}
       </button>
       {portrait && box.w > 0 ? (
         <RotatedChart width={box.h} height={box.w}>

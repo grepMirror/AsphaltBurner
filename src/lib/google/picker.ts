@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { loadScript } from './auth'
 import { GOOGLE } from './config'
 
@@ -42,10 +43,10 @@ async function pickerApi(): Promise<PickerApi> {
       await loadScript(API_SCRIPT)
       const win = window as unknown as GoogleWindow
       const gapi = win.gapi
-      if (!gapi) throw new Error('Google Picker did not load.')
-      await new Promise<void>((resolve, reject) => gapi.load('picker', { callback: () => resolve(), onerror: () => reject(new Error('Google Picker did not load.')) }))
+      if (!gapi) throw new Error(t('Google Picker did not load.'))
+      await new Promise<void>((resolve, reject) => gapi.load('picker', { callback: () => resolve(), onerror: () => reject(new Error(t('Google Picker did not load.'))) }))
       const api = win.google?.picker
-      if (!api) throw new Error('Google Picker did not load.')
+      if (!api) throw new Error(t('Google Picker did not load.'))
       return api
     })().catch((error: unknown) => {
       picker = null
@@ -93,8 +94,8 @@ export async function pickDrive(token: string, options: { mode: 'file' | 'folder
 }
 
 const fileViews = (api: PickerApi): DocsView[] => [
-  new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setLabel('My Drive'),
-  new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setOwnedByMe(false).setLabel('Shared with me'),
+  new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setLabel(t('My Drive')),
+  new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true).setOwnedByMe(false).setLabel(t('Shared with me')),
 ]
 
 /** Phones: the Picker cannot tick several files there (a Google limit), so it is opened once per file. */
@@ -116,7 +117,7 @@ export async function pickDriveFiles(token: string, title: string): Promise<Pick
     if (!next || picked.some((item) => item.id === next.id)) break
     picked.push(next)
     if (picked.length === 2) break
-    if (!window.confirm(`"${next.name}" is picked. Pick the other file now (profile or archive)?`)) break
+    if (!window.confirm(t('"{name}" is picked. Pick the other file now (profile or archive)?', { name: next.name }))) break
   }
   return picked
 }

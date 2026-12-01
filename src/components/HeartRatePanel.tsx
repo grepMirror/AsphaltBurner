@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { DEFAULT_ZONES, clampMaxHr, clampRestHr, clampZones, reserveRest, zoneCutBpm, type HrMethod, type ZoneEdges } from '../lib/intensity'
+import { useT } from '../lib/i18n'
 import { Segment } from './Segment'
 
 const ZONE_COLORS = ['#1F6F8B', '#5EB0C8', '#FACC15', '#FB923C', '#DC2626']
@@ -16,6 +17,7 @@ export type HeartRateValues = {
  * Give it a `key` that changes with the profile, so the fields start again from that profile's values.
  */
 export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; onChange: (patch: Partial<HeartRateValues>) => void }) {
+  const t = useT()
   const { maxHr, restHr, method, zones } = values
   const [draft, setDraft] = useState(String(maxHr))
   const [restDraft, setRestDraft] = useState(String(restHr))
@@ -71,9 +73,9 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
   return (
     <div>
       <div className="flex items-center gap-2">
-        <span className="shrink-0 text-xs text-white/55">Intensity Zone :</span>
+        <span className="shrink-0 text-xs text-white/55">{t('Intensity zones :')}</span>
         <Segment
-          label="Intensity"
+          label={t('Intensity')}
           value={method}
           options={[
             { id: 'max', label: '% max' },
@@ -85,8 +87,19 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
       </div>
       {method === 'karvonen' && showNote ? <KarvonenNote /> : null}
       <div className="mt-3 flex gap-2">
-        <BpmField label="Max heart rate" icon={<HeartIcon />} value={draft} min={100} max={230} onChange={apply} onCommit={commit} />
-        {method === 'karvonen' ? <BpmField label="Resting heart rate" hint="Rest HR" icon={<RestIcon />} value={restDraft} min={30} max={100} onChange={applyRest} onCommit={commitRest} /> : null}
+        <BpmField label={t('Max heart rate')} icon={<HeartIcon />} value={draft} min={100} max={230} onChange={apply} onCommit={commit} />
+        {method === 'karvonen' ? (
+          <BpmField
+            label={t('Resting heart rate')}
+            hint={t('Rest HR')}
+            icon={<RestIcon />}
+            value={restDraft}
+            min={30}
+            max={100}
+            onChange={applyRest}
+            onCommit={commitRest}
+          />
+        ) : null}
       </div>
       <div className="mt-3 grid grid-cols-4 gap-1.5">
         {zoneDraft.map((value, index) => (
@@ -100,7 +113,7 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
               min={40}
               max={99}
               inputMode="numeric"
-              aria-label={`Zone ${index + 1} upper percent`}
+              aria-label={t('Zone {n} upper percent', { n: index + 1 })}
               value={value}
               onChange={(event) => setZoneDraft((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))}
               onBlur={commitZones}
@@ -149,7 +162,11 @@ function BpmField({
 }) {
   return (
     <label title={hint} className="group relative flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-white/[0.04] px-2 py-2">
-      {hint ? <span className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden whitespace-nowrap rounded bg-black px-1.5 py-0.5 text-[10px] text-white group-hover:block">{hint}</span> : null}
+      {hint ? (
+        <span className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden whitespace-nowrap rounded bg-black px-1.5 py-0.5 text-[10px] text-white group-hover:block">
+          {hint}
+        </span>
+      ) : null}
       <span className="text-white/55">{icon}</span>
       <input
         type="number"
@@ -171,10 +188,11 @@ function BpmField({
 
 /** Info button next to the method switch. It only toggles the note below the row, so no popup is clipped by the modal. */
 function KarvonenToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const t = useT()
   return (
     <button
       type="button"
-      aria-label="Karvonen method"
+      aria-label={t('Karvonen method')}
       aria-expanded={open}
       onClick={onToggle}
       className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full ring-1 ring-inset ${open ? 'text-sky-200 ring-sky-300/50' : 'text-white/50 ring-white/25 hover:text-white/80'}`}
@@ -190,13 +208,18 @@ function KarvonenToggle({ open, onToggle }: { open: boolean; onToggle: () => voi
 
 /** Explanation of the Karvonen (heart-rate reserve) method. Rendered in the normal flow so the scrolling popup shows it in full. */
 function KarvonenNote() {
+  const t = useT()
   return (
     <div className="mt-3 rounded-lg border border-white/15 bg-white/[0.03] p-3 text-left text-xs leading-relaxed text-white/70">
-      <p className="font-medium text-white/85">Target HR = resting HR + % × (max HR − resting HR)</p>
+      <p className="font-medium text-white/85">{t('Target HR = resting HR + % × (max HR − resting HR)')}</p>
       <ul className="mt-2 space-y-1.5">
-        <li>Zones are personal. Two runners with the same max but different resting rates (45 versus 70) do not share the same zones. Percent of max would give them the same thresholds.</li>
-        <li>It tracks real effort more closely. A percent of heart-rate reserve is close to a percent of VO2 reserve.</li>
-        <li>Resting heart rate changes over time, so comparing a long period is unreliable.</li>
+        <li>
+          {t(
+            'Zones are personal. Two runners with the same max but different resting rates (45 versus 70) do not share the same zones. Percent of max would give them the same thresholds.',
+          )}
+        </li>
+        <li>{t('It tracks real effort more closely. A percent of heart-rate reserve is close to a percent of VO2 reserve.')}</li>
+        <li>{t('Resting heart rate changes over time, so comparing a long period is unreliable.')}</li>
       </ul>
     </div>
   )

@@ -1,9 +1,10 @@
 import type { Activity } from '../types'
+import type { Key } from './i18n'
 
 /** Z1–Z2 easy, Z3 medium, Z4–Z5 hard. */
 export type Intensity = 'easy' | 'medium' | 'hard'
 
-export const INTENSITY_LABEL: Record<Intensity, string> = {
+export const INTENSITY_LABEL: Record<Intensity, Key> = {
   easy: 'Easy',
   medium: 'Medium',
   hard: 'Hard',

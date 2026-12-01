@@ -1,3 +1,4 @@
+import { setLang, t, type Key } from './i18n'
 import { formatDayInput, parseDay } from './period'
 import { DEFAULT_PLAN_ID, newId, shiftWeek, weekOf } from './plan'
 import { noteChange, profileKey } from './profileData'
@@ -50,6 +51,11 @@ export function emptyBlocks(): BlockBook {
 
 export function kindsOf(book: BlockBook): BlockKind[] {
   return [...BUILT_IN_KINDS, ...book.custom]
+}
+
+/** Name to show: a built-in type is translated, a custom one is the text the athlete typed. */
+export function kindLabel(kind: BlockKind): string {
+  return kind.custom ? kind.label : t(kind.label as Key)
 }
 
 export function kindOf(book: BlockBook, id: string | null | undefined): BlockKind | null {
@@ -143,7 +149,7 @@ export function tagWeeks(book: BlockBook, planId: string, weeks: readonly string
 
 export function kindNameTaken(book: BlockBook, label: string): boolean {
   const wanted = label.trim().toLowerCase()
-  return kindsOf(book).some((kind) => kind.label.toLowerCase() === wanted)
+  return kindsOf(book).some((kind) => kind.label.toLowerCase() === wanted || kindLabel(kind).toLowerCase() === wanted)
 }
 
 /** Adds a custom type. A name that is empty or already used is refused with a null id. */
@@ -208,7 +214,8 @@ export function inkOn(color: string): string {
 
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('blocks.ts')) {
-  if (BUILT_IN_KINDS.map((kind) => kind.label).join() !== 'VMA,Specific,Threshold,Grimpette,Tapering,Assimilation') throw new Error('built-in kinds')
+  setLang('en')
+  if (BUILT_IN_KINDS.map((kind) => kind.label).join() !== 'VMA,Threshold,Grimpette,Tapering,Specific,Assimilation') throw new Error('built-in kinds')
   if (!BUILT_IN_KINDS.every((kind) => isHex(kind.color))) throw new Error('built-in colors')
 
   let book = emptyBlocks()

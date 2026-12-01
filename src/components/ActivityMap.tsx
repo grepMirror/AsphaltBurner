@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import { useEffect, useRef } from 'react'
 import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, intensityOf, type HrMethod, type ZoneEdges } from '../lib/intensity'
+import { plural, useT } from '../lib/i18n'
 import type { Activity } from '../types'
 
 export function ActivityMap({
@@ -20,6 +21,7 @@ export function ActivityMap({
   method?: HrMethod
   onSelect: (id: string) => void
 }) {
+  useT()
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
@@ -102,7 +104,7 @@ export function ActivityMap({
     <div className="relative h-full min-h-[320px] lg:min-h-[520px] overflow-hidden rounded-xl border border-white/10">
       <div ref={hostRef} className="absolute inset-0" />
       <p className="pointer-events-none absolute right-3 top-3 z-[400] rounded-md bg-black/70 px-2 py-1 text-xs text-white/80">
-        {mapped === 1 ? '1 route on the map' : `${mapped} routes on the map`}
+        {plural(mapped, '{count} route on the map', '{count} routes on the map')}
       </p>
     </div>
   )

@@ -1,4 +1,5 @@
 import type { StreamPoint } from '../types'
+import { num } from './i18n'
 
 export type Sample = StreamPoint & {
   pace: number | null
@@ -123,7 +124,7 @@ export function distanceSplits(samples: Sample[], splitM = 1000): DistanceSplit[
       .filter((value): value is number => value !== null)
     const partial = distance < splitM * 0.98
     splits.push({
-      label: partial ? (stop / 1000).toFixed(1) : `${Math.round(stop / 1000)}`,
+      label: partial ? num(stop / 1000, 1) : `${Math.round(stop / 1000)}`,
       pace,
       hr: heart.length ? heart.reduce((sum, value) => sum + value, 0) / heart.length : null,
       partial,

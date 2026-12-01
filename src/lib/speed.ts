@@ -1,4 +1,5 @@
 import type { Activity, StreamPoint } from '../types'
+import { num, type Key } from './i18n'
 
 /** Riegel: T₂ = T₁ × (D₂/D₁)^1.06. The envelope is 1.04 (speed) to 1.08 (endurance). */
 const RIEGEL = 1.06
@@ -18,7 +19,7 @@ const MAX_SPEED = (44.72 + 3) / 3.6
 
 export type DistanceClass = 'short' | 'intermediate' | 'long' | 'veryLong'
 
-export const CLASS_LABEL: Record<DistanceClass, string> = {
+export const CLASS_LABEL: Record<DistanceClass, Key> = {
   short: 'Short',
   intermediate: 'Intermediate',
   long: 'Long',
@@ -26,29 +27,41 @@ export const CLASS_LABEL: Record<DistanceClass, string> = {
 }
 
 const DISTANCES: { meters: number; label: string; klass: DistanceClass }[] = [
-  { meters: 1000, label: '1 km', klass: 'short' },
-  { meters: 5000, label: '5 km', klass: 'intermediate' },
-  { meters: 10000, label: '10 km', klass: 'intermediate' },
-  { meters: 15000, label: '15 km', klass: 'long' },
-  { meters: 21097.5, label: '21.1 km', klass: 'long' },
-  { meters: 42195, label: '42.2 km', klass: 'veryLong' },
+  { meters: 1000, label: '1 km', klass: 'short' },
+  { meters: 5000, label: '5 km', klass: 'intermediate' },
+  { meters: 10000, label: '10 km', klass: 'intermediate' },
+  { meters: 15000, label: '15 km', klass: 'long' },
+  {
+    meters: 21097.5,
+    get label() {
+      return `${num(21.1, 1)} km`
+    },
+    klass: 'long',
+  },
+  {
+    meters: 42195,
+    get label() {
+      return `${num(42.2, 1)} km`
+    },
+    klass: 'veryLong',
+  },
 ]
 
 /** Published duration steps. A step is omitted until a run actually covers it. */
 const STEPS: { seconds: number; label: string }[] = [
-  { seconds: 30, label: '30 s' },
-  { seconds: 60, label: '1 min' },
-  { seconds: 120, label: '2 min' },
-  { seconds: 180, label: '3 min' },
-  { seconds: 300, label: '5 min' },
-  { seconds: 600, label: '10 min' },
-  { seconds: 1200, label: '20 min' },
-  { seconds: 1800, label: '30 min' },
-  { seconds: 2700, label: '45 min' },
-  { seconds: 3600, label: '1 h' },
-  { seconds: 5400, label: '1 h 30' },
-  { seconds: 7200, label: '2 h' },
-  { seconds: 9000, label: '2 h 30' },
+  { seconds: 30, label: '30 s' },
+  { seconds: 60, label: '1 min' },
+  { seconds: 120, label: '2 min' },
+  { seconds: 180, label: '3 min' },
+  { seconds: 300, label: '5 min' },
+  { seconds: 600, label: '10 min' },
+  { seconds: 1200, label: '20 min' },
+  { seconds: 1800, label: '30 min' },
+  { seconds: 2700, label: '45 min' },
+  { seconds: 3600, label: '1 h' },
+  { seconds: 5400, label: '1 h 30' },
+  { seconds: 7200, label: '2 h' },
+  { seconds: 9000, label: '2 h 30' },
 ]
 
 export type DistanceRecord = {
@@ -349,7 +362,7 @@ export function distanceLabel(meters: number): string {
   const hit = DISTANCES.find((mark) => Math.abs(mark.meters - meters) < 1)
   if (hit) return hit.label
   const km = meters / 1000
-  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`
+  return `${km < 10 ? num(km, 1) : num(Math.round(km))} km`
 }
 
 export function buildSpeedProfile(activities: Activity[], now = Date.now()): SpeedModel {

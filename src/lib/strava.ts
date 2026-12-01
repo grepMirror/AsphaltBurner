@@ -1,5 +1,6 @@
 import FitParser from 'fit-file-parser'
 import JSZip from 'jszip'
+import { t } from './i18n'
 import type { Activity, ImportReport, ImportedUser, Sport, StreamPoint } from '../types'
 
 const RUN = new Set(['run', 'virtualrun', 'trailrun', 'snowshoe', 'trail'])
@@ -260,7 +261,7 @@ function activitiesFromCsv(rows: Record<string, string>[]): Draft[] {
     return [
       {
         id: get(COLUMNS.id).trim() || `row-${index + 1}`,
-        name: get(COLUMNS.name).trim() || 'Session',
+        name: get(COLUMNS.name).trim() || t('Session'),
         type,
         sport: sportFromType(type),
         date,
@@ -279,7 +280,7 @@ function activitiesFromCsv(rows: Record<string, string>[]): Draft[] {
 
 async function gunzip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('gzip is not supported in this browser')
+    throw new Error(t('gzip is not supported in this browser'))
   }
   const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))
   return new Response(stream).arrayBuffer()
@@ -377,11 +378,11 @@ export async function readStravaZip(
     ([name, entry]) => !entry.dir && name.toLowerCase().endsWith('activities.csv'),
   )
   if (!csvEntry) {
-    throw new Error('This zip has no activities.csv. Use the export from Strava → Settings → My Account.')
+    throw new Error(t('This zip has no activities.csv. Use the export from Strava → Settings → My Account.'))
   }
 
   const drafts = activitiesFromCsv(parseCsv(await csvEntry[1].async('string')))
-  if (drafts.length === 0) throw new Error('activities.csv has no dated sessions.')
+  if (drafts.length === 0) throw new Error(t('activities.csv has no dated sessions.'))
 
   let tracks = 0
   let skipped = 0
@@ -413,7 +414,7 @@ export async function readStravaZip(
     if (index % 8 === 0) await new Promise((resolve) => setTimeout(resolve, 0))
   }
 
-  onProgress?.({ done: drafts.length, total: drafts.length, label: 'Done' })
+  onProgress?.({ done: drafts.length, total: drafts.length, label: t('Done') })
   const activities = drafts.map(({ file: _file, ...activity }) => ({ ...activity, source: 'zip' as const }))
   return {
     activities,
