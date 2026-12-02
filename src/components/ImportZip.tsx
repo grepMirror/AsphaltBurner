@@ -11,7 +11,12 @@ const BUTTON = 'rounded-xl border px-4 py-3 text-left text-sm font-semibold text
 const PRIMARY = `${BUTTON} border-sky-300/40 bg-sky-400/10`
 const QUIET = `${BUTTON} border-[#262C3B] bg-[#12161E]`
 const TEXT = 'mb-4 text-sm leading-relaxed text-[#C5CAD3]'
-const SOURCE: Record<'strava' | 'garmin' | 'mixed', Key> = { strava: 'Strava', garmin: 'Garmin', mixed: 'Strava and Garmin' }
+const SOURCE: Record<'strava' | 'garmin' | 'coros' | 'mixed', Key> = {
+  strava: 'Strava',
+  garmin: 'Garmin',
+  coros: 'COROS',
+  mixed: 'mixed sources',
+}
 
 /**
  * Activities of this device. With none, a zone takes a Strava or Garmin export zip, and after an import it asks whether

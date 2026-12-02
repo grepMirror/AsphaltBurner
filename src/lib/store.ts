@@ -1,7 +1,7 @@
 import { normalizeSport } from './format'
-import { DEFAULT_PROFILE_ID, garminKeyOf, type Profile } from './profiles'
+import { DEFAULT_PROFILE_ID, corosKeyOf, garminKeyOf, type Profile } from './profiles'
 import { sportFromType } from './strava'
-import type { Activity, GarminState, ImportReport } from '../types'
+import type { Activity, CorosState, GarminState, ImportReport } from '../types'
 
 export type SavedBundle = {
   activities: Activity[]
@@ -67,15 +67,45 @@ export async function clearZip(key: string = SHARED_KEY): Promise<void> {
   await request('readwrite', (store) => store.delete(`zip:${key}`))
 }
 
-/** Garmin key and sync progress live under their own key per profile, apart from the activity bundle. */
-export async function loadGarmin(profileId: string = DEFAULT_PROFILE_ID): Promise<GarminState | null> {
-  return (await request<GarminState | undefined>('readonly', (store) => store.get(garminKeyOf(profileId)))) ?? null
+/** Garmin key and sync progress live under their own key per connector owner, apart from the activity bundle. */
+export async function loadGarmin(ownerId: string = DEFAULT_PROFILE_ID): Promise<GarminState | null> {
+  return (await request<GarminState | undefined>('readonly', (store) => store.get(garminKeyOf(ownerId)))) ?? null
 }
 
-export async function saveGarmin(state: GarminState, profileId: string = DEFAULT_PROFILE_ID): Promise<void> {
-  await request('readwrite', (store) => store.put(state, garminKeyOf(profileId)))
+export async function saveGarmin(state: GarminState, ownerId: string = DEFAULT_PROFILE_ID): Promise<void> {
+  await request('readwrite', (store) => store.put(state, garminKeyOf(ownerId)))
 }
 
-export async function clearGarmin(profileId: string = DEFAULT_PROFILE_ID): Promise<void> {
-  await request('readwrite', (store) => store.delete(garminKeyOf(profileId)))
+export async function clearGarmin(ownerId: string = DEFAULT_PROFILE_ID): Promise<void> {
+  await request('readwrite', (store) => store.delete(garminKeyOf(ownerId)))
+}
+
+export async function loadCoros(ownerId: string = DEFAULT_PROFILE_ID): Promise<CorosState | null> {
+  return (await request<CorosState | undefined>('readonly', (store) => store.get(corosKeyOf(ownerId)))) ?? null
+}
+
+export async function saveCoros(state: CorosState, ownerId: string = DEFAULT_PROFILE_ID): Promise<void> {
+  await request('readwrite', (store) => store.put(state, corosKeyOf(ownerId)))
+}
+
+export async function clearCoros(ownerId: string = DEFAULT_PROFILE_ID): Promise<void> {
+  await request('readwrite', (store) => store.delete(corosKeyOf(ownerId)))
+}
+
+/**
+ * Moves Garmin / COROS logins when this device's data is first saved as a Drive profile file.
+ * Loading someone else's Drive file must not call this — that would attach the wrong login.
+ */
+export async function migrateConnectors(fromOwner: string, toOwner: string): Promise<void> {
+  if (!fromOwner || !toOwner || fromOwner === toOwner) return
+  const garmin = await loadGarmin(fromOwner)
+  if (garmin && !(await loadGarmin(toOwner))) {
+    await saveGarmin(garmin, toOwner)
+    await clearGarmin(fromOwner)
+  }
+  const coros = await loadCoros(fromOwner)
+  if (coros && !(await loadCoros(toOwner))) {
+    await saveCoros(coros, toOwner)
+    await clearCoros(fromOwner)
+  }
 }

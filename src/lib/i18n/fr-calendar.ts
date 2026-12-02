@@ -97,6 +97,7 @@ export const frCalendar = {
   'Garmin sync failed.': 'La synchronisation Garmin a échoué.',
   'Saved sessions could not be opened. You can import the zip again.': 'Impossible d’ouvrir les séances enregistrées. Vous pouvez réimporter le zip.',
   'The saved Garmin login could not be opened.': 'Impossible d’ouvrir la connexion Garmin enregistrée.',
+  'A saved connector login could not be opened.': 'Impossible d’ouvrir une connexion de connecteur enregistrée.',
   'Choose a Strava or Garmin export .zip file.': 'Choisissez un fichier .zip d’export Strava ou Garmin.',
   'Opening zip': 'Ouverture du zip',
   'The zip could not be read.': 'Impossible de lire le zip.',

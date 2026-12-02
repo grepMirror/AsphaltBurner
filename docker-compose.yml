@@ -1,3 +1,9 @@
+# Local full stack: frontend :3010 + backend :3011
+#   docker compose up
+#
+# Local frontend → prod backend:
+#   docker compose -f docker-compose.yml -f docker-compose.remote.yml up
+
 services:
   activities:
     build:
@@ -10,9 +16,12 @@ services:
       - activities_node_modules:/app/node_modules
     environment:
       CHOKIDAR_USEPOLLING: "true"
+      VITE_BACKEND_URL: http://127.0.0.1:3011
+    depends_on:
+      - backend
 
-  # Optional. Zip import never calls it. Connectors do.
-  # Published on localhost only: the page sends the Garmin key through this port.
+  # Zip import never calls it. Connectors do (Garmin Personal API + COROS MCP/OAuth).
+  # Published on localhost only: the browser talks to this port.
   backend:
     build:
       context: ./backend

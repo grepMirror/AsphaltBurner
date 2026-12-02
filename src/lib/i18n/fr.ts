@@ -71,6 +71,16 @@ export const frShell = {
   'Personal API key': 'Clé d’API personnelle',
   'Connecting…': 'Connexion…',
   Connect: 'Connecter',
+  COROS: 'COROS',
+  'mixed sources': 'sources mixtes',
+  'COROS could not be reached.': 'Impossible de joindre COROS.',
+  'Your own activities through the official COROS MCP. Sign in with COROS; no password is stored here.':
+    'Vos activités via le MCP officiel COROS. Connectez-vous avec COROS\u00a0; aucun mot de passe n’est stocké ici.',
+  'Opening COROS…': 'Ouverture de COROS…',
+  'Connect with COROS': 'Connecter avec COROS',
+  'Finishing COROS login…': 'Finalisation de la connexion COROS…',
+  'COROS login failed.': 'La connexion COROS a échoué.',
+  'Login kept for profile "{name}".': 'Connexion liée au profil « {name} ».',
 
   // ---- Drive welcome and prompt
   'Sign in to Google Drive': 'Connexion à Google Drive',

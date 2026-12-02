@@ -1,23 +1,58 @@
 import JSZip from 'jszip'
 import type { Activity, GarminState } from '../types'
+import { BACKEND_URL } from './backend'
 import { t } from './i18n'
 import { parseFit, sportFromType } from './strava'
 
-// The page talks to the backend container, which calls Garmin. The browser cannot (CORS).
-const BACKEND = (import.meta.env?.VITE_BACKEND_URL || 'http://127.0.0.1:3011').replace(/\/$/, '')
-const API = `${BACKEND}/connectors/garmin`
-
-export async function backendOnline(): Promise<boolean> {
-  try {
-    const response = await fetch(`${BACKEND}/health`)
-    return response.ok
-  } catch {
-    return false
-  }
-}
+// The page talks to the backend, which calls Garmin. The browser cannot (CORS).
+const API = `${BACKEND_URL}/connectors/garmin`
 const PAGE = 20
 const PAUSE_MS = 500
 const TOKEN_MS = 23 * 60 * 60 * 1000
+
+function sessionKey(ownerId: string): string {
+  return `asphaltburner.garmin.token.${ownerId}`
+}
+
+type SessionToken = { token: string; expiresAt: number }
+
+function readSessionToken(ownerId: string): SessionToken | null {
+  try {
+    const raw = sessionStorage.getItem(sessionKey(ownerId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as SessionToken
+    if (typeof parsed.token !== 'string' || typeof parsed.expiresAt !== 'number') return null
+    if (!parsed.token.startsWith('eyJ') || Date.now() >= parsed.expiresAt) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function writeSessionToken(ownerId: string, token: string, expiresAt: number): void {
+  try {
+    sessionStorage.setItem(sessionKey(ownerId), JSON.stringify({ token, expiresAt }))
+  } catch {
+    // Private mode / quota: IndexedDB still holds the token.
+  }
+}
+
+/** Clears the browser-session JWT cache for a connector owner (disconnect). */
+export function clearGarminSession(ownerId: string): void {
+  try {
+    sessionStorage.removeItem(sessionKey(ownerId))
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Moves the session JWT when a local login is saved under a new Drive file id. */
+export function moveGarminSession(fromOwner: string, toOwner: string): void {
+  if (!fromOwner || !toOwner || fromOwner === toOwner) return
+  const session = readSessionToken(fromOwner)
+  clearGarminSession(fromOwner)
+  if (session) writeSessionToken(toOwner, session.token, session.expiresAt)
+}
 
 /** Stops a sync cleanly. What was already saved is kept. */
 export class GarminStop extends Error {
@@ -82,7 +117,7 @@ async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
 }
 
 /** Exchanges a Personal API key for a 24-hour bearer token. Garmin has no refresh token. */
-export async function issueToken(apiKey: string): Promise<{ token: string; expiresAt: number }> {
+export async function issueToken(apiKey: string, profileId?: string): Promise<{ token: string; expiresAt: number }> {
   const response = await fetchGarmin(`${API}/personalapitoken-service/personal-api/personal-api-key/token`, {
     method: 'POST',
     headers: { Authorization: `ApiKey ${apiKey}` },
@@ -99,12 +134,26 @@ export async function issueToken(apiKey: string): Promise<{ token: string; expir
     token = typeof body === 'string' ? body : body.access_token ?? ''
   }
   if (!token.startsWith('eyJ')) throw new GarminStop(t('Garmin sent no access token.'))
-  return { token, expiresAt: Date.now() + TOKEN_MS }
+  const issued = { token, expiresAt: Date.now() + TOKEN_MS }
+  if (profileId) writeSessionToken(profileId, issued.token, issued.expiresAt)
+  return issued
+}
+
+/** Prefer sessionStorage JWT, then IndexedDB JWT, else mint from the Personal API key (valid up to 1 year). */
+async function resolveBearer(state: GarminState, profileId: string): Promise<{ token: string; expiresAt: number; fromKey: boolean }> {
+  const session = readSessionToken(profileId)
+  if (session) return { ...session, fromKey: false }
+  if (state.token && state.token.startsWith('eyJ') && Date.now() < state.tokenExpiresAt) {
+    writeSessionToken(profileId, state.token, state.tokenExpiresAt)
+    return { token: state.token, expiresAt: state.tokenExpiresAt, fromKey: false }
+  }
+  const issued = await issueToken(state.apiKey, profileId)
+  return { ...issued, fromKey: true }
 }
 
 /** First-time setup: proves the key works and returns the state to save. */
-export async function connectGarmin(apiKey: string): Promise<GarminState> {
-  const issued = await issueToken(apiKey)
+export async function connectGarmin(apiKey: string, profileId: string): Promise<GarminState> {
+  const issued = await issueToken(apiKey, profileId)
   return {
     apiKey,
     token: issued.token,
@@ -194,7 +243,7 @@ async function walk(token: string, range: { startDate?: string; endDate?: string
  * Keeps one processed region [oldestDay, newestDay]. Each pass only extends it, so a stop never leaves a gap.
  * The first pass (no region yet) walks from the top; a completed walk reached the bottom.
  */
-export async function syncGarmin(start: GarminState, hooks: SyncHooks): Promise<void> {
+export async function syncGarmin(start: GarminState, hooks: SyncHooks, profileId: string): Promise<void> {
   const state: GarminState = { ...start }
   let pending: Activity[] = []
   const flush = async () => {
@@ -205,14 +254,10 @@ export async function syncGarmin(start: GarminState, hooks: SyncHooks): Promise<
   }
 
   try {
-    let token = state.token
-    if (!token || Date.now() >= state.tokenExpiresAt) {
-      const issued = await issueToken(state.apiKey)
-      token = issued.token
-      state.token = token
-      state.tokenExpiresAt = issued.expiresAt
-    }
-    const bearer = token
+    const resolved = await resolveBearer(state, profileId)
+    state.token = resolved.token
+    state.tokenExpiresAt = resolved.expiresAt
+    const bearer = resolved.token
 
     const visit = async (summary: Summary) => {
       const at = startOf(summary)
@@ -240,7 +285,10 @@ export async function syncGarmin(start: GarminState, hooks: SyncHooks): Promise<
 
     state.lastSync = new Date().toISOString()
   } catch (cause) {
-    if (cause instanceof GarminStop && cause.resetToken) state.token = null
+    if (cause instanceof GarminStop && cause.resetToken) {
+      state.token = null
+      clearGarminSession(profileId)
+    }
     throw cause
   } finally {
     await flush()

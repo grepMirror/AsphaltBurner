@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useActivities } from '../activities'
 import { CHANGE_EVENT, removePlannerData } from '../profileData'
 import { activeProfile, applySettings, resetProfile, setDriveLink, stampSettings, type DriveLink, type Profile, type ProfileBook } from '../profiles'
+import { moveGarminSession } from '../garmin'
+import { migrateConnectors } from '../store'
 import { clearSession, getAccessToken, hasSession, resetWelcome, signInNote, SignInError } from '../google/auth'
 import { googleConfigured } from '../google/config'
 import { accountEmail, downloadFile, DriveError, findFiles, folderOf, getFile, moveFile, parentsOf, uploadFile, type DriveFile } from '../google/drive'
@@ -137,7 +139,7 @@ function megabytes(bytes: number): string {
 export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   // Re-renders the provider when the language changes, so the texts it hands out follow it.
   useT()
-  const { loadArchive, snapshot, revision, clear, disconnectGarmin, activities, ready } = useActivities()
+  const { loadArchive, snapshot, revision, clear, disconnectGarmin, disconnectCoros, activities, ready } = useActivities()
   const profile = activeProfile(book)
   const linked = profile.drive ?? null
   const [status, setStatus] = useState<DriveStatus>('off')
@@ -149,8 +151,8 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   // Async work reads the latest book and callbacks through refs, never through the render it started from.
   const bookRef = useRef(book)
   bookRef.current = book
-  const callbacks = useRef({ onBook, onPulled, loadArchive, snapshot, clear, disconnectGarmin })
-  callbacks.current = { onBook, onPulled, loadArchive, snapshot, clear, disconnectGarmin }
+  const callbacks = useRef({ onBook, onPulled, loadArchive, snapshot, clear, disconnectGarmin, disconnectCoros })
+  callbacks.current = { onBook, onPulled, loadArchive, snapshot, clear, disconnectGarmin, disconnectCoros }
   // -1 while the saved activities are still loading, so a profile is never taken for empty before they are read.
   const activityCount = useRef(0)
   activityCount.current = ready ? activities.length : -1
@@ -390,6 +392,7 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   const eraseDevice = async (profileId: string) => {
     removePlannerData(profileId)
     await callbacks.current.disconnectGarmin()
+    await callbacks.current.disconnectCoros()
     await callbacks.current.clear()
     commit(resetProfile(bookRef.current, profileId), true)
     callbacks.current.onPulled()
@@ -399,6 +402,9 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   const saveNew = async (profileId: string, folder: { id: string; name: string }, archive: ArchiveRef, token: string) => {
     const stamped = stampSettings(bookRef.current, profileId, new Date().toISOString())
     const link = await createProfileFile(profileId, activeProfile(stamped), token, folder)
+    // This device's data becomes that Drive file: move connector logins with it.
+    await migrateConnectors(profileId, link.fileId)
+    moveGarminSession(profileId, link.fileId)
     // Linking does not move the activities: a profile saved here keeps the bundle of this device.
     commit(setDriveLink(stamped, profileId, { ...link, archiveId: archive.id, archiveVersion: archive.version }), true)
     const note = await settleArchive(token)
