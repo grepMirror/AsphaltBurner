@@ -209,14 +209,23 @@ export function applySettings(book: ProfileBook, id: string, settings: HrSetting
   }
 }
 
+/**
+ * Who the Garmin / COROS login belongs to on this device.
+ * Drive-linked profiles use the Drive file id, so loading another athlete's file
+ * switches connectors without wiping the previous login.
+ */
+export function connectorOwnerOf(profile: Pick<Profile, 'id' | 'drive'>): string {
+  return profile.drive?.fileId || profile.id
+}
+
 /** Where a profile's Garmin login is kept. The first profile keeps the key used before profiles existed. */
-export function garminKeyOf(profileId: string): string {
-  return profileId === DEFAULT_PROFILE_ID ? 'garmin' : `garmin:${profileId}`
+export function garminKeyOf(ownerId: string): string {
+  return ownerId === DEFAULT_PROFILE_ID ? 'garmin' : `garmin:${ownerId}`
 }
 
 /** Where a profile's COROS OAuth login is kept. */
-export function corosKeyOf(profileId: string): string {
-  return profileId === DEFAULT_PROFILE_ID ? 'coros' : `coros:${profileId}`
+export function corosKeyOf(ownerId: string): string {
+  return ownerId === DEFAULT_PROFILE_ID ? 'coros' : `coros:${ownerId}`
 }
 
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
@@ -253,6 +262,10 @@ if (entry?.endsWith('profiles.ts')) {
   // Garmin / Coros keys: the first profile keeps the short key
   if (garminKeyOf(DEFAULT_PROFILE_ID) !== 'garmin' || garminKeyOf('profile-abc') !== 'garmin:profile-abc') throw new Error('garmin key')
   if (corosKeyOf(DEFAULT_PROFILE_ID) !== 'coros' || corosKeyOf('profile-abc') !== 'coros:profile-abc') throw new Error('coros key')
+  if (connectorOwnerOf({ id: 'main' }) !== 'main') throw new Error('owner local')
+  if (connectorOwnerOf({ id: 'main', drive: { fileId: 'drive-a', lastVersion: null, lastSyncAt: null, canEdit: true, archiveId: null, folderName: null } }) !== 'drive-a') {
+    throw new Error('owner drive')
+  }
 
   console.log('SELFTEST profiles OK')
 }

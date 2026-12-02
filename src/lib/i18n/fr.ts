@@ -80,6 +80,7 @@ export const frShell = {
   'Connect with COROS': 'Connecter avec COROS',
   'Finishing COROS login…': 'Finalisation de la connexion COROS…',
   'COROS login failed.': 'La connexion COROS a échoué.',
+  'Login kept for profile "{name}".': 'Connexion liée au profil « {name} ».',
 
   // ---- Drive welcome and prompt
   'Sign in to Google Drive': 'Connexion à Google Drive',

@@ -19,15 +19,15 @@ const PAGE = 20
 const PAUSE_MS = 500
 const TOKEN_MS = 23 * 60 * 60 * 1000
 
-function sessionKey(profileId: string): string {
-  return `asphaltburner.garmin.token.${profileId}`
+function sessionKey(ownerId: string): string {
+  return `asphaltburner.garmin.token.${ownerId}`
 }
 
 type SessionToken = { token: string; expiresAt: number }
 
-function readSessionToken(profileId: string): SessionToken | null {
+function readSessionToken(ownerId: string): SessionToken | null {
   try {
-    const raw = sessionStorage.getItem(sessionKey(profileId))
+    const raw = sessionStorage.getItem(sessionKey(ownerId))
     if (!raw) return null
     const parsed = JSON.parse(raw) as SessionToken
     if (typeof parsed.token !== 'string' || typeof parsed.expiresAt !== 'number') return null
@@ -38,21 +38,29 @@ function readSessionToken(profileId: string): SessionToken | null {
   }
 }
 
-function writeSessionToken(profileId: string, token: string, expiresAt: number): void {
+function writeSessionToken(ownerId: string, token: string, expiresAt: number): void {
   try {
-    sessionStorage.setItem(sessionKey(profileId), JSON.stringify({ token, expiresAt }))
+    sessionStorage.setItem(sessionKey(ownerId), JSON.stringify({ token, expiresAt }))
   } catch {
     // Private mode / quota: IndexedDB still holds the token.
   }
 }
 
-/** Clears the browser-session JWT cache for a profile (disconnect). */
-export function clearGarminSession(profileId: string): void {
+/** Clears the browser-session JWT cache for a connector owner (disconnect). */
+export function clearGarminSession(ownerId: string): void {
   try {
-    sessionStorage.removeItem(sessionKey(profileId))
+    sessionStorage.removeItem(sessionKey(ownerId))
   } catch {
     /* ignore */
   }
+}
+
+/** Moves the session JWT when a local login is saved under a new Drive file id. */
+export function moveGarminSession(fromOwner: string, toOwner: string): void {
+  if (!fromOwner || !toOwner || fromOwner === toOwner) return
+  const session = readSessionToken(fromOwner)
+  clearGarminSession(fromOwner)
+  if (session) writeSessionToken(toOwner, session.token, session.expiresAt)
 }
 
 /** Stops a sync cleanly. What was already saved is kept. */

@@ -63,18 +63,17 @@ function zipDaysOf(activities: Activity[]): Set<string> {
 }
 
 /**
- * Activities of the profile, read from the bundle under `bundleKey`. The Garmin login is kept under
- * `profileId`, which picks the one that is loaded, shown and synced.
+ * Activities of the profile, read from the bundle under `bundleKey`.
+ * Garmin / COROS logins are kept under `connectorOwner` (Drive file id when linked, else profile id),
+ * so switching Drive athletes switches tokens without wiping the other login.
  */
 export function ActivitiesProvider({
-  profileId,
-  profileIds,
+  connectorOwner,
   bundleKey,
   onUser,
   children,
 }: {
-  profileId: string
-  profileIds: string[]
+  connectorOwner: string
   bundleKey: string
   /** Who an imported export belongs to. The app uses it once, to fill a profile that was never edited. */
   onUser?: (user: ImportedUser) => void
@@ -97,13 +96,11 @@ export function ActivitiesProvider({
   const bundleKeyRef = useRef(bundleKey)
   const garminRef = useRef<GarminState | null>(null)
   const corosRef = useRef<CorosState | null>(null)
-  const profileRef = useRef(profileId)
-  const profileIdsRef = useRef(profileIds)
+  const ownerRef = useRef(connectorOwner)
   const syncingRef = useRef<string | null>(null)
-  // Profiles whose login was removed while a sync was still running. Their progress is not saved again.
+  // Owners whose login was removed while a sync was still running. Their progress is not saved again.
   const droppedRef = useRef(new Set<string>())
   const droppedCorosRef = useRef(new Set<string>())
-  profileIdsRef.current = profileIds
   bundleKeyRef.current = bundleKey
   const onUserRef = useRef(onUser)
   onUserRef.current = onUser
@@ -119,10 +116,10 @@ export function ActivitiesProvider({
     await saveBundle(next, bundleKeyRef.current)
   }, [])
 
-  /** Saves the progress of one profile. The screen only follows it while that profile is the active one. */
+  /** Saves the progress of one connector owner. The screen only follows it while that owner is active. */
   const saveGarminState = useCallback(async (id: string, next: GarminState) => {
     if (droppedRef.current.has(id)) return
-    if (profileRef.current === id) {
+    if (ownerRef.current === id) {
       garminRef.current = next
       setGarmin(next)
     }
@@ -131,7 +128,7 @@ export function ActivitiesProvider({
 
   const saveCorosState = useCallback(async (id: string, next: CorosState) => {
     if (droppedCorosRef.current.has(id)) return
-    if (profileRef.current === id) {
+    if (ownerRef.current === id) {
       corosRef.current = next
       setCoros(next)
     }
@@ -139,7 +136,7 @@ export function ActivitiesProvider({
   }, [])
 
   const runGarmin = useCallback(async () => {
-    const id = profileRef.current
+    const id = ownerRef.current
     const state = garminRef.current
     if (!state || syncingRef.current !== null) return
     syncingRef.current = id
@@ -158,7 +155,7 @@ export function ActivitiesProvider({
         id,
       )
     } catch (cause) {
-      if (profileRef.current === id) setGarminError(cause instanceof Error ? cause.message : t('Garmin sync failed.'))
+      if (ownerRef.current === id) setGarminError(cause instanceof Error ? cause.message : t('Garmin sync failed.'))
     } finally {
       syncingRef.current = null
       setSyncingId(null)
@@ -167,7 +164,7 @@ export function ActivitiesProvider({
   }, [persist, saveGarminState])
 
   const runCoros = useCallback(async () => {
-    const id = profileRef.current
+    const id = ownerRef.current
     const state = corosRef.current
     if (!state || syncingRef.current !== null) return
     syncingRef.current = id
@@ -182,7 +179,7 @@ export function ActivitiesProvider({
         saveState: (next) => saveCorosState(id, next),
       })
     } catch (cause) {
-      if (profileRef.current === id) {
+      if (ownerRef.current === id) {
         setCorosError(cause instanceof Error ? cause.message : 'COROS sync failed.')
         if (cause && typeof cause === 'object' && 'resetToken' in cause && (cause as { resetToken?: boolean }).resetToken) {
           corosRef.current = null
@@ -225,9 +222,9 @@ export function ActivitiesProvider({
     }
   }, [bundleKey])
 
-  // Connector logins follow the profile. They load after the activities, so a sync sees what is already known.
+  // Connector logins follow the Drive file (or local profile id). They load after the activities.
   useEffect(() => {
-    profileRef.current = profileId
+    ownerRef.current = connectorOwner
     garminRef.current = null
     corosRef.current = null
     setGarmin(null)
@@ -236,7 +233,7 @@ export function ActivitiesProvider({
     setCorosError(null)
     if (!ready) return
     let cancelled = false
-    void Promise.all([loadGarmin(profileId), loadCoros(profileId)])
+    void Promise.all([loadGarmin(connectorOwner), loadCoros(connectorOwner)])
       .then(([garminState, corosState]) => {
         if (cancelled) return
         if (garminState) {
@@ -256,7 +253,7 @@ export function ActivitiesProvider({
     return () => {
       cancelled = true
     }
-  }, [profileId, ready, runGarmin, runCoros])
+  }, [connectorOwner, ready, runGarmin, runCoros])
 
   /** Rows of the bundle that a set of incoming rows does not replace: watch rows on days the incoming zip rows do not cover. */
   const keptWatch = (incoming: Activity[]) => {
@@ -335,25 +332,24 @@ export function ActivitiesProvider({
     setActivities([])
     setReport(null)
     setError(null)
-    for (const id of profileIdsRef.current) {
-      void loadGarmin(id).then((state) => {
-        if (state) return saveGarminState(id, { ...state, newestDay: null, oldestDay: null, historyComplete: false, lastSync: null })
-      })
-      void loadCoros(id).then((state) => {
-        if (state) return saveCorosState(id, { ...state, newestDay: null, oldestDay: null, historyComplete: false, lastSync: null })
-      })
-    }
+    const id = ownerRef.current
+    void loadGarmin(id).then((state) => {
+      if (state) return saveGarminState(id, { ...state, newestDay: null, oldestDay: null, historyComplete: false, lastSync: null })
+    })
+    void loadCoros(id).then((state) => {
+      if (state) return saveCorosState(id, { ...state, newestDay: null, oldestDay: null, historyComplete: false, lastSync: null })
+    })
   }, [saveGarminState, saveCorosState])
 
   const connectGarmin = useCallback(
     async (apiKey: string) => {
       const trimmed = apiKey.trim()
       if (!trimmed) throw new Error(t('Paste the Personal API key from Garmin Connect.'))
-      const id = profileRef.current
+      const id = ownerRef.current
       const state = await createGarminState(trimmed, id)
       await saveGarmin(state, id)
       droppedRef.current.delete(id)
-      if (profileRef.current !== id) return
+      if (ownerRef.current !== id) return
       garminRef.current = state
       setGarmin(state)
       setGarminError(null)
@@ -363,7 +359,7 @@ export function ActivitiesProvider({
   )
 
   const disconnectGarmin = useCallback(async () => {
-    const id = profileRef.current
+    const id = ownerRef.current
     droppedRef.current.add(id)
     garminRef.current = null
     setGarmin(null)
@@ -379,11 +375,11 @@ export function ActivitiesProvider({
 
   const completeCorosOAuth = useCallback(
     async (params: URLSearchParams) => {
-      const id = profileRef.current
+      const id = ownerRef.current
       const state = await finishCorosConnect(params)
       await saveCoros(state, id)
       droppedCorosRef.current.delete(id)
-      if (profileRef.current !== id) return
+      if (ownerRef.current !== id) return
       corosRef.current = state
       setCoros(state)
       setCorosError(null)
@@ -393,7 +389,7 @@ export function ActivitiesProvider({
   )
 
   const disconnectCoros = useCallback(async () => {
-    const id = profileRef.current
+    const id = ownerRef.current
     droppedCorosRef.current.add(id)
     corosRef.current = null
     setCoros(null)
@@ -417,14 +413,14 @@ export function ActivitiesProvider({
         revision,
         clear,
         garmin,
-        garminSyncing: syncingId === profileId && syncKind === 'garmin',
+        garminSyncing: syncingId === connectorOwner && syncKind === 'garmin',
         garminBusy: busy,
         garminError,
         connectGarmin,
         syncGarmin: runGarmin,
         disconnectGarmin,
         coros,
-        corosSyncing: syncingId === profileId && syncKind === 'coros',
+        corosSyncing: syncingId === connectorOwner && syncKind === 'coros',
         corosBusy: busy,
         corosError,
         connectCoros,

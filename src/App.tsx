@@ -8,7 +8,7 @@ import { LoadPage } from './pages/LoadPage'
 import { PlannerPage } from './pages/PlannerPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { useT, type Key } from './lib/i18n'
-import { activeProfile, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
+import { activeProfile, connectorOwnerOf, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
 import { DrivePrompt } from './components/DrivePrompt'
 import { DriveWelcome } from './components/DriveWelcome'
 import { DriveProvider, useDrive, type DriveStatus } from './lib/drive/DriveProvider'
@@ -93,7 +93,7 @@ export function App() {
   }
 
   return (
-    <ActivitiesProvider profileId={book.activeId} profileIds={book.profiles.map((profile) => profile.id)} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
+    <ActivitiesProvider connectorOwner={connectorOwnerOf(activeProfile(book))} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
       <DriveProvider book={book} onBook={changeBook} onPulled={() => setRevision((value) => value + 1)}>
         <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} />
       </DriveProvider>

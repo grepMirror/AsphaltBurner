@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useActivities } from '../activities'
 import { CHANGE_EVENT, removePlannerData } from '../profileData'
 import { activeProfile, applySettings, resetProfile, setDriveLink, stampSettings, type DriveLink, type Profile, type ProfileBook } from '../profiles'
+import { moveGarminSession } from '../garmin'
+import { migrateConnectors } from '../store'
 import { clearSession, getAccessToken, hasSession, resetWelcome, signInNote, SignInError } from '../google/auth'
 import { googleConfigured } from '../google/config'
 import { accountEmail, downloadFile, DriveError, findFiles, folderOf, getFile, moveFile, parentsOf, uploadFile, type DriveFile } from '../google/drive'
@@ -400,6 +402,9 @@ export function DriveProvider({ book, onBook, onPulled, children }: Props) {
   const saveNew = async (profileId: string, folder: { id: string; name: string }, archive: ArchiveRef, token: string) => {
     const stamped = stampSettings(bookRef.current, profileId, new Date().toISOString())
     const link = await createProfileFile(profileId, activeProfile(stamped), token, folder)
+    // This device's data becomes that Drive file: move connector logins with it.
+    await migrateConnectors(profileId, link.fileId)
+    moveGarminSession(profileId, link.fileId)
     // Linking does not move the activities: a profile saved here keeps the bundle of this device.
     commit(setDriveLink(stamped, profileId, { ...link, archiveId: archive.id, archiveVersion: archive.version }), true)
     const note = await settleArchive(token)

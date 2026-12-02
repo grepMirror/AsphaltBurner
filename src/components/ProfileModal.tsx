@@ -41,7 +41,7 @@ export function ProfileModal({ profile, revision, focusDrive = false, onRename, 
         </Section>
 
         <Section title={t('Connectors')}>
-          <ConnectorsPanel />
+          <ConnectorsPanel profileName={profile.name} />
         </Section>
 
         <LanguageSwitch />

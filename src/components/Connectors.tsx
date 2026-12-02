@@ -6,7 +6,7 @@ import { DriveCard } from './DriveCard'
 import { CorosIcon, GarminIcon } from './icons'
 
 /** Connectors of the active profile. Google Drive is the first card, then Garmin and COROS. */
-export function ConnectorsPanel() {
+export function ConnectorsPanel({ profileName }: { profileName: string }) {
   const t = useT()
   const [online, setOnline] = useState<boolean | null>(null)
 
@@ -29,8 +29,8 @@ export function ConnectorsPanel() {
       ) : null}
       <div className="space-y-3">
         <DriveCard />
-        <GarminCard />
-        <CorosCard />
+        <GarminCard profileName={profileName} />
+        <CorosCard profileName={profileName} />
       </div>
     </div>
   )
@@ -41,7 +41,7 @@ function formatDay(day: string): string {
   return fmtDate(new Date(year, month - 1, dayOfMonth), { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-function GarminCard() {
+function GarminCard({ profileName }: { profileName: string }) {
   const t = useT()
   const { garmin, garminSyncing, garminBusy, garminError, connectGarmin, syncGarmin, disconnectGarmin } = useActivities()
   const [apiKey, setApiKey] = useState('')
@@ -81,6 +81,7 @@ function GarminCard() {
       <p className="mt-1 text-xs text-white/55">
         {t('Your own activities through the Garmin Personal API. Days already covered by your zip are kept as they are.')}
       </p>
+      <p className="mt-1 text-xs text-white/45">{t('Login kept for profile "{name}".', { name: profileName })}</p>
 
       {garmin ? (
         <div className="mt-3 space-y-2">
@@ -133,7 +134,7 @@ function GarminCard() {
   )
 }
 
-function CorosCard() {
+function CorosCard({ profileName }: { profileName: string }) {
   const t = useT()
   const { coros, corosSyncing, corosBusy, corosError, connectCoros, syncCoros, disconnectCoros } = useActivities()
   const [connecting, setConnecting] = useState(false)
@@ -170,6 +171,7 @@ function CorosCard() {
       <p className="mt-1 text-xs text-white/55">
         {t('Your own activities through the official COROS MCP. Sign in with COROS; no password is stored here.')}
       </p>
+      <p className="mt-1 text-xs text-white/45">{t('Login kept for profile "{name}".', { name: profileName })}</p>
 
       {coros ? (
         <div className="mt-3 space-y-2">
