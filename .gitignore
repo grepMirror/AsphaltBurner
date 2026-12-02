@@ -6,5 +6,6 @@ drawings
 
 # IDE
 .cursor
-# Local env files (Google keys)
-.env*.local
+# Env files (never commit secrets; keep only the example)
+.env*
+!.env.example

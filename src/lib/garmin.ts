@@ -1,20 +1,11 @@
 import JSZip from 'jszip'
 import type { Activity, GarminState } from '../types'
+import { BACKEND_URL } from './backend'
 import { t } from './i18n'
 import { parseFit, sportFromType } from './strava'
 
-// The page talks to the backend container, which calls Garmin. The browser cannot (CORS).
-const BACKEND = (import.meta.env?.VITE_BACKEND_URL || 'http://127.0.0.1:3011').replace(/\/$/, '')
-const API = `${BACKEND}/connectors/garmin`
-
-export async function backendOnline(): Promise<boolean> {
-  try {
-    const response = await fetch(`${BACKEND}/health`)
-    return response.ok
-  } catch {
-    return false
-  }
-}
+// The page talks to the backend, which calls Garmin. The browser cannot (CORS).
+const API = `${BACKEND_URL}/connectors/garmin`
 const PAGE = 20
 const PAUSE_MS = 500
 const TOKEN_MS = 23 * 60 * 60 * 1000

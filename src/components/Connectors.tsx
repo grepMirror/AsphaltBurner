@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useActivities } from '../lib/activities'
-import { backendOnline } from '../lib/garmin'
+import { backendOnline } from '../lib/backend'
 import { fmtDate, useT } from '../lib/i18n'
 import { DriveCard } from './DriveCard'
 import { CorosIcon, GarminIcon } from './icons'

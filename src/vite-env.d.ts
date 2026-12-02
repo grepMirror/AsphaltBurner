@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  /** Backend base URL (no trailing slash). Local docker: http://127.0.0.1:3011 */
+  readonly VITE_BACKEND_URL?: string
   /** Google OAuth web client id. Public. */
   readonly VITE_GOOGLE_CLIENT_ID?: string
   /** Browser API key for the Picker. Public, restricted to the app origins in Google Cloud. */

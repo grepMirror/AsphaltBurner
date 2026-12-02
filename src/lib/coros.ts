@@ -1,8 +1,8 @@
 import type { Activity, CorosState } from '../types'
+import { BACKEND_URL } from './backend'
 import { parseFit, sportFromType } from './strava'
 
-const BACKEND = (import.meta.env?.VITE_BACKEND_URL || 'http://127.0.0.1:3011').replace(/\/$/, '')
-const API = `${BACKEND}/connectors/coros`
+const API = `${BACKEND_URL}/connectors/coros`
 const SCOPES = 'openid mcp.tools offline_access'
 const OAUTH_PATH = '/oauth/coros'
 const PKCE_KEY = 'asphaltburner.coros.pkce'
