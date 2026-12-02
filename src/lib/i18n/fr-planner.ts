@@ -31,6 +31,7 @@ export const frPlanner = {
   Plan: 'Plan',
   Stats: 'Stats',
   'Open calendar': 'Ouvrir le calendrier',
+  'Change week': 'Changer de semaine',
   'Previous week': 'Semaine précédente',
   '{km} km run this week': '{km}\u00a0km courus cette semaine',
   '{km} km run': '{km}\u00a0km courus',

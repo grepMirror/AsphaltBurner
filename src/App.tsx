@@ -1,5 +1,5 @@
 import { PAGE_BOX } from './components/layout'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ProfileModal } from './components/ProfileModal'
 import { ActivitiesProvider, useActivities } from './lib/activities'
 import { ActivitiesPage } from './pages/ActivitiesPage'
@@ -72,16 +72,13 @@ export function App() {
   }
 
   const [book, setBook] = useState(loadSingleProfile)
-  // Bumped when a sync changes the local data under the screen, so the pages read it again.
   const [revision, setRevision] = useState(0)
-  /** An edit (name, heart rate) is sent to Drive. A change that came from Drive or from linking is not. */
   const changeBook = (next: ProfileBook, silent = false) => {
     const saved = saveProfiles(next)
     setBook(saved)
     if (!silent) noteChange(saved.activeId)
   }
 
-  /** An export knows its owner. Only a profile whose name and heart rate were never edited takes them. */
   const seedProfile = (user: ImportedUser) => {
     const profile = activeProfile(book)
     if (profile.settingsAt) return
@@ -116,7 +113,6 @@ function Shell({
   const { progress, error } = useActivities()
   const drive = useDrive()
   const [profileOpen, setProfileOpen] = useState(false)
-  /** The popup opens scrolled to the Drive connector when it comes from the "Not saved" badge. */
   const [focusDrive, setFocusDrive] = useState(false)
   const openProfile = (toDrive: boolean) => {
     setFocusDrive(toDrive)
@@ -124,63 +120,79 @@ function Shell({
   }
   const profile = activeProfile(book)
   const { maxHr, restHr, method, zones } = profile
-
-  const nav = (tab: boolean) =>
-    PAGES.map((page) => (
-      <NavItem key={page.href} href={page.href} active={path === page.href} onNavigate={go} tab={tab}>
-        {t(page.label)}
-      </NavItem>
-    ))
+  const crumb = t(PAGES.find((page) => page.href === path)?.label ?? 'Calendar')
 
   return (
     <div className="min-h-screen pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-black/80 pt-[env(safe-area-inset-top)] backdrop-blur">
-        <div className="flex h-14 w-full items-center gap-6 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5 font-display text-base font-bold tracking-[0.1em] lg:text-xl">
-            <Mark />
-            AsphaltBurner
+      <aside className="app-sidebar">
+        <button type="button" className="text-left" onClick={() => go('/')} aria-label="AsphaltBurner">
+          <Brand />
+        </button>
+        <div className="space-label" aria-hidden="true">
+          ···
+        </div>
+        <nav aria-label="Main">
+          {PAGES.map((page) => (
+            <SideNavItem key={page.href} href={page.href} active={path === page.href} onNavigate={go}>
+              <NavIcon href={page.href} />
+              <span>{t(page.label)}</span>
+              {path === page.href ? <i aria-hidden="true" /> : null}
+            </SideNavItem>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="app-main">
+        <header className="app-topbar">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="md:hidden">
+              <Brand compact />
+            </div>
+            <p className="hidden text-xs text-slate-400 md:block">
+              AsphaltBurner <span className="text-slate-300">/</span> <strong className="font-medium text-slate-600">{crumb}</strong>
+            </p>
           </div>
-          <nav aria-label="Main" className="hidden items-center md:flex">
-            {nav(false)}
-          </nav>
           <div className="ml-auto flex items-center gap-2">
             <DriveBadge status={drive.status} onOpen={() => openProfile(true)} />
             <ProfileButton name={profile.name} onOpen={() => openProfile(false)} />
           </div>
-        </div>
-      </header>
-      {error ? <p className={`${PAGE_BOX} pt-4 text-sm text-red-200`}>{error}</p> : null}
-      {progress ? (
-        <p className={`${PAGE_BOX} pt-4 text-sm text-white/70`}>
-          {t('Reading {done}/{total}', { done: progress.done, total: progress.total })}
-          {progress.label ? ` · ${progress.label}` : ''}
-        </p>
-      ) : null}
-      {path === '/' ? (
-        <main>
-          <CalendarPage maxHr={maxHr} restHr={restHr} method={method} split={zones} />
-        </main>
-      ) : null}
-      {path === '/load' ? (
-        <main>
-          <LoadPage maxHr={maxHr} restHr={restHr} method={method} split={zones} />
-        </main>
-      ) : null}
-      {path === '/activities' ? (
-        <main className={`${PAGE_BOX} pb-16 pt-6`}>
-          <ActivitiesPage maxHr={maxHr} restHr={restHr} method={method} split={zones} />
-        </main>
-      ) : null}
-      {path === '/profile' ? (
-        <main>
-          <ProfilePage maxHr={maxHr} restHr={restHr} method={method} zones={zones} />
-        </main>
-      ) : null}
-      {path === '/planner' ? (
-        <main>
-          <PlannerPage key={`${book.activeId}:${revision}`} profileId={book.activeId} maxHr={maxHr} restHr={restHr} method={method} split={zones} />
-        </main>
-      ) : null}
+        </header>
+
+        {error ? <p className={`${PAGE_BOX} pt-4 text-sm text-rose-600`}>{error}</p> : null}
+        {progress ? (
+          <p className={`${PAGE_BOX} pt-4 text-sm text-slate-500`}>
+            {t('Reading {done}/{total}', { done: progress.done, total: progress.total })}
+            {progress.label ? ` · ${progress.label}` : ''}
+          </p>
+        ) : null}
+
+        {path === '/' ? (
+          <main>
+            <CalendarPage maxHr={maxHr} restHr={restHr} method={method} split={zones} />
+          </main>
+        ) : null}
+        {path === '/load' ? (
+          <main>
+            <LoadPage maxHr={maxHr} restHr={restHr} method={method} split={zones} />
+          </main>
+        ) : null}
+        {path === '/activities' ? (
+          <main className={`${PAGE_BOX} pb-16 pt-6`}>
+            <ActivitiesPage maxHr={maxHr} restHr={restHr} method={method} split={zones} />
+          </main>
+        ) : null}
+        {path === '/profile' ? (
+          <main>
+            <ProfilePage maxHr={maxHr} restHr={restHr} method={method} zones={zones} />
+          </main>
+        ) : null}
+        {path === '/planner' ? (
+          <main>
+            <PlannerPage key={`${book.activeId}:${revision}`} profileId={book.activeId} maxHr={maxHr} restHr={restHr} method={method} split={zones} />
+          </main>
+        ) : null}
+      </div>
+
       {profileOpen ? (
         <ProfileModal
           profile={profile}
@@ -193,40 +205,47 @@ function Shell({
       ) : null}
       <DrivePrompt />
       <DriveWelcome />
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-white/10 bg-black/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        {nav(true)}
+
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-sky-100 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+      >
+        {PAGES.map((page) => (
+          <NavItem key={page.href} href={page.href} active={path === page.href} onNavigate={go} tab>
+            {t(page.label)}
+          </NavItem>
+        ))}
       </nav>
     </div>
   )
 }
 
-/**
- * Header indicator: is the profile saved in Google Drive? "Saved" only when the last sync worked.
- * Anything else (not connected, signed out, view only, problem) reads "Not saved" in red. It opens the profile popup on the Drive connector.
- */
+function Brand({ compact = false }: { compact?: boolean }) {
+  return (
+    <span className={`ab-brand ${compact ? 'text-base' : ''}`}>
+      <span className="ab-brand-mark">
+        <img src={`${import.meta.env.BASE_URL}icons/icon_asphaltbuner.svg`} alt="" width={28} height={28} />
+      </span>
+      asphalt<strong>burner</strong>
+    </span>
+  )
+}
+
 function DriveBadge({ status, onOpen }: { status: DriveStatus; onOpen: () => void }) {
   const t = useT()
   const saving = status === 'syncing'
   const saved = status === 'saved'
   const label = saving ? t('Saving…') : saved ? t('Saved') : t('Not saved')
-  const tone = saving ? 'text-sky-200' : saved ? 'text-emerald-300' : 'text-red-400'
+  const tone = saving ? 'text-sky-600' : saved ? 'text-emerald-600' : 'text-rose-600'
   const hint = saved ? t('Saved in Google Drive') : saving ? t('Saving to Google Drive') : t('Not saved. Open the Google Drive connector')
   return (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-label={hint}
-      title={hint}
-      onClick={onOpen}
-      className="flex h-9 items-center gap-1.5 rounded-lg px-2 hover:bg-white/5"
-    >
-      {saved || saving ? null : <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-red-400" />}
+    <button type="button" aria-haspopup="dialog" aria-label={hint} title={hint} onClick={onOpen} className="flex h-9 items-center gap-1.5 rounded-lg px-2 hover:bg-sky-50">
+      {saved || saving ? null : <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rose-500" />}
       <span className={`whitespace-nowrap text-xs font-medium ${tone}`}>{label}</span>
     </button>
   )
 }
 
-/** Header button showing who is active. It opens the profile popup. */
 function ProfileButton({ name, onOpen }: { name: string; onOpen: () => void }) {
   const t = useT()
   return (
@@ -236,7 +255,7 @@ function ProfileButton({ name, onOpen }: { name: string; onOpen: () => void }) {
       aria-label={t('Profile: {name}', { name })}
       title={name}
       onClick={onOpen}
-      className="flex h-9 items-center gap-2 rounded-lg border border-white/10 px-2.5 text-white/70 hover:border-white/30 hover:text-white"
+      className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-slate-600 hover:border-sky-300 hover:text-sky-700"
     >
       <ProfileIcon />
       <span className="hidden max-w-[7rem] truncate text-sm sm:block">{name}</span>
@@ -253,6 +272,33 @@ function ProfileIcon() {
   )
 }
 
+function SideNavItem({
+  href,
+  active,
+  onNavigate,
+  children,
+}: {
+  href: PagePath
+  active: boolean
+  onNavigate: (href: PagePath) => void
+  children: ReactNode
+}) {
+  return (
+    <a
+      href={pageUrl(href)}
+      aria-current={active ? 'page' : undefined}
+      className={active ? 'active' : undefined}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+        event.preventDefault()
+        onNavigate(href)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
 function NavItem({
   href,
   active,
@@ -263,7 +309,7 @@ function NavItem({
   href: PagePath
   active: boolean
   onNavigate: (href: PagePath) => void
-  tab: boolean
+  tab?: boolean
   children: string
 }) {
   return (
@@ -275,17 +321,28 @@ function NavItem({
         event.preventDefault()
         onNavigate(href)
       }}
-      className={`relative ${tab ? 'flex h-14 flex-col items-center justify-center gap-1 px-0.5 text-[10px] leading-none' : 'px-2 py-4 text-sm lg:px-3'} ${active ? 'text-sky-300' : 'text-white/70'}`}
+      className={`relative flex h-14 flex-col items-center justify-center gap-1 px-0.5 text-[10px] leading-none ${
+        active ? 'bg-sky-50 text-sky-600' : 'text-slate-400'
+      }`}
     >
       {tab ? <NavIcon href={href} /> : null}
       {children}
-      {active ? <span className={`absolute h-0.5 bg-sky-300 ${tab ? 'inset-x-2 top-0' : 'inset-x-2 bottom-0 lg:inset-x-3'}`} /> : null}
     </a>
   )
 }
 
 function NavIcon({ href }: { href: PagePath }) {
-  const props = { width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
+  const props = {
+    width: 20,
+    height: 20,
+    viewBox: '0 0 20 20',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true as const,
+  }
   if (href === '/') {
     return (
       <svg {...props}>
@@ -322,19 +379,5 @@ function NavIcon({ href }: { href: PagePath }) {
     <svg {...props}>
       <path d="M4 6.5h12M4 10h12M4 13.5h8" />
     </svg>
-  )
-}
-
-function Mark() {
-  return (
-    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#0B0D12] shadow-[0_0_12px_rgba(251,146,60,0.4),inset_0_0_0_1px_rgba(250,204,21,0.35)]">
-      <img
-        src={`${import.meta.env.BASE_URL}icons/icon_asphaltbuner.svg`}
-        alt=""
-        width={28}
-        height={28}
-        className="h-8 w-8 drop-shadow-[0_0_4px_rgba(250,204,21,0.75)]"
-      />
-    </span>
   )
 }

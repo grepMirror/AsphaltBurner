@@ -23,16 +23,16 @@ export type BlockBook = {
 }
 
 export const BUILT_IN_KINDS: readonly BlockKind[] = [
-  { id: 'vma',          label: 'VMA',          color: '#F07167', custom: false }, // coral red (kept: matches the VMA session tag)
-  { id: 'threshold',    label: 'Threshold',    color: '#EBC34D', custom: false }, // amber
-  { id: 'grimpette',    label: 'Grimpette',    color: '#7ECB6C', custom: false }, // green (hills)
-  { id: 'tapering',     label: 'Tapering',     color: '#54B1EE', custom: false }, // calm blue
-  { id: 'specific',     label: 'Specific',     color: '#BD81E1', custom: false }, // violet
-  { id: 'assimilation', label: 'Assimilation', color: '#BEAE9D', custom: false }, // warm stone (low load, neutral)
+  { id: 'vma',          label: 'VMA',          color: '#FB7185', custom: false }, // Runner's Coral — matches VMA session chart
+  { id: 'threshold',    label: 'Threshold',    color: '#F59E0B', custom: false }, // Morning Sun — matches Threshold session chart
+  { id: 'grimpette',    label: 'Grimpette',    color: '#A78BFA', custom: false }, // Climb violet — matches climb session chart
+  { id: 'tapering',     label: 'Tapering',     color: '#0EA5E9', custom: false }, // Open Sky Blue
+  { id: 'specific',     label: 'Specific',     color: '#818CF8', custom: false }, // soft indigo
+  { id: 'assimilation', label: 'Assimilation', color: '#94A3B8', custom: false }, // slate (low load, neutral)
 ]
 
 /** Quick colors offered next to the color picker. */
-export const SWATCHES = ['#F07167', '#F0A05A', '#E8C47C', '#9DDBC0', '#7DD3C7', '#5EB0C8', '#9BB8F0', '#C58BE0', '#E58BBF', '#B7C0CE']
+export const SWATCHES = ['#FB7185', '#F59E0B', '#0EA5E9', '#2DD4BF', '#A78BFA', '#818CF8', '#38BDF8', '#FBBF24', '#94A3B8', '#BE123C']
 
 export const KIND_LABEL_MAX = 20
 

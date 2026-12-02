@@ -11,15 +11,34 @@ export const INTENSITY_LABEL: Record<Intensity, Key> = {
 }
 
 export const INTENSITY_COLOR: Record<Intensity, string> = {
-  easy: '#1F6F8B',
-  medium: '#FACC15',
-  hard: '#DC2626',
+  easy: '#0284C7',
+  medium: '#D97706',
+  hard: '#E11D48',
 }
 
-export const INTENSITY_CELL: Record<Intensity, { bg: string; fg: string; bars: [number, number, number] }> = {
-  easy: { bg: '#1F6F8B', fg: '#FFFFFF', bars: [1, 0.3, 0.3] },
-  medium: { bg: '#FACC15', fg: '#1A1205', bars: [1, 1, 0.3] },
-  hard: { bg: '#DC2626', fg: '#FFFFFF', bars: [1, 1, 1] },
+/**
+ * Soft Figma-like day cards: pale wash + ink that matches intensity.
+ * No session-type / pace copy — only day number, bars, sport icons, km.
+ */
+export const INTENSITY_CELL: Record<Intensity, { bg: string; fg: string; accent: string; bars: [number, number, number] }> = {
+  easy: {
+    bg: 'linear-gradient(165deg, #F0F9FF 0%, #E0F2FE 100%)',
+    fg: '#0369A1',
+    accent: '#7DD3FC',
+    bars: [1, 0.35, 0.35],
+  },
+  medium: {
+    bg: 'linear-gradient(165deg, #FFFBEB 0%, #FEF3C7 100%)',
+    fg: '#92400E',
+    accent: '#FCD34D',
+    bars: [1, 1, 0.35],
+  },
+  hard: {
+    bg: 'linear-gradient(165deg, #FFF1F2 0%, #FFE4E6 100%)',
+    fg: '#BE123C',
+    accent: '#FDA4AF',
+    bars: [1, 1, 1],
+  },
 }
 
 const RANK: Record<Intensity, number> = { easy: 0, medium: 1, hard: 2 }

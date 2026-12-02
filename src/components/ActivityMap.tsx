@@ -4,6 +4,10 @@ import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, int
 import { plural, useT } from '../lib/i18n'
 import type { Activity } from '../types'
 
+/** Standard colorful OSM basemap (Leaflet default style) for the whole app. */
+const OSM_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+
 export function ActivityMap({
   activities,
   selectedId,
@@ -11,6 +15,7 @@ export function ActivityMap({
   split = DEFAULT_ZONES,
   restHr = DEFAULT_REST_HR,
   method = DEFAULT_HR_METHOD,
+  compact = false,
   onSelect,
 }: {
   activities: Activity[]
@@ -19,6 +24,8 @@ export function ActivityMap({
   split?: ZoneEdges
   restHr?: number
   method?: HrMethod
+  /** Sidebar preview: shorter frame, no zoom chrome or route count. */
+  compact?: boolean
   onSelect: (id: string) => void
 }) {
   useT()
@@ -28,20 +35,18 @@ export function ActivityMap({
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
   const fitRef = useRef(() => {})
+  const compactRef = useRef(compact)
+  compactRef.current = compact
 
   useEffect(() => {
     const host = hostRef.current
     if (!host || mapRef.current) return
     host.replaceChildren()
-    const map = L.map(host, { zoomControl: true, maxZoom: 16 })
+    const map = L.map(host, { zoomControl: !compactRef.current, attributionControl: !compactRef.current, maxZoom: 19 })
     map.setView([45.9, 6.15], 10)
-    const attribution = 'Tiles &copy; Esri'
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-      attribution,
-      maxZoom: 16,
-    }).addTo(map)
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 16,
+    L.tileLayer(OSM_URL, {
+      attribution: OSM_ATTR,
+      maxZoom: 19,
     }).addTo(map)
     layerRef.current = L.layerGroup().addTo(map)
     mapRef.current = map
@@ -62,7 +67,7 @@ export function ActivityMap({
     }
   }, [])
 
-  const signature = `${maxHr}|${restHr}|${method}|${split.join(',')}|${selectedId ?? ''}|${activities.map((activity) => activity.id).join(',')}`
+  const signature = `${maxHr}|${restHr}|${method}|${split.join(',')}|${selectedId ?? ''}|${activities.map((activity) => activity.id).join(',')}|${compact ? 'c' : 'f'}`
 
   useEffect(() => {
     const map = mapRef.current
@@ -75,9 +80,9 @@ export function ActivityMap({
       const selected = activity.id === selectedId
       const level = intensityOf(activity, maxHr, split, { restHr, method })
       const line = L.polyline(activity.track, {
-        color: selected ? '#f8fafc' : level ? INTENSITY_COLOR[level] : '#94a3b8',
-        weight: selected ? 5 : 3,
-        opacity: selected ? 1 : 0.82,
+        color: selected ? '#0284C7' : level ? INTENSITY_COLOR[level] : '#64748b',
+        weight: selected ? (compact ? 4 : 5) : 3,
+        opacity: selected ? 1 : 0.88,
       })
       line.on('click', () => onSelectRef.current(activity.id))
       line.addTo(layer)
@@ -86,26 +91,35 @@ export function ActivityMap({
 
     const fit = () => {
       const selected = activities.find((activity) => activity.id === selectedId)
+      const pad = compact ? 18 : 36
       if (selected && selected.track.length >= 2) {
-        map.fitBounds(L.latLngBounds(selected.track), { padding: [36, 36], maxZoom: 14 })
+        map.fitBounds(L.latLngBounds(selected.track), { padding: [pad, pad], maxZoom: compact ? 13 : 14 })
       } else if (bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [28, 28], maxZoom: 12 })
+        map.fitBounds(bounds, { padding: [compact ? 16 : 28, compact ? 16 : 28], maxZoom: 12 })
       }
     }
     fitRef.current = fit
     map.invalidateSize()
     fit()
     window.requestAnimationFrame(fit)
-  }, [signature, activities, selectedId, maxHr, split, restHr, method])
+  }, [signature, activities, selectedId, maxHr, split, restHr, method, compact])
 
   const mapped = activities.filter((activity) => activity.track.length >= 2).length
 
   return (
-    <div className="relative h-full min-h-[320px] lg:min-h-[520px] overflow-hidden rounded-xl border border-white/10">
+    <div
+      className={
+        compact
+          ? 'relative h-[160px] overflow-hidden rounded-xl border border-slate-200'
+          : 'relative h-full min-h-[320px] overflow-hidden rounded-xl border border-slate-200 lg:min-h-[520px]'
+      }
+    >
       <div ref={hostRef} className="absolute inset-0" />
-      <p className="pointer-events-none absolute right-3 top-3 z-[400] rounded-md bg-black/70 px-2 py-1 text-xs text-white/80">
-        {plural(mapped, '{count} route on the map', '{count} routes on the map')}
-      </p>
+      {compact ? null : (
+        <p className="pointer-events-none absolute right-3 top-3 z-[400] rounded-md bg-white/90 px-2 py-1 text-xs text-slate-600 shadow-sm">
+          {plural(mapped, '{count} route on the map', '{count} routes on the map')}
+        </p>
+      )}
     </div>
   )
 }

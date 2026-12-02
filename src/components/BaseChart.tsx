@@ -117,7 +117,7 @@ function Plot<R extends Record<string, unknown>>({
               content={(tip) => {
                 const row = tip.payload?.[0]?.payload as R | undefined
                 if (!tip.active || !row) return null
-                return <div className="min-w-[11rem] rounded-xl border border-[#2A3140] bg-[#0B0D12] px-3 py-2.5 text-xs shadow-xl">{tooltip(row)}</div>
+                return <div className="min-w-[11rem] rounded-xl border border-slate-200 bg-[#0B0D12] px-3 py-2.5 text-xs shadow-xl">{tooltip(row)}</div>
               }}
               cursor={{ fill: 'rgba(255,255,255,0.04)' }}
             />

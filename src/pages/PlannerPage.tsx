@@ -5,7 +5,7 @@ import { PlanPicker } from '../components/PlanPicker'
 import { PlanStats } from '../components/PlanStats'
 import { BlockTypesModal } from '../components/WeekTags'
 import { addKind, clearPlanTags, kindLabel, kindsOf, loadBlocks, removeKind, runOf, saveBlocks, tagWeeks, tagsOf, weeksBetween, type BlockBook, type BlockKind } from '../lib/blocks'
-import { CheckIcon, SessionEditor, SessionViewer, TAG_COLOR, WorkoutStrip } from '../components/PlanSession'
+import { CheckIcon, SessionEditor, SessionViewer, TAG_PALETTE, WorkoutStrip } from '../components/PlanSession'
 import { SessionView } from '../components/SessionView'
 import { SportIcon } from '../components/SportIcon'
 import { useActivities } from '../lib/activities'
@@ -151,7 +151,7 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
     setShown({ year: date.getFullYear(), month: date.getMonth() })
   }
 
-  if (!ready) return <p className="calendar-page px-10 py-10 text-sm text-[#9AA3B5]">{t('Loading saved sessions…')}</p>
+  if (!ready) return <p className="calendar-page px-10 py-10 text-sm text-slate-400">{t('Loading saved sessions…')}</p>
 
   const detail = detailId ? (byId.get(detailId) ?? null) : null
   if (detail) {
@@ -243,11 +243,11 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
             </aside>
             <div className="flex min-w-0 flex-1 flex-col gap-6">
             <WeekHeader week={week} km={dailyKm(activities, week)} onWeek={goWeek} onOpenCalendar={() => setCalendarOpen(true)} />
-            <section className="rounded-[22px] border border-[#1E2330] bg-[#10131A] p-4 sm:p-5">
+            <section className="rounded-[22px] border border-slate-200 bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
                 <div>
                   <h2 className="font-display text-lg font-semibold">{t('Sessions')}</h2>
-                  <p className="mt-0.5 text-xs text-[#9AA3B5]">
+                  <p className="mt-0.5 text-xs text-slate-400">
                     {facts.count === 0
                       ? free.length === 0
                         ? t('Nothing planned')
@@ -276,18 +276,18 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
                   <button
                     type="button"
                     onClick={() => setOpen({ mode: 'edit', session: newSession(week, 'ef', info.id), isNew: true })}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#2A3140] py-4 text-sm font-semibold text-[#9AA3B5] hover:border-[#4A5264] hover:text-[#E8EAF0]"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 py-4 text-sm font-semibold text-slate-400 hover:border-sky-300 hover:text-slate-900"
                   >
                     <span className="text-lg leading-none">+</span> {t('Add session')}
                   </button>
                 </li>
                 {free.map((run) => (
-                  <li key={run.id} className="flex items-center rounded-2xl border border-[#1E2330] bg-[#0F1218]">
-                    <button type="button" onClick={() => setDetailId(run.id)} className="flex min-w-0 flex-1 items-center gap-3 rounded-l-2xl px-4 py-3.5 text-left hover:bg-white/[0.02]">
-                      <SportIcon sport={run.sport} className="h-4 w-4 shrink-0 text-[#9AA3B5]" />
-                      <span className="w-10 shrink-0 text-xs font-semibold uppercase text-[#9AA3B5]">{dayName(run.date)}</span>
+                  <li key={run.id} className="flex items-center rounded-2xl border border-slate-200 bg-breeze">
+                    <button type="button" onClick={() => setDetailId(run.id)} className="flex min-w-0 flex-1 items-center gap-3 rounded-l-2xl px-4 py-3.5 text-left hover:bg-sky-50">
+                      <SportIcon sport={run.sport} className="h-4 w-4 shrink-0 text-slate-400" />
+                      <span className="w-10 shrink-0 text-xs font-semibold uppercase text-slate-400">{dayName(run.date)}</span>
                       <span className="min-w-0 flex-1 truncate text-sm">{run.name}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-[#9AA3B5]">
+                      <span className="shrink-0 text-xs tabular-nums text-slate-400">
                         {formatDistance(run.distanceM)} · {formatDuration(run.movingSec)}
                       </span>
                     </button>
@@ -296,8 +296,8 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
                       title={t('Log this run as a completed EF session')}
                       aria-label={t('Log {name} as an EF session', { name: run.name })}
                       onClick={() => logAsEf(run)}
-                      className="mx-2 shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold hover:bg-white/5"
-                      style={{ color: TAG_COLOR.ef }}
+                      className="mx-2 shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold hover:bg-sky-50"
+                      style={{ color: TAG_PALETTE.ef.text, background: TAG_PALETTE.ef.badge }}
                     >
                       + EF
                     </button>
@@ -310,8 +310,8 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
         )}
       </div>
       {calendarOpen && pane === 'week' ? (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-4 sm:items-center lg:hidden" onClick={() => setCalendarOpen(false)}>
-          <div role="dialog" aria-label={t('Calendar')} className="max-h-[80vh] w-full max-w-sm overflow-y-auto rounded-[22px] border border-[#1E2330] bg-[#10131A] p-4" onClick={(event) => event.stopPropagation()}>
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center lg:hidden" onClick={() => setCalendarOpen(false)}>
+          <div role="dialog" aria-label={t('Calendar')} className="max-h-[80vh] w-full max-w-sm overflow-y-auto rounded-[22px] border border-slate-200 bg-white p-4" onClick={(event) => event.stopPropagation()}>
             <MonthList year={shown.year} month={shown.month} week={week} plan={plan} tagging={tagState} onMonth={shiftMonth} onWeek={pickWeek} />
           </div>
         </div>
@@ -374,8 +374,8 @@ function Panes({ pane, onPane, picker }: { pane: Pane; onPane: (pane: Pane) => v
               className={subtabClass(on)}
             >
               <span className={SUBTAB_ICON}>{item.id === 'week' ? <PlanLed on={on} /> : <StatsLed on={on} />}</span>
-              {/* Phone: icon only. The label comes back from the sm breakpoint up. */}
-              <span className={`hidden sm:inline ${on ? 'border-b border-white pb-0.5' : 'border-b border-transparent pb-0.5'}`}>{t(item.label)}</span>
+              {/* Phone: icon only. Desktop: Figma-style label + underline. */}
+              <span className={`hidden sm:inline ${on ? 'border-b-2 border-sky-500 pb-0.5' : 'border-b-2 border-transparent pb-0.5'}`}>{t(item.label)}</span>
             </button>
           )
         })}
@@ -385,11 +385,11 @@ function Panes({ pane, onPane, picker }: { pane: Pane; onPane: (pane: Pane) => v
   )
 }
 
-/** Same LED as the profile tabs: dim when off, lit with a glow when on. */
+/** Soft sky glow when the tab is on — same language as the Figma Plan/Stats switch. */
 function PlanLed({ on }: { on: boolean }) {
   return (
-    <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={on ? 'text-[#38bdf8] drop-shadow-[0_0_6px_rgba(56,189,248,0.95)]' : 'text-white/30'}>
-      <rect x="2.2" y="3.2" width="11.6" height="10.4" rx="2" fill={on ? 'currentColor' : 'none'} fillOpacity={on ? 0.25 : 0} />
+    <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={on ? 'text-sky-500 drop-shadow-[0_0_8px_rgba(14,165,233,0.55)]' : 'text-slate-300'}>
+      <rect x="2.2" y="3.2" width="11.6" height="10.4" rx="2" fill={on ? 'currentColor' : 'none'} fillOpacity={on ? 0.2 : 0} />
       <path d="M2.2 6.6h11.6M5.4 2v2.4M10.6 2v2.4" />
     </svg>
   )
@@ -397,7 +397,7 @@ function PlanLed({ on }: { on: boolean }) {
 
 function StatsLed({ on }: { on: boolean }) {
   return (
-    <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true" className={on ? 'text-[#4ade80] drop-shadow-[0_0_6px_rgba(74,222,128,0.95)]' : 'text-white/30'}>
+    <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true" className={on ? 'text-sky-500 drop-shadow-[0_0_8px_rgba(14,165,233,0.55)]' : 'text-slate-300'}>
       <rect x="2.4" y="8.4" width="2.6" height="5" rx="0.6" fill={on ? 'currentColor' : 'none'} />
       <rect x="6.7" y="4.6" width="2.6" height="8.8" rx="0.6" fill={on ? 'currentColor' : 'none'} />
       <rect x="11" y="6.6" width="2.6" height="6.8" rx="0.6" fill={on ? 'currentColor' : 'none'} />
@@ -414,30 +414,29 @@ function WeekHeader({ week, km, onWeek, onOpenCalendar }: { week: string; km: nu
   const relative = week === current ? t('This week') : week === shiftWeek(current, 1) ? t('Next week') : week === shiftWeek(current, -1) ? t('Last week') : null
   const todayIndex = week === current ? (new Date().getDay() + 6) % 7 : -1
   return (
-    <div className="flex flex-wrap items-end justify-between gap-5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:items-end sm:gap-5">
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">
+        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
           {relative ?? monday.getFullYear()} · {t('W{n}', { n: isoWeekNumber(monday) })}
         </p>
         <h1 className="mt-2 font-display text-[34px] font-semibold leading-none tracking-tight sm:text-[44px]">{rangeLabel(monday, sunday)}</h1>
       </div>
-      <div className="flex items-end gap-5">
+      <div className="flex flex-wrap items-center gap-3 sm:gap-4">
         <WeekBars km={km} todayIndex={todayIndex} />
-        <div className="flex items-center gap-1.5">
-          <button type="button" aria-label={t('Open calendar')} onClick={onOpenCalendar} className="cal-btn grid h-10 w-10 place-items-center rounded-xl border border-[#262C3B] bg-[#12161E] text-[#E8EAF0] lg:hidden">
-            <CalendarIcon />
-          </button>
-          <NavButton label={t('Previous week')} onClick={() => onWeek(shiftWeek(week, -1))}>
+        <button type="button" aria-label={t('Open calendar')} onClick={onOpenCalendar} className="cal-btn grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 sm:h-11 sm:w-11 lg:hidden">
+          <CalendarIcon />
+        </button>
+        {/* Same segmented control as Calendar month nav — one pill, not three loose squares. */}
+        <div role="group" aria-label={t('Change week')} className="flex items-center rounded-full border border-slate-200 bg-slate-50 p-0.5">
+          <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-slate-700 sm:h-11 sm:w-11" onClick={() => onWeek(shiftWeek(week, -1))} aria-label={t('Previous week')}>
             <Chevron left />
-          </NavButton>
-          {week === current ? null : (
-            <button type="button" onClick={() => onWeek(current)} className="cal-btn h-10 rounded-xl border border-[#262C3B] bg-[#12161E] px-3 text-xs font-semibold text-[#E8EAF0]">
-              {t('Today')}
-            </button>
-          )}
-          <NavButton label={t('Next week')} onClick={() => onWeek(shiftWeek(week, 1))}>
+          </button>
+          <button type="button" className="cal-btn h-9 rounded-full px-2.5 text-sm font-semibold text-slate-700 sm:h-11 sm:px-5" onClick={() => onWeek(current)}>
+            {t('Today')}
+          </button>
+          <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-slate-700 sm:h-11 sm:w-11" onClick={() => onWeek(shiftWeek(week, 1))} aria-label={t('Next week')}>
             <Chevron />
-          </NavButton>
+          </button>
         </div>
       </div>
     </div>
@@ -449,19 +448,21 @@ function WeekBars({ km, todayIndex }: { km: number[]; todayIndex: number }) {
   const max = Math.max(...km, 1)
   const total = km.reduce((sum, value) => sum + value, 0)
   return (
-    <div className="flex flex-col items-end gap-1">
-      <span className="sr-only">{t('{km} km run this week', { km: num(total, 1) })}</span>
-      <div aria-hidden className="flex items-end gap-1.5">
-        {km.map((value, index) => (
-          <div key={index} className="flex flex-col items-center gap-1">
-            <div className="flex h-9 w-2.5 items-end">
-              <span className="w-full rounded-[3px]" style={{ height: value > 0 ? `${Math.max(18, (value / max) * 100)}%` : '3px', background: value > 0 ? '#5EB0C8' : '#262C3B' }} />
+    <div className="flex items-end gap-3">
+      <div className="flex flex-col items-end gap-1">
+        <span className="sr-only">{t('{km} km run this week', { km: num(total, 1) })}</span>
+        <div aria-hidden className="flex items-end gap-1.5">
+          {km.map((value, index) => (
+            <div key={index} className="flex flex-col items-center gap-1">
+              <div className="flex h-9 w-2.5 items-end">
+                <span className="w-full rounded-[3px]" style={{ height: value > 0 ? `${Math.max(18, (value / max) * 100)}%` : '3px', background: value > 0 ? '#0EA5E9' : '#E2E8F0' }} />
+              </div>
+              <span className={`text-[9px] font-semibold ${index === todayIndex ? 'text-slate-900' : 'text-slate-400'}`}>{dayLetter(index)}</span>
             </div>
-            <span className={`text-[9px] font-semibold ${index === todayIndex ? 'text-[#E8EAF0]' : 'text-[#5A6275]'}`}>{dayLetter(index)}</span>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-      <span aria-hidden className="text-[10px] tabular-nums text-[#9AA3B5]">
+      <span aria-hidden className="pb-0.5 text-[10px] tabular-nums text-slate-400">
         {total > 0 ? t('{km} km run', { km: num(total, 1) }) : t('No run yet')}
       </span>
     </div>
@@ -479,7 +480,7 @@ function WeekKpis({ facts }: { facts: WeekFacts }) {
       <Kpi label={t('Elevation')} value={`${num(Math.round(facts.elevationM))}\u00a0m`} />
       <Kpi label={t('Hard')} value={String(facts.hard)} />
       <div className="flex flex-col">
-        <dt className="text-[10px] uppercase tracking-[0.12em] text-[#9AA3B5]">{facts.deltaOf === 'time' ? t('Time vs last wk') : t('Vs last week')}</dt>
+        <dt className="text-[10px] uppercase tracking-[0.12em] text-slate-400">{facts.deltaOf === 'time' ? t('Time vs last wk') : t('Vs last week')}</dt>
         <dd className="cal-num text-base font-semibold tabular-nums" style={{ color: tone }}>
           {pct == null ? '—' : `${pct > 0 ? '+' : ''}${pct}\u00a0%`}
         </dd>
@@ -491,7 +492,7 @@ function WeekKpis({ facts }: { facts: WeekFacts }) {
 function Kpi({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col">
-      <dt className="text-[10px] uppercase tracking-[0.12em] text-[#9AA3B5]">{label}</dt>
+      <dt className="text-[10px] uppercase tracking-[0.12em] text-slate-400">{label}</dt>
       <dd className="cal-num text-base font-semibold tabular-nums">{value}</dd>
     </div>
   )
@@ -522,26 +523,26 @@ function SessionRow({
   const t = useT()
   const [linking, setLinking] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const color = TAG_COLOR[session.tag]
+  const tone = TAG_PALETTE[session.tag]
   const totals = totalsText(session.blocks, session.tag, kmh)
   const done = session.status === 'done'
   const cancelled = session.status === 'cancelled'
 
   return (
-    <li className={`overflow-hidden rounded-2xl border bg-[#0F1218] ${linking ? 'border-[#3A4150]' : 'border-[#1E2330]'}`} style={{ boxShadow: `inset 3px 0 0 ${color}` }}>
+    <li className={`overflow-hidden rounded-2xl border bg-breeze ${linking ? 'border-slate-300' : 'border-slate-200'}`} style={{ boxShadow: `inset 3px 0 0 ${tone.chart}` }}>
       <div className={`flex flex-col sm:flex-row sm:items-center ${cancelled ? 'opacity-45' : ''}`}>
-        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-4 px-4 py-3.5 text-left hover:bg-white/[0.02]">
+        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-4 px-4 py-3.5 text-left hover:bg-sky-50">
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex items-baseline gap-2.5">
-              <span className={`text-sm font-semibold ${cancelled ? 'line-through' : ''}`} style={{ color }}>
+              <span className={`text-sm font-semibold ${cancelled ? 'line-through' : ''}`} style={{ color: tone.text }}>
                 {tagLabel(session.tag)}
               </span>
-              <span className="cal-num text-sm font-semibold tabular-nums text-[#E8EAF0]">{totals.time}</span>
-              <span className="text-sm tabular-nums text-[#9AA3B5]">{totals.distance}</span>
+              <span className="cal-num text-sm font-semibold tabular-nums text-slate-900">{totals.time}</span>
+              <span className="text-sm tabular-nums text-slate-400">{totals.distance}</span>
             </span>
-            {isSimple(session.tag) ? null : <span className="truncate text-xs text-[#9AA3B5]">{blocksSummary(session.blocks)}</span>}
+            {isSimple(session.tag) ? null : <span className="truncate text-xs text-slate-400">{blocksSummary(session.blocks)}</span>}
             {done && activity ? (
-              <span className="flex min-w-0 items-center gap-1.5 text-xs text-[#C5CAD3]">
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-600">
                 <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
                 <span className="truncate">
                   {activity.name} · {formatDistance(activity.distanceM)} · {formatDuration(activity.movingSec)}
@@ -566,13 +567,13 @@ function SessionRow({
                 event.preventDefault()
                 setMenu(menuPoint(event, event.currentTarget))
               }}
-              className="flex select-none items-center gap-1.5 rounded-full bg-[#9DDBC0]/10 px-3 py-1.5 text-xs font-semibold text-[#9DDBC0] hover:bg-[#9DDBC0]/15 [-webkit-touch-callout:none]"
+              className="flex select-none items-center gap-1.5 rounded-full bg-[#9DDBC0]/10 px-3 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-[#9DDBC0]/15 [-webkit-touch-callout:none]"
             >
               <CheckIcon />
               {t('Completed')}
             </button>
           ) : cancelled ? (
-            <button type="button" onClick={onRestore} className="rounded-full px-3 py-1.5 text-xs font-semibold text-[#C5CAD3] hover:bg-white/5">
+            <button type="button" onClick={onRestore} className="rounded-full px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-sky-50">
               {t('Restore')}
             </button>
           ) : (
@@ -580,12 +581,12 @@ function SessionRow({
               type="button"
               aria-expanded={linking}
               onClick={() => setLinking((value) => !value)}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${linking ? 'bg-white/10 text-[#E8EAF0]' : 'bg-[#E8EAF0] text-[#0B0D12]'}`}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${linking ? 'bg-sky-50 text-slate-900' : 'bg-sky-500 text-white'}`}
             >
               {t('Mark as completed')}
             </button>
           )}
-          <button type="button" aria-label={t('Delete session')} onClick={onDelete} className="grid h-7 w-7 place-items-center rounded-full text-[#9AA3B5] hover:bg-white/5 hover:text-[#E7A3A3]">
+          <button type="button" aria-label={t('Delete session')} onClick={onDelete} className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-sky-50 hover:text-rose-500">
             <BinIcon />
           </button>
         </div>
@@ -600,12 +601,12 @@ function SessionRow({
         />
       ) : null}
       {linking && !done && !cancelled ? (
-        <div className="border-t border-[#1E2330] px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">{t('Link a run from this week')}</p>
+        <div className="border-t border-slate-200 px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">{t('Link a run from this week')}</p>
           {free.length === 0 ? (
-            <p className="mt-2 text-sm text-[#9AA3B5]">{t('No unlinked run this week.')}</p>
+            <p className="mt-2 text-sm text-slate-400">{t('No unlinked run this week.')}</p>
           ) : (
-            <ul className="mt-1 divide-y divide-[#1E2330]">
+            <ul className="mt-1 divide-y divide-slate-100">
               {free.map((run) => (
                 <li key={run.id}>
                   <button
@@ -614,11 +615,11 @@ function SessionRow({
                       setLinking(false)
                       onComplete(run.id)
                     }}
-                    className="flex w-full items-center gap-3 py-2.5 text-left hover:text-white"
+                    className="flex w-full items-center gap-3 py-2.5 text-left hover:text-slate-900"
                   >
-                    <span className="w-10 shrink-0 text-xs font-semibold uppercase text-[#9AA3B5]">{dayName(run.date)}</span>
+                    <span className="w-10 shrink-0 text-xs font-semibold uppercase text-slate-400">{dayName(run.date)}</span>
                     <span className="min-w-0 flex-1 truncate text-sm">{run.name}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-[#9AA3B5]">
+                    <span className="shrink-0 text-xs tabular-nums text-slate-400">
                       {formatDistance(run.distanceM)} · {formatDuration(run.movingSec)}
                     </span>
                   </button>
@@ -632,7 +633,7 @@ function SessionRow({
               setLinking(false)
               onComplete(null)
             }}
-            className="mt-2 text-xs font-semibold text-[#9AA3B5] hover:text-[#E8EAF0]"
+            className="mt-2 text-xs font-semibold text-slate-400 hover:text-slate-900"
           >
             {t('Complete without an activity')}
           </button>
@@ -779,7 +780,7 @@ function MonthPlan({
   return (
     <section>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">{title}</h2>
+        <h2 className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{title}</h2>
         {arrows && onMonth ? (
           <div className="flex items-center gap-1">
             <NavButton label={t('Previous month')} onClick={() => onMonth(-1)}>
@@ -818,7 +819,7 @@ function MonthPlan({
                     aria-label={t('Add a block type to {week}', { week: weekRange(first) })}
                     title={t('Add a block type')}
                     onClick={() => tagging.onTag([first])}
-                    className="grid h-5 w-5 place-items-center rounded-md text-[#9AA3B5] opacity-0 transition-opacity hover:bg-white/5 hover:text-[#E8EAF0] focus-visible:opacity-100 group-hover/week:opacity-100 [@media(hover:none)]:opacity-40"
+                    className="grid h-5 w-5 place-items-center rounded-md text-slate-400 opacity-0 transition-opacity hover:bg-sky-50 hover:text-slate-900 focus-visible:opacity-100 group-hover/week:opacity-100 [@media(hover:none)]:opacity-40"
                   >
                     <TagIcon />
                   </button>
@@ -830,14 +831,14 @@ function MonthPlan({
                   return (
                     <li key={row.monday} data-week={row.monday}>
                       <button type="button" onClick={() => onWeek(row.monday)} className="flex w-full items-center gap-3 text-left">
-                        <span className={`w-24 shrink-0 whitespace-nowrap text-xs leading-tight tabular-nums ${on ? 'text-[#E8EAF0]' : 'text-[#9AA3B5]'}`}>{weekRange(row.monday)}</span>
-                        <span className={`flex min-h-10 flex-1 flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${on ? 'border-[#E8EAF0] bg-white/[0.04]' : 'border-[#1E2330] bg-[#0F1218] hover:border-[#3A4150]'}`}>
+                        <span className={`w-24 shrink-0 whitespace-nowrap text-xs leading-tight tabular-nums ${on ? 'text-slate-900' : 'text-slate-400'}`}>{weekRange(row.monday)}</span>
+                        <span className={`flex min-h-10 flex-1 flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-1.5 ${on ? 'border-sky-400 bg-sky-50' : 'border-slate-200 bg-breeze hover:border-slate-300'}`}>
                           {row.sessions.map((session) => (
-                            <span key={session.id} className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: TAG_COLOR[session.tag], color: '#0B0D12' }}>
+                            <span key={session.id} className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: TAG_PALETTE[session.tag].badge, color: TAG_PALETTE[session.tag].text }}>
                               {tagLabel(session.tag)}
                             </span>
                           ))}
-                          {row.monday === tagging.raceWeek ? <span className="ml-auto rounded-full border border-[#E8EAF0]/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#E8EAF0]">{t('Run day')}</span> : null}
+                          {row.monday === tagging.raceWeek ? <span className="ml-auto rounded-full border border-sky-200 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-sky-700">{t('Run day')}</span> : null}
                         </span>
                       </button>
                     </li>
@@ -902,7 +903,7 @@ function BlockRail({
           event.preventDefault()
           setMenu(menuPoint(event, event.currentTarget))
         }}
-        className="absolute inset-0 overflow-hidden rounded-md outline-none focus-visible:ring-1 focus-visible:ring-white/40"
+        className="absolute inset-0 overflow-hidden rounded-md outline-none focus-visible:ring-1 focus-visible:ring-sky-400/40"
       >
         <span aria-hidden="true" className={`absolute inset-0 rounded-md transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover/rail:opacity-100'}`} style={{ background: `${kind.color}22` }} />
         <span aria-hidden="true" className="absolute inset-y-0 right-0.5 w-0.5 rounded-full" style={{ background: kind.color }} />
@@ -974,7 +975,7 @@ function dayName(iso: string): string {
 
 function NavButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="cal-btn grid h-10 w-10 place-items-center rounded-xl border border-[#262C3B] bg-[#12161E] text-[#E8EAF0]">
+    <button type="button" aria-label={label} onClick={onClick} className="cal-btn grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-900">
       {children}
     </button>
   )

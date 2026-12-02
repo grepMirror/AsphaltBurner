@@ -37,7 +37,7 @@ export function ContextMenu({ x, y, label, items, onClose }: { x: number; y: num
       <div
         role="menu"
         aria-label={label}
-        className="fixed z-50 rounded-xl border border-[#1E2330] bg-[#10131A] p-1 shadow-xl"
+        className="fixed z-50 rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
         style={{ width: WIDTH, left: Math.max(8, Math.min(x, window.innerWidth - WIDTH - 8)), top: Math.max(8, Math.min(y, window.innerHeight - 8 - 44 * items.length)) }}
       >
         {items.map((item, index) => (
@@ -50,7 +50,7 @@ export function ContextMenu({ x, y, label, items, onClose }: { x: number; y: num
               onClose()
               item.onSelect()
             }}
-            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-white/5 ${item.danger ? 'text-[#E7A3A3]' : 'text-[#E8EAF0]'}`}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-sky-50 ${item.danger ? 'text-rose-500' : 'text-slate-900'}`}
           >
             {item.icon}
             {item.label}

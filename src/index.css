@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --page: #f8fcff;
+  --surface: #ffffff;
+  --subtle: #f0f9ff;
+  --ink: #0f172a;
+  --muted: #475569;
+  --soft: #94a3b8;
+  --line: #e2e8f0;
+  --line-sky: #e0f2fe;
+  --primary: #0ea5e9;
+  --primary-hover: #0284c7;
+  --primary-soft: #e0f2fe;
+  --sky-glow: rgba(14, 165, 233, 0.16);
+  --radius: 18px;
+  --duration: 180ms;
+  --sidebar-w: 226px;
+  --shadow-sky: 0 8px 24px -4px rgba(14, 165, 233, 0.16);
+  --shadow-sm: 0 3px 12px rgba(14, 165, 233, 0.06);
+}
+
 html,
 body,
 #root {
@@ -11,10 +31,11 @@ body,
 body {
   margin: 0;
   background:
-    radial-gradient(120% 42% at 50% 115%, rgba(36, 92, 120, 0.38), transparent 58%),
-    #05060a;
-  color: #e7edf5;
-  font-family: "Space Grotesk", ui-sans-serif, sans-serif;
+    radial-gradient(120% 50% at 50% -10%, rgba(56, 189, 248, 0.18), transparent 55%),
+    radial-gradient(90% 40% at 100% 100%, rgba(14, 165, 233, 0.08), transparent 50%),
+    var(--page);
+  color: var(--ink);
+  font-family: 'Space Grotesk', ui-sans-serif, sans-serif;
 }
 
 button,
@@ -22,34 +43,169 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+button {
+  transition: background var(--duration), color var(--duration), border-color var(--duration), transform var(--duration), box-shadow var(--duration);
+}
+
 .leaflet-container {
-  background: #0b0e14;
+  background: #f8fafc;
   font-family: inherit;
 }
 
 .leaflet-bar a {
-  background: #12151c;
-  color: #e7edf5;
-  border-color: rgba(255, 255, 255, 0.12);
+  background: #ffffff;
+  color: var(--ink);
+  border-color: var(--line);
 }
 
 .leaflet-control-attribution {
-  background: rgba(0, 0, 0, 0.55) !important;
-  color: rgba(255, 255, 255, 0.55) !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+  color: var(--soft) !important;
 }
 
 .leaflet-control-attribution a {
-  color: rgba(125, 211, 252, 0.9) !important;
+  color: var(--primary) !important;
+}
+
+/* —— App shell —— */
+.app-sidebar {
+  width: var(--sidebar-w);
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  display: none;
+  flex-direction: column;
+  background: #ffffff;
+  border-right: 1px solid var(--line-sky);
+  padding: 24px 16px 0;
+}
+
+@media (min-width: 768px) {
+  .app-sidebar {
+    display: flex;
+  }
+}
+
+.ab-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Inter Tight', ui-sans-serif, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.ab-brand strong {
+  font-weight: 800;
+}
+
+.ab-brand-mark {
+  display: inline-flex;
+  height: 36px;
+  width: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #38bdf8, #0ea5e9);
+  box-shadow: 0 6px 16px -4px rgba(14, 165, 233, 0.35);
+}
+
+.ab-brand-mark img {
+  height: 28px;
+  width: 28px;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.2));
+}
+
+.app-sidebar .space-label {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--soft);
+  margin: 36px 10px 12px;
+}
+
+.app-sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-sidebar nav > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.app-sidebar nav > a:hover {
+  background: var(--subtle);
+  color: var(--primary-hover);
+}
+
+.app-sidebar nav > a.active {
+  background: #e0f2fe;
+  color: var(--primary-hover);
+  font-weight: 600;
+}
+
+.app-sidebar nav > a.active > i {
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+  margin-left: auto;
+}
+
+.app-main {
+  min-height: 100vh;
+}
+
+@media (min-width: 768px) {
+  .app-main {
+    margin-left: var(--sidebar-w);
+  }
+}
+
+.app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+  padding-top: env(safe-area-inset-top);
+  background: rgba(255, 255, 255, 0.85);
+  border-bottom: 1px solid var(--line-sky);
+  backdrop-filter: blur(16px);
+}
+
+@media (min-width: 640px) {
+  .app-topbar {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
 }
 
 .calendar-page {
-  background: #0b0d12;
-  color: #e8eaf0;
-  font-family: "Space Grotesk", ui-sans-serif, sans-serif;
+  background: transparent;
+  color: var(--ink);
+  font-family: 'Space Grotesk', ui-sans-serif, sans-serif;
 }
 
 .cal-num {
-  font-family: "Space Grotesk", ui-sans-serif, sans-serif;
+  font-family: 'Space Grotesk', ui-sans-serif, sans-serif;
 }
 
 .cal-weekhead {
@@ -90,6 +246,11 @@ a {
   width: 100%;
   border: 0;
   font: inherit;
+  background-size: cover;
+}
+
+.cal-cell-session {
+  border-radius: 14px;
 }
 
 button.cal-cell {
@@ -97,17 +258,17 @@ button.cal-cell {
 }
 
 button.cal-cell:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.04);
 }
 
 button.cal-cell:focus-visible,
 .cal-btn:focus-visible {
-  outline: 2px solid #e8eaf0;
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 .cal-km {
-  font-family: "Space Grotesk", ui-sans-serif, sans-serif;
+  font-family: 'Space Grotesk', ui-sans-serif, sans-serif;
   font-size: 20px;
   font-weight: 600;
   line-height: 1;
@@ -126,7 +287,7 @@ button.cal-cell:focus-visible,
 }
 
 .cal-btn:hover {
-  background: #1c2231 !important;
+  background: var(--subtle) !important;
 }
 
 @media (max-width: 900px) {
@@ -163,14 +324,13 @@ button.cal-cell:focus-visible,
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
-      "day icons"
-      "km km";
+      'day icons'
+      'km km';
     align-content: space-between;
     align-items: center;
     row-gap: 2px;
   }
 
-  /* The number and the sport icons share the first row. */
   .cal-head {
     display: contents;
   }
@@ -217,7 +377,6 @@ button.cal-cell:focus-visible,
   }
 }
 
-/* The weeks slide in from the side the user moved towards (button or swipe). */
 @keyframes cal-slide-from-right {
   from {
     opacity: 0;
@@ -232,6 +391,17 @@ button.cal-cell:focus-visible,
   }
 }
 
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .cal-slide-next {
   animation: cal-slide-from-right 0.22s ease-out;
 }
@@ -240,9 +410,35 @@ button.cal-cell:focus-visible,
   animation: cal-slide-from-left 0.22s ease-out;
 }
 
+.arrive {
+  animation: arrive 0.2s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cal-slide-next,
-  .cal-slide-prev {
-    animation: none;
+  .cal-slide-prev,
+  .arrive,
+  .animate-arrive {
+    animation: none !important;
+  }
+
+  button {
+    transition: none !important;
   }
 }
+
+/* Home: calendar board + right rail (title stays above) */
+.home-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .home-layout {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px;
+  }
+}
+

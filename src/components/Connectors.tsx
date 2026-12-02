@@ -23,7 +23,7 @@ export function ConnectorsPanel() {
   return (
     <div>
       {online === false ? (
-        <p className="mb-3 text-xs text-red-200">
+        <p className="mb-3 text-xs text-rose-600">
           {t('Backend is not running. Connectors need it. Strava and Garmin zip import still works.')}
         </p>
       ) : null}
@@ -69,36 +69,36 @@ function GarminCard() {
         : t('No history loaded yet.')
 
   return (
-    <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <GarminIcon />
           Garmin
         </h3>
-        <span className={`text-xs ${garmin ? 'text-emerald-300' : 'text-white/45'}`}>{garmin ? t('Connected') : t('Not connected')}</span>
+        <span className={`text-xs ${garmin ? 'text-emerald-600' : 'text-slate-400'}`}>{garmin ? t('Connected') : t('Not connected')}</span>
       </div>
-      <p className="mt-1 text-xs text-white/55">
+      <p className="mt-1 text-xs text-slate-500">
         {t('Your own activities through the Garmin Personal API. Days already covered by your zip are kept as they are.')}
       </p>
 
       {garmin ? (
         <div className="mt-3 space-y-2">
-          <p className="text-xs text-white/70">
+          <p className="text-xs text-slate-500">
             {t('Last sync: {when}', {
               when: garmin.lastSync ? fmtDate(garmin.lastSync, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : t('never'),
             })}
           </p>
-          {history ? <p className="text-xs text-white/70">{history}</p> : null}
+          {history ? <p className="text-xs text-slate-500">{history}</p> : null}
           <div className="flex gap-2 pt-1">
             <button
               type="button"
               disabled={garminBusy}
               onClick={() => void syncGarmin()}
-              className="rounded-md border border-sky-300/40 bg-sky-400/10 px-3 py-2 text-sm text-sky-100 disabled:opacity-50"
+              className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-700 disabled:opacity-50"
             >
               {garminSyncing ? t('Syncing…') : garminBusy ? t('Another profile is syncing') : t('Sync now')}
             </button>
-            <button type="button" onClick={() => void disconnectGarmin()} className="rounded-md border border-white/15 px-3 py-2 text-sm text-white/70 hover:text-white">
+            <button type="button" onClick={() => void disconnectGarmin()} className="rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-500 hover:text-slate-900">
               {t('Disconnect')}
             </button>
           </div>
@@ -118,16 +118,16 @@ function GarminCard() {
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
             placeholder={t('Personal API key')}
-            className="min-w-0 flex-1 rounded-md border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none focus:border-white/40"
+            className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-400"
           />
-          <button type="submit" disabled={connecting || apiKey.trim() === ''} className="rounded-md border border-sky-300/40 bg-sky-400/10 px-3 py-2 text-sm text-sky-100 disabled:opacity-50">
+          <button type="submit" disabled={connecting || apiKey.trim() === ''} className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-700 disabled:opacity-50">
             {connecting ? t('Connecting…') : t('Connect')}
           </button>
         </form>
       )}
 
-      {connectError ? <p className="mt-2 text-xs text-red-200">{connectError}</p> : null}
-      {garminError ? <p className="mt-2 text-xs text-red-200">{garminError}</p> : null}
+      {connectError ? <p className="mt-2 text-xs text-rose-600">{connectError}</p> : null}
+      {garminError ? <p className="mt-2 text-xs text-rose-600">{garminError}</p> : null}
     </section>
   )
 }

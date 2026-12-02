@@ -7,10 +7,10 @@ import { DRIVE_CONNECTOR_ID } from './DriveCard'
 import { DriveIcon } from './icons'
 import { Modal } from './Modal'
 
-const BUTTON = 'rounded-xl border px-4 py-3 text-left text-sm font-semibold text-[#E8EAF0] hover:border-[#4A5264] disabled:opacity-50'
-const PRIMARY = `${BUTTON} border-sky-300/40 bg-sky-400/10`
-const QUIET = `${BUTTON} border-[#262C3B] bg-[#12161E]`
-const TEXT = 'mb-4 text-sm leading-relaxed text-[#C5CAD3]'
+const BUTTON = 'rounded-xl border px-4 py-3 text-left text-sm font-semibold disabled:opacity-50'
+const PRIMARY = `${BUTTON} border-sky-200 bg-sky-50 text-sky-700 hover:border-sky-400`
+const QUIET = `${BUTTON} border-slate-200 bg-white text-slate-600 hover:border-sky-300`
+const TEXT = 'mb-4 text-sm leading-relaxed text-slate-600'
 const SOURCE: Record<'strava' | 'garmin' | 'mixed', Key> = { strava: 'Strava', garmin: 'Garmin', mixed: 'Strava and Garmin' }
 
 /**
@@ -69,10 +69,10 @@ export function ImportZip() {
             setOver(false)
             void load(event.dataTransfer.files[0])
           }}
-          className={`rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${over ? 'border-sky-300/70 bg-sky-400/15' : 'border-sky-300/30 bg-sky-400/[0.04]'}`}
+          className={`rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${over ? 'border-sky-400 bg-sky-50' : 'border-slate-200 bg-breeze'}`}
         >
-          <p className="text-sm text-[#E8EAF0]">{tr('Drop a Strava or Garmin export .zip here')}</p>
-          <button type="button" disabled={progress !== null} onClick={() => inputRef.current?.click()} className="mt-2 text-xs text-sky-200 underline disabled:opacity-50">
+          <p className="text-sm text-slate-900">{tr('Drop a Strava or Garmin export .zip here')}</p>
+          <button type="button" disabled={progress !== null} onClick={() => inputRef.current?.click()} className="mt-2 text-xs text-sky-700 underline disabled:opacity-50">
             {progress ? tr('Importing…') : tr('or choose the file')}
           </button>
           <input
@@ -89,7 +89,7 @@ export function ImportZip() {
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-[#C5CAD3]">
+          <p className="text-sm text-slate-600">
             {tr('{count} activities, {source}, {from} to {to}', {
               count: num(activities.length),
               source: tr(SOURCE[sourceOf(activities)]),
@@ -97,20 +97,20 @@ export function ImportZip() {
               to: dates[dates.length - 1],
             })}
           </p>
-          <button type="button" onClick={() => setClearing(true)} className="rounded-md border border-red-300/40 px-3 py-2 text-sm text-red-200 hover:bg-red-400/10">
+          <button type="button" onClick={() => setClearing(true)} className="rounded-md border border-rose-200 px-3 py-2 text-sm text-rose-600 hover:bg-rose-50">
             {tr('Clear data')}
           </button>
         </div>
       )}
 
       {progress ? (
-        <p className="mt-2 text-xs text-white/70">
+        <p className="mt-2 text-xs text-slate-500">
           {tr('Reading {done}/{total}', { done: progress.done, total: progress.total })}
           {progress.label ? ` · ${progress.label}` : ''}
         </p>
       ) : null}
-      {error ? <p className="mt-2 text-xs text-red-200">{error}</p> : null}
-      {note ? <p className="mt-2 text-xs text-amber-200">{note}</p> : null}
+      {error ? <p className="mt-2 text-xs text-rose-600">{error}</p> : null}
+      {note ? <p className="mt-2 text-xs text-amber-700">{note}</p> : null}
 
       {asking ? (
         <Modal title={tr('Save the archive in Google Drive?')} icon={<DriveIcon size={22} />} onClose={keepLocal}>
@@ -156,7 +156,7 @@ export function ImportZip() {
                 setNote(null)
                 void drive.clearLocal()
               }}
-              className="rounded-xl border border-red-300/40 bg-red-400/10 px-4 py-3 text-left text-sm font-semibold text-red-100 hover:border-red-300/70"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-sm font-semibold text-rose-700 hover:border-rose-300"
             >
               {tr('Clear data')}
             </button>

@@ -124,7 +124,7 @@ function Chip({ chip }: { chip: InfoChip }) {
               <div
                 id={cardId}
                 role="tooltip"
-                className="pointer-events-none fixed z-50 rounded-xl border border-[#2A3140] bg-[#10131A] p-3 text-xs shadow-xl"
+                className="pointer-events-none fixed z-50 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl"
                 style={{ width: CARD_WIDTH, left: open.left, top: open.top, bottom: open.bottom }}
               >
                 {chip.body}
