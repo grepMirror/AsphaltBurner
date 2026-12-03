@@ -8,12 +8,12 @@ import { LoadPage } from './pages/LoadPage'
 import { PlannerPage } from './pages/PlannerPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { useT, type Key } from './lib/i18n'
-import { activeProfile, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
+import { activeProfile, connectorOwnerOf, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
 import { DrivePrompt } from './components/DrivePrompt'
 import { DriveWelcome } from './components/DriveWelcome'
 import { DriveProvider, useDrive, type DriveStatus } from './lib/drive/DriveProvider'
 import { noteChange, removePlannerData } from './lib/profileData'
-import { bundleKeyOf, clearBundle, clearGarmin, clearZip } from './lib/store'
+import { bundleKeyOf, clearBundle, clearCoros, clearGarmin, clearZip } from './lib/store'
 import type { ImportedUser } from './types'
 
 /** One profile only. A device that still has several keeps the first and deletes the data of the others. */
@@ -24,6 +24,7 @@ function loadSingleProfile(): ProfileBook {
   for (const other of others) {
     removePlannerData(other.id)
     void clearGarmin(other.id)
+    void clearCoros(other.id)
     if (other.ownBundle) {
       void clearBundle(bundleKeyOf(other))
       void clearZip(bundleKeyOf(other))
@@ -32,9 +33,9 @@ function loadSingleProfile(): ProfileBook {
   return saveProfiles({ profiles: [first], activeId: first.id })
 }
 
-type PagePath = '/' | '/load' | '/activities' | '/profile' | '/planner'
+type PagePath = '/' | '/load' | '/activities' | '/profile' | '/planner' | '/oauth/coros'
 
-const PAGES: { href: PagePath; label: Key }[] = [
+const PAGES: { href: Exclude<PagePath, '/oauth/coros'>; label: Key }[] = [
   { href: '/', label: 'Calendar' },
   { href: '/load', label: 'Load' },
   { href: '/planner', label: 'Planner' },
@@ -52,6 +53,7 @@ function currentPath(): PagePath {
   let path = window.location.pathname
   if (siteBase && path.startsWith(siteBase)) path = path.slice(siteBase.length)
   path = path.replace(/\/+$/, '') || '/'
+  if (path === '/oauth/coros') return '/oauth/coros'
   if (path === '/load' || path === '/activities' || path === '/profile' || path === '/planner') return path
   return '/'
 }
@@ -65,7 +67,7 @@ export function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  const go = (href: PagePath) => {
+  const go = (href: Exclude<PagePath, '/oauth/coros'>) => {
     if (href === path) return
     window.history.pushState({}, '', pageUrl(href))
     setPath(href)
@@ -88,7 +90,7 @@ export function App() {
   }
 
   return (
-    <ActivitiesProvider profileId={book.activeId} profileIds={book.profiles.map((profile) => profile.id)} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
+    <ActivitiesProvider connectorOwner={connectorOwnerOf(activeProfile(book))} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
       <DriveProvider book={book} onBook={changeBook} onPulled={() => setRevision((value) => value + 1)}>
         <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} />
       </DriveProvider>
@@ -104,15 +106,17 @@ function Shell({
   revision,
 }: {
   path: PagePath
-  go: (href: PagePath) => void
+  go: (href: Exclude<PagePath, '/oauth/coros'>) => void
   book: ProfileBook
   onBook: (book: ProfileBook, silent?: boolean) => void
   revision: number
 }) {
   const t = useT()
-  const { progress, error } = useActivities()
+  const { progress, error, completeCorosOAuth } = useActivities()
   const drive = useDrive()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [corosOauthError, setCorosOauthError] = useState<string | null>(null)
+  /** The popup opens scrolled to the Drive connector when it comes from the "Not saved" badge. */
   const [focusDrive, setFocusDrive] = useState(false)
   const openProfile = (toDrive: boolean) => {
     setFocusDrive(toDrive)
@@ -121,6 +125,33 @@ function Shell({
   const profile = activeProfile(book)
   const { maxHr, restHr, method, zones } = profile
   const crumb = t(PAGES.find((page) => page.href === path)?.label ?? 'Calendar')
+
+  useEffect(() => {
+    if (path !== '/oauth/coros') return
+    let cancelled = false
+    void completeCorosOAuth(new URLSearchParams(window.location.search))
+      .then(() => {
+        if (cancelled) return
+        window.history.replaceState({}, '', pageUrl('/profile'))
+        go('/profile')
+      })
+      .catch((cause) => {
+        if (!cancelled) setCorosOauthError(cause instanceof Error ? cause.message : t('COROS login failed.'))
+      })
+    return () => {
+      cancelled = true
+    }
+    // One shot on the OAuth return path; go/completeCorosOAuth are stable enough for this landing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path])
+
+  if (path === '/oauth/coros') {
+    return (
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <p className="text-sm text-white/70">{corosOauthError ?? t('Finishing COROS login…')}</p>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
@@ -278,9 +309,9 @@ function SideNavItem({
   onNavigate,
   children,
 }: {
-  href: PagePath
+  href: Exclude<PagePath, '/oauth/coros'>
   active: boolean
-  onNavigate: (href: PagePath) => void
+  onNavigate: (href: Exclude<PagePath, '/oauth/coros'>) => void
   children: ReactNode
 }) {
   return (
@@ -306,9 +337,9 @@ function NavItem({
   tab,
   children,
 }: {
-  href: PagePath
+  href: Exclude<PagePath, '/oauth/coros'>
   active: boolean
-  onNavigate: (href: PagePath) => void
+  onNavigate: (href: Exclude<PagePath, '/oauth/coros'>) => void
   tab?: boolean
   children: string
 }) {
@@ -331,7 +362,7 @@ function NavItem({
   )
 }
 
-function NavIcon({ href }: { href: PagePath }) {
+function NavIcon({ href }: { href: Exclude<PagePath, '/oauth/coros'> }) {
   const props = {
     width: 20,
     height: 20,

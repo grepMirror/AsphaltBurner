@@ -1,0 +1,11 @@
+# Local frontend only, talking to the prod backend.
+#   docker compose -f docker-compose.yml -f docker-compose.remote.yml up
+
+services:
+  activities:
+    environment:
+      VITE_BACKEND_URL: https://api.89.167.19.65.nip.io
+    depends_on: !reset []
+
+  backend:
+    profiles: ["local-only"]

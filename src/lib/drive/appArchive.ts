@@ -2,7 +2,7 @@ import { t } from '../i18n'
 import { readStravaZip } from '../strava'
 import type { Activity, ImportReport } from '../../types'
 
-export type ArchiveSource = 'strava' | 'garmin' | 'mixed'
+export type ArchiveSource = 'strava' | 'garmin' | 'coros' | 'mixed'
 
 /**
  * The archive the app writes to Drive: the activities of this device and where they came from.
@@ -22,11 +22,18 @@ export type ArchiveInfo = { source: ArchiveSource; sessions: number; from: strin
 const SCHEMA = 1
 
 export const isGarminRow = (activity: Activity): boolean => activity.source === 'garmin' || activity.source === 'garmin-export'
+export const isCorosRow = (activity: Activity): boolean => activity.source === 'coros'
+/** Live watch rows (and Garmin export rows) are not zip days. */
+export const isWatchRow = (activity: Activity): boolean => isGarminRow(activity) || isCorosRow(activity)
 
 export function sourceOf(activities: Activity[]): ArchiveSource {
+  if (activities.length === 0) return 'strava'
   const garmin = activities.filter(isGarminRow).length
-  if (garmin === 0) return 'strava'
-  return garmin === activities.length ? 'garmin' : 'mixed'
+  const coros = activities.filter(isCorosRow).length
+  if (garmin === activities.length) return 'garmin'
+  if (coros === activities.length) return 'coros'
+  if (garmin === 0 && coros === 0) return 'strava'
+  return 'mixed'
 }
 
 export function describeArchive(archive: AppArchive): ArchiveInfo {
@@ -109,7 +116,7 @@ const keyOf = (activity: Activity): string => (activity.id.startsWith('row-') ? 
 
 /**
  * One row per activity. The row already here stays, except that a live Garmin row replaces
- * a Garmin export row with the same id. The reverse never happens.
+ * a Garmin export row with the same id. The reverse never happens. Coros ids never collide with Garmin.
  */
 export function mergeActivities(local: Activity[], incoming: Activity[]): Activity[] {
   const best = new Map<string, Activity>()
