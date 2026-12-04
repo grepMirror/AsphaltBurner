@@ -4,18 +4,21 @@ import { Segment } from './Segment'
 import { kindLabel, type BlockKind } from '../lib/blocks'
 import { rangeLabel } from '../lib/calendar'
 import { formatDistance, formatDuration } from '../lib/format'
-import { fmtDate, getLang, num, plural, useT, type Key as TextKey } from '../lib/i18n'
+import { getLang, num, plural, useT, type Key as TextKey } from '../lib/i18n'
 import { weekOf, type PlannedSession } from '../lib/plan'
 import { ZONE_BANDS, type ZoneBand, type ZoneStyle } from '../lib/load'
 import { planStats, type PlanTotals, type StatWeek } from '../lib/planStats'
 import { parseDay } from '../lib/period'
-import { raceText, type PlanInfo } from '../lib/plans'
 import type { Activity } from '../types'
 
 /** Bar of a week that has no block type. */
-const NO_BLOCK = '#6B7488'
-const DONE = '#E8EAF0'
-const GOOD = '#9DDBC0'
+const NO_BLOCK = '#94A3B8'
+/** Done line on the volume chart. */
+const DONE = '#0EA5E9'
+/** Progress / race marker — soft sky fill. */
+const GOOD = '#38BDF8'
+/** Gauge & progress track on Cloud Canvas. */
+const TRACK = '#E0F2FE'
 
 /** What the bars show: the block type of each week, or the estimated zones of its sessions. */
 type Mode = 'blocks' | ZoneStyle
@@ -46,7 +49,6 @@ function zoneKm(zoneM: number[]): Record<string, number> {
  */
 export function PlanStats({
   plan,
-  info,
   kmh,
   byId,
   tags,
@@ -54,7 +56,6 @@ export function PlanStats({
   raceWeek,
 }: {
   plan: PlannedSession[]
-  info: PlanInfo
   kmh: number | null
   byId: ReadonlyMap<string, Activity>
   tags: Record<string, string>
@@ -66,7 +67,6 @@ export function PlanStats({
   const current = weekOf(new Date())
   // The week labels (S1, S2…) follow the language, so the stats are rebuilt when it changes.
   const data = useMemo(() => planStats(plan, tags, raceWeek, kmh, byId, current), [plan, tags, raceWeek, kmh, byId, current, lang])
-  const race = raceText(info.raceDate)
   const { totals } = data
 
   const rows: Row[] = useMemo(
@@ -82,51 +82,39 @@ export function PlanStats({
     [data.weeks, kinds],
   )
 
-  // Phone: name, ring, Realized, chart. Desktop: name and Realized on the left, ring and chart on the right.
+  // Left: gauge above Realized. Right: weekly volume. Plan name lives above the subtabs.
   return (
-    <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-6 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)] lg:gap-x-8">
-      <header className="col-span-2 min-w-0 lg:col-span-1 lg:col-start-1 lg:row-start-1">
-        <h1 className="font-display text-[34px] font-semibold leading-tight tracking-tight sm:text-[44px]">{info.name}</h1>
-        {info.raceDate ? (
-          <p className="mt-2 text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-            {t('Run {date}', { date: fmtDate(parseDay(info.raceDate), { day: 'numeric', month: 'short', year: 'numeric' }) })}
-            {race ? ` · ${race}` : ''}
-          </p>
-        ) : null}
-        {info.objective ? <p className="mt-3 text-sm leading-relaxed text-slate-400">{info.objective}</p> : null}
-      </header>
-      <div className="flex lg:col-start-2 lg:row-start-1 lg:justify-end">
-        <Gauge totals={totals} />
-      </div>
-
+    <div className="mt-2 grid gap-6 lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)] lg:gap-x-8">
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-slate-200 px-5 py-8 text-center text-sm text-slate-400 col-span-2">
+        <p className="rounded-2xl border border-dashed border-slate-200 px-5 py-8 text-center text-sm text-slate-400 lg:col-span-2">
           {t('No session yet. Plan sessions in the Plan tab and the volume of every week will show here.')}
         </p>
       ) : (
         <>
-          <section aria-labelledby="realized-title" className="min-w-0 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 lg:col-start-1 lg:row-start-2 lg:self-center lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0">
-            <h2 id="realized-title" className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400 max-lg:sr-only lg:text-center">
-              {t('Realized')}
-            </h2>
-            {/* Desktop: a T. Distance and sessions side by side, a line under them, the time centered below. */}
-            <div className="grid lg:mt-2 lg:grid-cols-2">
-              <Progress label={t('Distance')} done={formatDistance(totals.doneM)} total={`≈ ${formatDistance(totals.plannedM)}`} ratio={ratio(totals.doneM, totals.plannedM)} className="lg:border-b lg:border-r" />
-              <Progress label={t('Sessions')} done={String(totals.sessionsDone)} total={String(totals.sessions)} ratio={ratio(totals.sessionsDone, totals.sessions)} className="max-lg:border-t lg:border-b" />
-              <Progress label={t('Time')} done={formatDuration(totals.doneSec)} total={formatDuration(totals.plannedSec)} ratio={ratio(totals.doneSec, totals.plannedSec)} className="max-lg:border-t lg:col-span-2" />
-            </div>
-            {totals.unknown > 0 ? (
-              <p className="mt-2 text-xs text-slate-400">
-                {plural(
-                  totals.unknown,
-                  '{count} session has no pace to estimate its distance yet, so it is left out of the km. Import runs with heart rate to get one.',
-                  '{count} sessions have no pace to estimate its distance yet, so they are left out of the km. Import runs with heart rate to get one.',
-                )}
-              </p>
-            ) : null}
-          </section>
+          <div className="flex min-w-0 flex-col gap-4 lg:col-start-1">
+            <Gauge totals={totals} />
+            <section aria-labelledby="realized-title" className="min-w-0 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2 shadow-[0_3px_12px_rgba(14,165,233,0.06)]">
+              <h2 id="realized-title" className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400 lg:text-center">
+                {t('Realized')}
+              </h2>
+              <div className="grid lg:mt-2 lg:grid-cols-2">
+                <Progress label={t('Distance')} done={formatDistance(totals.doneM)} total={`≈ ${formatDistance(totals.plannedM)}`} ratio={ratio(totals.doneM, totals.plannedM)} className="lg:border-b lg:border-r" />
+                <Progress label={t('Sessions')} done={String(totals.sessionsDone)} total={String(totals.sessions)} ratio={ratio(totals.sessionsDone, totals.sessions)} className="max-lg:border-t lg:border-b" />
+                <Progress label={t('Time')} done={formatDuration(totals.doneSec)} total={formatDuration(totals.plannedSec)} ratio={ratio(totals.doneSec, totals.plannedSec)} className="max-lg:border-t lg:col-span-2" />
+              </div>
+              {totals.unknown > 0 ? (
+                <p className="mt-2 text-xs text-slate-400">
+                  {plural(
+                    totals.unknown,
+                    '{count} session has no pace to estimate its distance yet, so it is left out of the km. Import runs with heart rate to get one.',
+                    '{count} sessions have no pace to estimate its distance yet, so they are left out of the km. Import runs with heart rate to get one.',
+                  )}
+                </p>
+              ) : null}
+            </section>
+          </div>
 
-          <div className="col-span-2 min-w-0 lg:col-span-1 lg:col-start-2 lg:row-start-2">
+          <div className="min-w-0 lg:col-start-2">
             <VolumeChart rows={rows} raceLabel={data.raceLabel} />
           </div>
         </>
@@ -147,9 +135,9 @@ function Gauge({ totals }: { totals: PlanTotals }) {
   const radius = 34
   const length = 2 * Math.PI * radius
   return (
-    <div className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-3 text-center lg:flex-row lg:gap-4 lg:py-3 lg:pl-3 lg:pr-5 lg:text-left" role="group" aria-label={t('Share of the plan realized')}>
+    <div className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-3 text-center shadow-[0_3px_12px_rgba(14,165,233,0.06)] lg:flex-row lg:gap-4 lg:py-3 lg:pl-3 lg:pr-5 lg:text-left" role="group" aria-label={t('Share of the plan realized')}>
       <svg viewBox="0 0 84 84" aria-hidden="true" className="h-[68px] w-[68px] shrink-0 -rotate-90 lg:h-[84px] lg:w-[84px]">
-        <circle cx="42" cy="42" r={radius} fill="none" stroke="#1E2330" strokeWidth="7" />
+        <circle cx="42" cy="42" r={radius} fill="none" stroke={TRACK} strokeWidth="7" />
         <circle
           cx="42"
           cy="42"
@@ -159,11 +147,11 @@ function Gauge({ totals }: { totals: PlanTotals }) {
           strokeWidth="7"
           strokeLinecap="round"
           strokeDasharray={`${length * fill} ${length}`}
-          style={{ filter: fill > 0 ? 'drop-shadow(0 0 5px rgba(157,219,192,0.55))' : undefined, transition: 'stroke-dasharray 0.4s ease' }}
+          style={{ filter: fill > 0 ? 'drop-shadow(0 0 6px rgba(14,165,233,0.35))' : undefined, transition: 'stroke-dasharray 0.4s ease' }}
         />
       </svg>
       <div>
-        <p className="font-display text-2xl font-semibold leading-none tabular-nums lg:text-3xl">{percent === null ? '—' : `${num(percent)}\u00a0%`}</p>
+        <p className="font-display text-2xl font-semibold leading-none tabular-nums text-slate-900 lg:text-3xl">{percent === null ? '—' : `${num(percent)}\u00a0%`}</p>
         <p className="mt-1 text-[11px] leading-tight text-slate-400 lg:mt-1.5 lg:text-xs">{t('of the plan realized')}</p>
         {percent === null ? null : <p className="text-[11px] text-slate-400">{totals.basis === 'distance' ? t('by distance') : t('by sessions')}</p>}
       </div>
@@ -175,15 +163,15 @@ function Gauge({ totals }: { totals: PlanTotals }) {
 function Progress({ label, done, total, ratio: share, className = '' }: { label: string; done: string; total: string; ratio: number | null; className?: string }) {
   const width = share === null ? 0 : Math.min(100, Math.max(0, share * 100))
   return (
-    <div className={`py-2 max-lg:border-slate-200 lg:border-slate-200 lg:px-2 lg:py-2.5 lg:text-center ${className}`}>
+    <div className={`py-2 max-lg:border-slate-200 lg:border-slate-200/80 lg:px-2 lg:py-2.5 lg:text-center ${className}`}>
       <div className="flex items-baseline justify-between gap-2 lg:block">
         <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">{label}</p>
         <p className="flex flex-wrap items-baseline gap-x-1 tabular-nums lg:mt-1 lg:justify-center">
-          <span className="font-display text-base font-semibold lg:text-lg">{done}</span>
+          <span className="font-display text-base font-semibold text-slate-900 lg:text-lg">{done}</span>
           <span className="text-xs text-slate-400">/ {total}</span>
         </p>
       </div>
-      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#1E2330] lg:mx-auto lg:max-w-[7rem]" role="presentation">
+      <div className="mt-1.5 h-1 overflow-hidden rounded-full lg:mx-auto lg:max-w-[7rem]" style={{ background: TRACK }} role="presentation">
         <div className="h-full rounded-full" style={{ width: `${width}%`, background: GOOD, transition: 'width 0.4s ease' }} />
       </div>
     </div>
@@ -227,9 +215,9 @@ function VolumeChart({ rows, raceLabel }: { rows: Row[]; raceLabel: string | nul
         {!bands && plain ? (
           <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: NO_BLOCK }} />}>{t('No block')}</Key>
         ) : null}
-        <Key swatch={<span className="flex items-center"><span className="h-px w-2 bg-sky-500" /><span className="h-2 w-2 rounded-full border border-[#10131A] bg-sky-500" /><span className="h-px w-2 bg-sky-500" /></span>}>{t('Done')}</Key>
-        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] border border-sky-500 bg-sky-50" />}>{t('This week')}</Key>
-        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] bg-white/25" />}>{t('Passed')}</Key>
+        <Key swatch={<span className="flex items-center"><span className="h-px w-2 bg-sky-500" /><span className="h-2 w-2 rounded-full border-2 border-white bg-sky-500 shadow-sm" /><span className="h-px w-2 bg-sky-500" /></span>}>{t('Done')}</Key>
+        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] border border-sky-400 bg-sky-50" />}>{t('This week')}</Key>
+        <Key swatch={<span className="h-2.5 w-2.5 rounded-[3px] bg-slate-200/80" />}>{t('Passed')}</Key>
       </ul>
 
       <BaseChart
@@ -254,7 +242,8 @@ function VolumeChart({ rows, raceLabel }: { rows: Row[]; raceLabel: string | nul
         lines={[{ key: 'doneKm', color: DONE }]}
         markers={raceLabel ? [{ x: raceLabel, label: t('Run day'), color: GOOD }] : undefined}
         // Weeks gone are shaded, this week is outlined.
-        rowStyle={(row) => ({ opacity: row.state === 'past' ? 0.42 : row.state === 'current' ? 1 : 0.9, outline: row.state === 'current' ? '#FFFFFF' : undefined })}
+        // Past weeks stay readable on the light canvas; only a light dim vs current/future.
+        rowStyle={(row) => ({ opacity: row.state === 'past' ? 0.78 : 1, outline: row.state === 'current' ? '#0EA5E9' : undefined })}
         tooltip={(row) => <VolumeTip row={row} bands={bands} />}
       />
       {bands ? (

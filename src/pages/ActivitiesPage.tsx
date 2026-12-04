@@ -5,6 +5,7 @@ import { LED_GREEN, TITLE } from '../components/layout'
 import { SessionView } from '../components/SessionView'
 import { SportIcon } from '../components/SportIcon'
 import { VolumeChart } from '../components/VolumeChart'
+import { BOARD, BOARD_PAD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
 import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import { SPORTS, SPORT_LABEL, formatDistance, formatDuration, formatPaceOrSpeed, formatWhen } from '../lib/format'
@@ -73,7 +74,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
   const detail = activities.find((activity) => activity.id === detailId) ?? null
 
   if (!ready) {
-    return <p className="text-sm text-white/60">{t('Loading saved sessions…')}</p>
+    return <p className={`text-sm ${MUTED}`}>{t('Loading saved sessions…')}</p>
   }
 
   if (detail) {
@@ -90,14 +91,14 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
       </header>
 
       {report && (report.source === 'zip' || report.source === 'garmin') ? (
-        <p className="mb-4 text-sm text-white/55">
+        <p className={`mb-4 text-sm ${MUTED}`}>
           {plural(report.sessions, '{count} session · {tracks} with a map', '{count} sessions · {tracks} with a map', { tracks: report.tracks })}
           {report.skipped ? ` · ${plural(report.skipped, '{count} file skipped', '{count} files skipped')}` : ''}
           {report.unreadable ? ` · ${t('{count} unreadable', { count: report.unreadable })}` : ''}
         </p>
       ) : null}
 
-      {activities.length === 0 ? <p className="py-16 text-center text-sm text-white/55">{t('No activity found')}</p> : (
+      {activities.length === 0 ? <p className={`py-16 text-center text-sm ${MUTED}`}>{t('No activity found')}</p> : (
         <div className="space-y-4">
           <div className="grid grid-cols-4 gap-2">
             {SPORTS.map((sport) => {
@@ -108,15 +109,15 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
                   type="button"
                   aria-pressed={on}
                   onClick={() => toggleSport(sport)}
-                  className={`flex items-center justify-center gap-2 rounded-lg border px-2 py-2.5 text-left text-sm sm:justify-between sm:px-3 sm:py-3 ${
-                    on ? 'border-white/15 bg-white/[0.04]' : 'border-white/5 bg-transparent text-white/35'
+                  className={`flex items-center justify-center gap-2 rounded-xl border px-2 py-2.5 text-left text-sm sm:justify-between sm:px-3 sm:py-3 ${
+                    on ? 'border-sky-200 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-400'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                     <SportIcon sport={sport} className="h-4 w-4" />
                     <span className="truncate">{t(SPORT_LABEL[sport])}</span>
                   </span>
-                  <span className={`hidden sm:inline ${on ? 'text-sky-300' : 'text-white/25'}`}>{on ? '✓' : ''}</span>
+                  <span className={`hidden sm:inline ${on ? 'text-sky-600' : 'text-slate-300'}`}>{on ? '✓' : ''}</span>
                 </button>
               )
             })}
@@ -143,20 +144,20 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
           />
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-            <section className="order-2 rounded-xl border border-white/10 bg-white/[0.03] lg:order-1">
+            <section className={`order-2 ${BOARD} lg:order-1`}>
               <Collapse label={t('Sessions · {count}', { count: visible.length })} className="px-4 lg:px-0">
-                <div className="border-b border-white/10 p-3">
+                <div className="border-b border-slate-100 p-3">
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder={t('Search sessions')}
-                    className="w-full rounded-md border border-white/10 bg-black/40 px-3 py-2 text-sm outline-none placeholder:text-white/35"
+                    className={INPUT}
                   />
                 </div>
                 {visible.length === 0 ? (
-                  <p className="px-4 py-10 text-center text-sm text-white/50">{t('No session in this period.')}</p>
+                  <p className={`px-4 py-10 text-center text-sm ${SOFT}`}>{t('No session in this period.')}</p>
                 ) : (
-                  <ul className="max-h-[45vh] divide-y divide-white/5 overflow-auto lg:max-h-[640px]">
+                  <ul className="max-h-[45vh] divide-y divide-slate-100 overflow-auto lg:max-h-[640px]">
                     {visible.map((activity) => {
                       const active = activity.id === selectedId
                       return (
@@ -164,18 +165,18 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
                           <button
                             type="button"
                             onClick={() => selectActivity(activity.id)}
-                            className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left ${active ? 'bg-sky-400/10' : 'hover:bg-white/[0.03]'}`}
+                            className={`flex w-full items-start justify-between gap-3 px-4 py-3 text-left ${active ? 'bg-sky-50' : 'hover:bg-breeze'}`}
                           >
                             <span>
-                              <span className="block text-sm font-medium">{activity.name}</span>
-                              <span className="mt-1 flex items-center gap-2 text-xs text-white/50">
+                              <span className="block text-sm font-medium text-slate-900">{activity.name}</span>
+                              <span className={`mt-1 flex items-center gap-2 text-xs ${SOFT}`}>
                                 <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
                                 {t(SPORT_LABEL[activity.sport])} · {formatWhen(activity.date)}
                               </span>
                             </span>
-                            <span className="text-right text-xs text-white/70">
-                              <span className="block">{formatDistance(activity.distanceM)}</span>
-                              <span className="text-white/45">{formatDuration(activity.movingSec)}</span>
+                            <span className={`text-right text-xs ${MUTED}`}>
+                              <span className="block text-slate-700">{formatDistance(activity.distanceM)}</span>
+                              <span className={SOFT}>{formatDuration(activity.movingSec)}</span>
                             </span>
                           </button>
                         </li>
@@ -188,11 +189,11 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
             <div className="order-1 flex flex-col gap-4 lg:order-2">
               <ActivityMap activities={visible} maxHr={maxHr} split={split} restHr={restHr} method={method} selectedId={selected?.id ?? null} onSelect={selectActivity} />
               {selected ? (
-                <Collapse label={selected.name} open={sessionOpen} onOpenChange={setSessionOpen} className="rounded-xl border border-white/10 bg-white/[0.03] px-4 lg:order-last lg:border-0 lg:bg-transparent lg:px-0">
+                <Collapse label={selected.name} open={sessionOpen} onOpenChange={setSessionOpen} className={`${BOARD} px-4 lg:order-last lg:border-0 lg:bg-transparent lg:px-0 lg:shadow-none`}>
                   <ActivityDetail activity={selected} peers={sportFiltered} onOpen={() => setDetailId(selected.id)} />
                 </Collapse>
               ) : (
-                <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-6 text-sm text-white/45 lg:order-last">
+                <p className={`${BOARD_PAD} order-last text-sm ${SOFT} lg:order-last`}>
                   {t('Select a session in the list or on the map.')}
                 </p>
               )}
@@ -228,13 +229,13 @@ function ActivityDetail({ activity, peers, onOpen }: { activity: Activity; peers
   }, [activity.id])
 
   return (
-    <section ref={rootRef} className="scroll-mb-20 scroll-mt-16 py-3 lg:rounded-xl lg:border lg:border-white/10 lg:bg-white/[0.03] lg:p-4">
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-sky-300">
+    <section ref={rootRef} className="scroll-mb-20 scroll-mt-16 py-3 lg:rounded-[18px] lg:border lg:border-slate-200/80 lg:bg-white lg:p-5 lg:shadow-[0_3px_12px_rgba(14,165,233,0.06)]">
+      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-sky-700">
         <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
         {t(SPORT_LABEL[activity.sport])}
       </p>
-      <h2 className="mt-1 font-display text-xl font-semibold">{activity.name}</h2>
-      <p className="mt-1 text-sm text-white/55">
+      <h2 className="mt-1 font-display text-xl font-semibold text-slate-900">{activity.name}</h2>
+      <p className={`mt-1 text-sm ${MUTED}`}>
         {activity.type} · {stamp}
         {activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}
       </p>
@@ -245,11 +246,11 @@ function ActivityDetail({ activity, peers, onOpen }: { activity: Activity; peers
         <Stat label={t('Elevation')} value={`${Math.round(activity.elevationM)} m`} />
         <Stat label={t('Avg. HR')} value={activity.avgHr === null ? '—' : `${Math.round(activity.avgHr)} bpm`} />
       </dl>
-      <p className="mt-4 text-sm text-white/70">
+      <p className={`mt-4 text-sm ${MUTED}`}>
         {t('In the week: session {index} of {total} · {share} % of the volume', { index, total: inWeek.length || 1, share })}
-        <span className="text-white/40"> · {formatWindow(week)}</span>
+        <span className={SOFT}> · {formatWindow(week)}</span>
       </p>
-      <button type="button" onClick={onOpen} className="mt-4 w-full rounded-md bg-sky-400 px-3 py-2 text-sm font-medium text-slate-950">
+      <button type="button" onClick={onOpen} className={`${BTN_PRIMARY} mt-4 w-full`}>
         {t('See details')}
       </button>
     </section>
@@ -259,9 +260,8 @@ function ActivityDetail({ activity, peers, onOpen }: { activity: Activity; peers
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[11px] uppercase tracking-wide text-white/40">{label}</dt>
-      <dd>{value}</dd>
+      <dt className={`text-[11px] uppercase tracking-wide ${SOFT}`}>{label}</dt>
+      <dd className="font-semibold tabular-nums text-slate-900">{value}</dd>
     </div>
   )
 }
-

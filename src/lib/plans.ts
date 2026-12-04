@@ -8,6 +8,9 @@ import { loadTombstones, stableJson, stampItems, storeTombstones, tombstoneRemov
 export type PlanInfo = {
   id: string
   name: string
+  /** Short race target shown in the hero (e.g. 1h38' · 4'38"/km). */
+  goal: string
+  /** Longer prep note under the hero (e.g. progressive 12-week build). */
   objective: string
   /** Local YYYY-MM-DD of the target run, when the athlete has one. */
   raceDate: string | null
@@ -25,14 +28,16 @@ export type PlanBook = {
 /** What the plan form edits. */
 export type PlanDraft = {
   name: string
+  goal?: string
   objective: string
   raceDate: string | null
   createdBy?: string
 }
 
-type CleanDraft = PlanDraft & { createdBy: string }
+type CleanDraft = PlanDraft & { goal: string; createdBy: string }
 
 export const NAME_MAX = 60
+export const GOAL_MAX = 80
 export const OBJECTIVE_MAX = 280
 
 const KEY = 'asphaltburner.plans.v1'
@@ -48,6 +53,7 @@ export function isDay(value: unknown): value is string {
 export function cleanDraft(draft: PlanDraft): CleanDraft {
   return {
     name: draft.name.trim().slice(0, NAME_MAX),
+    goal: (draft.goal ?? '').trim().slice(0, GOAL_MAX),
     objective: draft.objective.trim().slice(0, OBJECTIVE_MAX),
     raceDate: isDay(draft.raceDate) ? draft.raceDate : null,
     createdBy: (draft.createdBy ?? '').trim().slice(0, NAME_MAX),
@@ -55,7 +61,7 @@ export function cleanDraft(draft: PlanDraft): CleanDraft {
 }
 
 export function defaultBook(): PlanBook {
-  return { plans: [{ id: DEFAULT_PLAN_ID, name: 'Mon plan', objective: '', raceDate: null, createdBy: '' }], activeId: DEFAULT_PLAN_ID }
+  return { plans: [{ id: DEFAULT_PLAN_ID, name: 'Mon plan', goal: '', objective: '', raceDate: null, createdBy: '' }], activeId: DEFAULT_PLAN_ID }
 }
 
 function cleanPlan(raw: unknown): PlanInfo | null {
@@ -64,6 +70,7 @@ function cleanPlan(raw: unknown): PlanInfo | null {
   if (typeof row.id !== 'string' || !row.id) return null
   const draft = cleanDraft({
     name: typeof row.name === 'string' ? row.name : '',
+    goal: typeof row.goal === 'string' ? row.goal : '',
     objective: typeof row.objective === 'string' ? row.objective : '',
     raceDate: isDay(row.raceDate) ? row.raceDate : null,
     createdBy: typeof row.createdBy === 'string' ? row.createdBy : '',
@@ -166,23 +173,41 @@ export function raceText(raceDate: string | null, now: Date = new Date()): strin
   return null
 }
 
+/** Whole days from today to the race date (can be negative once the race is past). */
+export function daysToRace(raceDate: string, now: Date = new Date()): number {
+  const race = parseDay(raceDate)
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((race.getTime() - today.getTime()) / (24 * 60 * 60 * 1000))
+}
+
+/** Compact D-49 / J-49 label for the plan switcher. Null when there is no upcoming race. */
+export function raceDaysLabel(raceDate: string | null, now: Date = new Date()): string | null {
+  if (!raceDate) return null
+  const days = daysToRace(raceDate, now)
+  if (days < 0) return null
+  return t('D-{days}', { days })
+}
+
 const entry = (globalThis as { process?: { argv?: string[] } }).process?.argv?.[1]
 if (entry?.endsWith('plans.ts')) {
   setLang('en')
   const start = defaultBook()
   if (start.plans.length !== 1 || start.activeId !== DEFAULT_PLAN_ID) throw new Error('default book')
 
-  const added = addPlan(start, { name: '  Marathon  ', objective: ' sub 3h30 ', raceDate: '2027-04-18' })
+  const added = addPlan(start, { name: '  Marathon  ', goal: ' sub 3h30 ', objective: ' progressive build ', raceDate: '2027-04-18' })
   const marathon = added.book.plans[1]
-  if (added.book.activeId !== added.id || marathon.name !== 'Marathon' || marathon.objective !== 'sub 3h30' || marathon.raceDate !== '2027-04-18') {
+  if (added.book.activeId !== added.id || marathon.name !== 'Marathon' || marathon.goal !== 'sub 3h30' || marathon.objective !== 'progressive build' || marathon.raceDate !== '2027-04-18') {
     throw new Error(`add ${JSON.stringify(added.book)}`)
   }
   const blank = addPlan(start, { name: '   ', objective: '', raceDate: 'nope' }).book.plans[1]
-  if (blank.name !== FALLBACK_NAME || blank.raceDate !== null) throw new Error(`blank ${JSON.stringify(blank)}`)
+  if (blank.name !== FALLBACK_NAME || blank.goal !== '' || blank.raceDate !== null) throw new Error(`blank ${JSON.stringify(blank)}`)
 
-  const renamed = updatePlan(added.book, added.id, { name: 'Marathon 2027', objective: '', raceDate: null })
+  const renamed = updatePlan(added.book, added.id, { name: 'Marathon 2027', goal: '', objective: '', raceDate: null })
   if (renamed.plans[1].name !== 'Marathon 2027' || renamed.plans[1].raceDate !== null || renamed.plans[0].name !== 'Mon plan') throw new Error('update')
   if (updatePlan(added.book, added.id, { name: '  ', objective: '', raceDate: null }).plans[1].name !== 'Marathon') throw new Error('empty name keeps the old one')
+  if (normalizeBook({ plans: [{ id: 'legacy', name: 'Old', objective: 'keep', raceDate: null }], activeId: 'legacy' }).plans[0].goal !== '') {
+    throw new Error('legacy plans get an empty goal')
+  }
 
   const gone = removePlan(added.book, added.id)
   if (gone.plans.length !== 1 || gone.activeId !== DEFAULT_PLAN_ID) throw new Error('remove active falls back to first')

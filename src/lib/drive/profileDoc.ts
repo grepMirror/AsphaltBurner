@@ -141,7 +141,7 @@ if (entry?.endsWith('profileDoc.ts')) {
     schema: SCHEMA,
     updatedAt: '',
     settings: { name: 'Mael', maxHr: 190, restHr: 50, method: 'karvonen', zones: [60, 70, 80, 90], settingsAt: at(1) },
-    plans: [{ id: 'a', name: 'Base', objective: '', raceDate: null, createdBy: '', updatedAt: at(1) }],
+    plans: [{ id: 'a', name: 'Base', goal: '', objective: '', raceDate: null, createdBy: '', updatedAt: at(1) }],
     sessions: [],
     blocks: { custom: [], tags: {} },
     tombstones: NO_TOMBSTONES,

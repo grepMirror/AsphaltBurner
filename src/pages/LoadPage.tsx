@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { Line, useXAxisScale, useYAxisScale } from 'recharts'
 import { LED_SKY, PAGE_BOX, TITLE } from '../components/layout'
 import { BaseChart } from '../components/BaseChart'
+import { BAR_TOP_RADIUS } from '../components/chartChrome'
 import { Segment } from '../components/Segment'
+import { BOARD_PAD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
 import { formatDuration } from '../lib/format'
 import { getLang, num, useT, type Key } from '../lib/i18n'
 import {
@@ -88,7 +90,7 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
               </span>
               {t('Training load')}
             </h1>
-            <p className="mt-1 text-sm text-white/55">{windowLabel}</p>
+            <p className={`mt-1 text-sm ${MUTED}`}>{windowLabel}</p>
           </div>
           {ready ? (
             <div className="flex flex-col items-end gap-2">
@@ -102,9 +104,9 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
                     if (next) setCustom(next)
                   }}
                 >
-                  <input type="date" required value={draftStart} onChange={(event) => setDraftStart(event.target.value)} className="rounded-md border border-white/15 bg-black px-2 py-1 text-xs text-white [color-scheme:dark]" />
-                  <input type="date" required value={draftEnd} onChange={(event) => setDraftEnd(event.target.value)} className="rounded-md border border-white/15 bg-black px-2 py-1 text-xs text-white [color-scheme:dark]" />
-                  <button type="submit" className="rounded-md bg-sky-400 px-2.5 py-1 text-xs font-medium text-slate-950">
+                  <input type="date" required value={draftStart} onChange={(event) => setDraftStart(event.target.value)} className={`${INPUT} w-auto py-1.5 text-xs`} />
+                  <input type="date" required value={draftEnd} onChange={(event) => setDraftEnd(event.target.value)} className={`${INPUT} w-auto py-1.5 text-xs`} />
+                  <button type="submit" className={`${BTN_PRIMARY} px-2.5 py-1.5 text-xs`}>
                     {t('Apply')}
                   </button>
                 </form>
@@ -113,10 +115,10 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
           ) : null}
         </div>
 
-        {!ready ? <p className="text-sm text-white/55">{t('Loading saved sessions…')}</p> : null}
-        {ready && activities.length === 0 ? <p className="py-16 text-center text-sm text-white/55">{t('No activity found')}</p> : null}
+        {!ready ? <p className={`text-sm ${MUTED}`}>{t('Loading saved sessions…')}</p> : null}
+        {ready && activities.length === 0 ? <p className={`py-16 text-center text-sm ${MUTED}`}>{t('No activity found')}</p> : null}
 
-        {ready && activities.length > 0 ? <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+        {ready && activities.length > 0 ? <section className={BOARD_PAD}>
           <div className="flex flex-wrap items-center gap-2">
             <Segment
               label={t('Zone style')}
@@ -139,13 +141,13 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
               onClick={() => setShowLoad((current) => !current)}
               aria-label={byDay ? t('Day change') : t('Week change')}
               title={byDay ? t('Day change') : t('Week change')}
-              className={`flex items-center rounded-md px-2 py-1.5 sm:py-1 ${showLoad ? 'bg-sky-400/20 text-sky-200' : 'bg-white/5 text-white/55'}`}
+              className={`flex items-center rounded-lg px-2 py-1.5 sm:py-1 ${showLoad ? 'bg-sky-100 text-sky-700' : 'bg-slate-50 text-slate-400 hover:text-sky-600'}`}
             >
               <LoadMark />
             </button>
           </div>
 
-          {ready && !hasBars && !byDay ? <p className="mt-8 text-sm text-[#9AA3B5]">{t('No heart-rate data in this period, so the zones cannot be split.')}</p> : null}
+          {ready && !hasBars && !byDay ? <p className={`mt-8 text-sm ${SOFT}`}>{t('No heart-rate data in this period, so the zones cannot be split.')}</p> : null}
           {hasBars || byDay ? (
             <>
               <BaseChart
@@ -161,9 +163,9 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
                   color: band.color,
                   stackId: 'zone',
                   maxBarSize: 42,
-                  radius: index === ZONE_BANDS[style].length - 1 ? ([4, 4, 0, 0] as [number, number, number, number]) : undefined,
+                  radius: index === ZONE_BANDS[style].length - 1 ? BAR_TOP_RADIUS : undefined,
                 }))}
-                lines={showLoad ? [{ key: 'change', color: '#E8EAF0', axis: 'change', width: 1.8 }] : undefined}
+                lines={showLoad ? [{ key: 'change', color: '#64748b', axis: 'change', width: 1.8 }] : undefined}
                 tooltip={(row) => <LoadTip row={row} metric={metric} showLoad={showLoad} style={style} barNoun={barNoun} />}
               >
                 <Line dataKey="bandHigh" stroke="none" dot={false} activeDot={false} legendType="none" tooltipType="none" isAnimationActive={false} />
@@ -171,33 +173,33 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
               </BaseChart>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
                 {ZONE_BANDS[style].map((band) => (
-                  <span key={band.key} className="flex items-center gap-2 text-xs text-[#9AA3B5]">
+                  <span key={band.key} className={`flex items-center gap-2 text-xs ${SOFT}`}>
                     <span className="h-2.5 w-2.5 rounded-sm" style={{ background: band.color }} />
                     {band.label}
                   </span>
                 ))}
-                <span className="flex items-center gap-2 text-xs text-[#9AA3B5]">
-                  <span className="h-2.5 w-4 rounded-sm bg-white/15" />
+                <span className={`flex items-center gap-2 text-xs ${SOFT}`}>
+                  <span className="h-2.5 w-4 rounded-sm bg-sky-100" />
                   {byDay ? t('±20% of previous day') : t('±20% of previous week')}
                 </span>
                 {showLoad ? (
-                  <span className="flex items-center gap-2 text-xs text-[#9AA3B5]">
-                    <span className="h-0.5 w-4 bg-[#E8EAF0]" />
+                  <span className={`flex items-center gap-2 text-xs ${SOFT}`}>
+                    <span className="h-0.5 w-4 bg-slate-500" />
                     {byDay ? t('Day change') : t('Week change')}
                   </span>
                 ) : null}
-                <span className="ml-auto text-xs text-[#9AA3B5]">{byDay ? t('Days') : t('Weeks')} · {unit}</span>
+                <span className={`ml-auto text-xs ${SOFT}`}>{byDay ? t('Days') : t('Weeks')} · {unit}</span>
               </div>
             </>
           ) : null}
         </section> : null}
 
         {ready && activities.length > 0 ? (
-          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+          <section className={BOARD_PAD}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-medium">{t('Period polarization')}</h2>
-                <p className="mt-0.5 text-xs text-white/45">{t('Time in each zone for {window}', { window: windowLabel })}</p>
+                <h2 className="text-sm font-medium text-slate-900">{t('Period polarization')}</h2>
+                <p className={`mt-0.5 text-xs ${SOFT}`}>{t('Time in each zone for {window}', { window: windowLabel })}</p>
               </div>
               <Segment
                 label={t('Polarization zones')}
@@ -219,10 +221,10 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
 function PolarBar({ shares }: { shares: { key: string; label: string; color: string; seconds: number }[] }) {
   const t = useT()
   const total = shares.reduce((sum, share) => sum + share.seconds, 0)
-  if (total <= 0) return <p className="mt-8 text-sm text-[#9AA3B5]">{t('No heart-rate data in this period.')}</p>
+  if (total <= 0) return <p className={`mt-8 text-sm ${SOFT}`}>{t('No heart-rate data in this period.')}</p>
   return (
     <div className="mt-3">
-      <div className="flex h-1.5 overflow-hidden rounded-full">
+      <div className="flex h-1.5 overflow-hidden rounded-full bg-slate-100">
         {shares.map((share) =>
           share.seconds <= 0 ? null : (
             <div key={share.key} style={{ width: `${(share.seconds / total) * 100}%`, background: share.color }} title={`${share.label} ${formatDuration(share.seconds)}`} />
@@ -233,11 +235,11 @@ function PolarBar({ shares }: { shares: { key: string; label: string; color: str
         {shares.map((share) => {
           const percent = Math.round((share.seconds / total) * 100)
           return (
-            <li key={share.key} className="flex items-center gap-2 text-xs text-white/70">
+            <li key={share.key} className={`flex items-center gap-2 text-xs ${MUTED}`}>
               <span className="h-2.5 w-2.5 rounded-sm" style={{ background: share.color }} />
-              <span className="w-16 font-semibold">{share.label}</span>
-              <span className="tabular-nums text-[#E8EAF0]">{formatDuration(share.seconds)}</span>
-              <span className="text-[#9AA3B5]">{t('{percent}%', { percent })}</span>
+              <span className="w-16 font-semibold text-slate-700">{share.label}</span>
+              <span className="tabular-nums text-slate-900">{formatDuration(share.seconds)}</span>
+              <span className={SOFT}>{t('{percent}%', { percent })}</span>
             </li>
           )
         })}
@@ -264,14 +266,14 @@ function LoadTip({ row, metric, showLoad, style, barNoun }: { row: ChartRow; met
   const t = useT()
   return (
     <>
-      <p className="text-white/45">{row.label}</p>
-      <p className="mt-1 font-medium text-white">{formatValue(metric, row.total)}</p>
+      <p className="inline-flex rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-700">{row.label}</p>
+      <p className="mt-1.5 font-semibold text-slate-900">{formatValue(metric, row.total)}</p>
       <ul className="mt-1 space-y-0.5">
         {ZONE_BANDS[style].map((band) => {
           const amount = Number(row[band.key]) || 0
           const share = row.total > 0 ? Math.round((amount / row.total) * 100) : 0
           return (
-            <li key={band.key} className="flex items-center gap-2 text-white/70">
+            <li key={band.key} className="flex items-center gap-2 text-slate-600">
               <span className="h-2 w-2 rounded-sm" style={{ background: band.color }} />
               {band.label} {t('{percent}%', { percent: share })}
             </li>
@@ -279,11 +281,11 @@ function LoadTip({ row, metric, showLoad, style, barNoun }: { row: ChartRow; met
         })}
       </ul>
       {row.bandLow != null && row.bandHigh != null ? (
-        <p className="mt-1 text-white/55">
+        <p className="mt-1 text-slate-400">
           {barNoun === 'day' ? t('±20% of previous day') : t('±20% of previous week')} · {formatValue(metric, row.bandLow)}–{formatValue(metric, row.bandHigh)}
         </p>
       ) : null}
-      {showLoad && row.change !== null ? <p className="mt-1 text-white/70">{barNoun === 'day' ? t('{change}% vs previous day', { change: signed(row.change) }) : t('{change}% vs previous week', { change: signed(row.change) })}</p> : null}
+      {showLoad && row.change !== null ? <p className="mt-1 text-slate-600">{barNoun === 'day' ? t('{change}% vs previous day', { change: signed(row.change) }) : t('{change}% vs previous week', { change: signed(row.change) })}</p> : null}
     </>
   )
 }
@@ -310,7 +312,7 @@ function LoadWindow({ rows }: { rows: LoadRow[] }) {
         if (start == null || end == null || top == null || bottom == null) return null
         const slot = end - start
         const width = Math.min(52, slot * 0.62)
-        return <rect key={index} x={start + (slot - width) / 2} y={top} width={width} height={Math.max(0, bottom - top)} rx={3} fill="rgba(231,237,245,0.14)" />
+        return <rect key={index} x={start + (slot - width) / 2} y={top} width={width} height={Math.max(0, bottom - top)} rx={3} fill="rgba(14,165,233,0.08)" />
       })}
     </g>
   )

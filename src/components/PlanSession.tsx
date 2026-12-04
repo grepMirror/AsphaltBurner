@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { InfoChips, type InfoChip } from './InfoChips'
+import { Modal } from './Modal'
 import { SportIcon } from './SportIcon'
 import { formatDistance, formatDuration, formatPaceOrSpeed, formatWhen } from '../lib/format'
 import {
@@ -57,6 +58,12 @@ export const TAG_COLOR: Record<SessionTag, string> = {
 
 const KIND_LABEL: Record<StepKind, Key> = { warmup: 'Warm up', active: 'Active', recover: 'Recover' }
 const KIND_COLOR: Record<Exclude<StepKind, 'active'>, string> = { warmup: '#0EA5E9', recover: '#4A5264' }
+
+/** Pastel fill for a step, the same badge wash the week session cards use. */
+function stepSurface(accent: string): string {
+  const tone = Object.values(TAG_PALETTE).find((item) => item.chart.toLowerCase() === accent.toLowerCase())
+  return `${tone ? tone.badge : '#F1F5F9'}99`
+}
 const TIME_PRESETS = [30, 45, 60, 75, 90]
 const KM_PRESETS = [5, 8, 10, 12, 15]
 
@@ -207,7 +214,7 @@ export function SessionViewer({
   )
 }
 
-function StepList({ block, tag }: { block: Block; tag: SessionTag }) {
+function StepList({ block, tag, kmh = null }: { block: Block; tag: SessionTag; kmh?: number | null }) {
   const t = useT()
   return (
     <span className="flex flex-col gap-1">
@@ -215,17 +222,29 @@ function StepList({ block, tag }: { block: Block; tag: SessionTag }) {
         isBlock(item) ? (
           <span key={index} className="flex items-start gap-2">
             <span className="w-9 shrink-0 pt-0.5 text-right text-xs tabular-nums text-slate-400">{item.repeat > 1 ? `${item.repeat}×` : ''}</span>
-            <StepList block={item} tag={tag} />
+            <StepList block={item} tag={tag} kmh={kmh} />
           </span>
         ) : (
           <span key={index} className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full" style={{ background: kindColor(item.kind, tag) }} />
             <span className="text-slate-600">{isSimple(tag) ? tagLabel(tag) : t(KIND_LABEL[item.kind])}</span>
             <span className="tabular-nums">{stepLabel(item)}</span>
-            {item.pace ? <span className="text-xs tabular-nums text-slate-400">@ {formatPace(item.pace)}/km</span> : null}
+            <StepPace item={item} kmh={kmh} />
           </span>
         ),
       )}
+    </span>
+  )
+}
+
+/** Stored target when the step has one, otherwise the zone pace the plan already uses to estimate it. */
+function StepPace({ item, kmh }: { item: Step; kmh: number | null }) {
+  const pace = item.pace ?? (kmh ? Math.round(3600 / kmh) : null)
+  if (!pace) return null
+  return (
+    <span className="text-xs tabular-nums text-slate-400">
+      {item.pace ? '' : '≈ '}
+      {formatPace(pace)}/km
     </span>
   )
 }
@@ -401,7 +420,7 @@ function WorkoutCreator({
   const realized = (session: PlannedSession) => (session.status === 'done' && session.activityId ? (activities.get(session.activityId) ?? null) : null)
   const color = TAG_COLOR[draft.tag]
   const previous = shiftWeek(draft.week, -1)
-  const [showLast, setShowLast] = useState(false)
+  const [lastOpen, setLastOpen] = useState(false)
   // The whole of last week, counted like the week list: the plan for a planned session, the run for a completed one.
   const lastWeek = weekFacts(plan, previous, kmh, [...activities.values()])
   const shared = draft.tag === 'vma' || draft.tag === 'threshold'
@@ -454,54 +473,64 @@ function WorkoutCreator({
 
   return (
     <>
-      <Section label={shared ? t('VMA & Threshold last week') : t('{type} last week', { type: tagLabel(draft.tag) })} fold={{ open: showLast, onToggle: () => setShowLast((value) => !value) }}
-        action={
-          lastWeek.count > 0 ? (
-            <span title={t('Everything of last week, planned and completed')} className="text-xs font-semibold tabular-nums text-slate-600">
-              {lastWeek.meters == null ? '—' : `${lastWeek.estimated ? '≈ ' : ''}${formatDistance(lastWeek.meters)}`}
-              <span className="px-1.5 text-slate-400">·</span>
-              {lastWeek.seconds == null ? '—' : formatDuration(lastWeek.seconds)}
-            </span>
-          ) : null
-        }
+      <button
+        type="button"
+        onClick={() => setLastOpen(true)}
+        className="mt-7 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50"
       >
-        {templates.length === 0 ? (
-          <p className="text-sm text-slate-400">{t('Nothing to reuse from last week.')}</p>
-        ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
-            {templates.map((session) => {
-              const totals = totalsText(session.blocks, session.tag, kmh)
-              const run = realized(session)
-              return (
-                <button
-                  key={session.id}
-                  type="button"
-                  onClick={() => onBlocks(cloneBlocks(session.blocks))}
-                  className="group flex flex-col gap-2 rounded-2xl border border-slate-200 bg-breeze p-3 text-left hover:border-slate-300"
-                >
-                  <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small />
-                  <span className="truncate text-xs text-slate-600">
-                    {shared ? <span style={{ color: TAG_PALETTE[session.tag].text }}>{tagLabel(session.tag)} · </span> : null}
-                    {blocksSummary(session.blocks)}
-                  </span>
-                  <span className="flex items-center justify-between text-xs text-slate-400">
-                    <span className="tabular-nums">
-                      {totals.time} · {totals.distance}
-                    </span>
-                    <span className="font-semibold text-slate-900 opacity-60 group-hover:opacity-100">{t('Use')}</span>
-                  </span>
-                  {run ? (
-                    <span className="flex items-center gap-1.5 text-xs tabular-nums text-emerald-600">
-                      <CheckIcon />
-                      {t('Realized')} {spanOf(run.movingSec)} · {formatDistance(run.distanceM)}
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </Section>
+        <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{shared ? t('VMA & Threshold last week') : t('{type} last week', { type: tagLabel(draft.tag) })}</span>
+        {lastWeek.count > 0 ? (
+          <span title={t('Everything of last week, planned and completed')} className="shrink-0 text-xs font-semibold tabular-nums text-slate-600">
+            {lastWeek.meters == null ? '—' : `${lastWeek.estimated ? '≈ ' : ''}${formatDistance(lastWeek.meters)}`}
+            <span className="px-1.5 text-slate-400">·</span>
+            {lastWeek.seconds == null ? '—' : formatDuration(lastWeek.seconds)}
+          </span>
+        ) : null}
+      </button>
+      {lastOpen ? (
+        <Modal wide title={shared ? t('VMA & Threshold last week') : t('{type} last week', { type: tagLabel(draft.tag) })} onClose={() => setLastOpen(false)}>
+          {templates.length === 0 ? (
+            <p className="pb-2 text-sm text-slate-400">{t('Nothing to reuse from last week.')}</p>
+          ) : (
+            <div className="flex flex-col gap-3 pb-2">
+              {templates.map((session) => {
+                const totals = totalsText(session.blocks, session.tag, kmh)
+                return (
+                  <div key={session.id} className="rounded-2xl border border-slate-200 bg-breeze p-4">
+                    <p className="flex items-baseline justify-between gap-2">
+                      <span className="text-sm font-semibold" style={{ color: TAG_PALETTE[session.tag].text }}>
+                        {tagLabel(session.tag)}
+                      </span>
+                      <span className="text-xs tabular-nums text-slate-500">
+                        {totals.time} · {totals.distance}
+                      </span>
+                    </p>
+                    <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} className="mt-3" />
+                    <ol className="mt-4 flex flex-col gap-2">
+                      {session.blocks.map((block, index) => (
+                        <li key={index} className="flex items-start gap-3 text-sm">
+                          <span className="w-9 shrink-0 pt-0.5 text-right text-xs tabular-nums text-slate-400">{block.repeat > 1 ? `${block.repeat}×` : ''}</span>
+                          <StepList block={block} tag={session.tag} kmh={kmh} />
+                        </li>
+                      ))}
+                    </ol>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onBlocks(cloneBlocks(session.blocks))
+                        setLastOpen(false)
+                      }}
+                      className="mt-4 rounded-full bg-sky-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-600"
+                    >
+                      {t('Use')}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Modal>
+      ) : null}
 
       {chips.length > 0 ? (
         <Section label={t('This week · hover or hold for the details')}>
@@ -671,7 +700,7 @@ function StepRow({
     else onChange({ ...item, by, value: speed ? Math.max(15, Math.round(item.value / speed / 15) * 15) : 300 })
   }
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/[0.035] py-2 pl-3.5 pr-1.5" style={{ boxShadow: `inset 3px 0 0 ${accent}` }}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-slate-200/80 py-2 pl-3.5 pr-1.5" style={{ background: stepSurface(accent), borderLeftWidth: 4, borderLeftColor: accent }}>
       <select
         aria-label={t('Step type')}
         value={item.kind}
@@ -705,7 +734,7 @@ function StepRow({
             return seconds && seconds >= 10 ? Math.min(6 * 3600, seconds) : null
           }}
           onCommit={(value) => value != null && onChange({ ...item, value })}
-          className="rounded-lg bg-white/[0.04] px-2 py-1"
+          className="rounded-lg bg-white/80 px-2 py-1"
           inputClass="w-14 text-sm font-semibold"
           inputMode="text"
         />
@@ -721,7 +750,7 @@ function StepRow({
           }}
           onCommit={(value) => value != null && onChange({ ...item, value })}
           suffix="m"
-          className="rounded-lg bg-white/[0.04] px-2 py-1"
+          className="rounded-lg bg-white/80 px-2 py-1"
           inputClass="w-12 text-right text-sm font-semibold"
           inputMode="numeric"
         />
@@ -738,7 +767,7 @@ function StepRow({
         onCommit={(pace) => onChange({ ...item, pace })}
         placeholder={item.kind === 'active' ? t('pace') : (zoneHint ?? t('pace'))}
         suffix="/km"
-        className="rounded-lg bg-white/[0.04] px-2 py-1"
+        className="rounded-lg bg-white/80 px-2 py-1"
         inputClass="w-10 text-right text-sm"
         inputMode="text"
       />
@@ -910,14 +939,14 @@ function Field({
 
 function Toggle<T extends string>({ label, value, options, onChange, small = false }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (value: T) => void; small?: boolean }) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-full bg-white/[0.05] p-0.5">
+    <div role="group" aria-label={label} className="inline-flex rounded-full border border-sky-200 bg-white p-0.5">
       {options.map((option) => (
         <button
           key={option.id}
           type="button"
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
-          className={`rounded-full ${small ? 'px-2.5 py-1 text-[11px]' : 'px-4 py-1.5 text-xs'} font-semibold ${value === option.id ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-900'}`}
+          className={`rounded-full font-semibold ${small ? 'px-2.5 py-1 text-[11px]' : 'px-3.5 py-1 text-xs'} ${value === option.id ? 'bg-sky-500 text-white' : 'text-slate-500 hover:text-slate-900'}`}
         >
           {option.label}
         </button>
@@ -988,8 +1017,9 @@ function TextButton({ onClick, children }: { onClick: () => void; children: Reac
 
 function AddButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="rounded-full border border-dashed border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-[#9AA3B5] hover:text-slate-900">
-      + {children}
+    <button type="button" onClick={onClick} className="inline-flex items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-sky-200 bg-canvas/80 px-3.5 py-2 text-xs font-bold text-sky-700 transition-all hover:border-sky-400 hover:bg-sky-50">
+      <span className="text-base leading-none">+</span>
+      {children}
     </button>
   )
 }

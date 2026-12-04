@@ -2,13 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
-import { fmtDate, num, plural, t as tr, useT } from '../lib/i18n'
+import { fmtDate, num, t as tr, useT } from '../lib/i18n'
 import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, intensityFromHeartRate, type HrMethod, type ZoneEdges } from '../lib/intensity'
 import { deriveSamples, distanceSplits, formatPace, median, smooth, type DistanceSplit } from '../lib/series'
 import type { Activity } from '../types'
 import { CURSOR, GRID, SERIES, TICK } from './chartChrome'
 import { ChartFrame } from './ChartFrame'
-import { Collapse } from './Collapse'
 
 type Axis = 'time' | 'distance'
 
@@ -89,13 +88,14 @@ export function SessionView({
           <section className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <h2 className="font-display text-sm font-semibold">{t('The session')}</h2>
-              <div className="flex rounded-md bg-sky-50 p-0.5" role="group" aria-label={t('Chart axis')}>
+              <div className="inline-flex rounded-full border border-sky-200 bg-white p-0.5" role="group" aria-label={t('Chart axis')}>
                 {(['time', 'distance'] as Axis[]).map((item) => (
                   <button
                     key={item}
                     type="button"
+                    aria-pressed={axis === item}
                     onClick={() => setAxis(item)}
-                    className={`rounded px-2.5 py-1.5 text-xs sm:py-1 capitalize ${axis === item ? 'bg-sky-400/20 text-sky-100' : 'text-slate-400'}`}
+                    className={`rounded-full px-3.5 py-1 text-xs font-semibold ${axis === item ? 'bg-sky-500 text-white' : 'text-slate-500 hover:text-slate-900'}`}
                   >
                     {t(item)}
                   </button>
@@ -244,7 +244,7 @@ function StreamLayer({
       </div>
       <ChartFrame label={title}>
         {(full) => (
-      <div className="rounded-md bg-black/25" style={{ height: full ? '100%' : height }}>
+      <div className="rounded-xl bg-breeze/70" style={{ height: full ? '100%' : height }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={rows}
@@ -366,13 +366,14 @@ function PaceBySplit({
           </p>
         </div>
         {choices.length > 1 ? (
-          <div className="flex rounded-md bg-sky-50 p-0.5" role="group" aria-label={t('Split length')}>
+          <div className="inline-flex rounded-full border border-sky-200 bg-white p-0.5" role="group" aria-label={t('Split length')}>
             {choices.map((meters) => (
               <button
                 key={meters}
                 type="button"
+                aria-pressed={splitM === meters}
                 onClick={() => onSplit(meters)}
-                className={`rounded px-2.5 py-1.5 text-xs sm:py-1 ${splitM === meters ? 'bg-sky-400/20 text-sky-100' : 'text-slate-400'}`}
+                className={`rounded-full px-3.5 py-1 text-xs font-semibold ${splitM === meters ? 'bg-sky-500 text-white' : 'text-slate-500 hover:text-slate-900'}`}
               >
                 {meters === 1000 ? '1 km' : '5 km'}
               </button>
@@ -383,9 +384,7 @@ function PaceBySplit({
       {splits.length === 0 ? (
         <p className="mt-4 text-sm text-slate-400">{t('Not enough distance to build a split.')}</p>
       ) : (
-        <Collapse label={plural(splits.length, '{count} split', '{count} splits', { count: splits.length })} className="mt-2 lg:mt-0">
-          <SplitBars splits={splits} maxHr={maxHr} split={split} restHr={restHr} method={method} />
-        </Collapse>
+        <SplitBars splits={splits} maxHr={maxHr} split={split} restHr={restHr} method={method} />
       )}
     </section>
   )
@@ -406,7 +405,7 @@ function SplitBars({ splits, maxHr, split, restHr, method }: { splits: DistanceS
   return (
     <ChartFrame label={t('Pace by split')}>
       {(full) => (
-    <div className={full ? 'h-full rounded-md bg-black/25' : 'mt-3 rounded-md bg-black/25'} style={full ? undefined : { height: Math.max(168, splits.length * 32) }}>
+    <div className={full ? 'h-full rounded-xl bg-breeze/70' : 'mt-3 rounded-xl bg-breeze/70'} style={full ? undefined : { height: Math.max(168, splits.length * 32) }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={splits} layout="vertical" margin={{ top: 8, right: 16, left: 0, bottom: 0 }} barCategoryGap="28%">
           <CartesianGrid horizontal={false} stroke={GRID} />

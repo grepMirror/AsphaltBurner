@@ -98,7 +98,7 @@ export function BlockTypesModal({
                       aria-label={t('Delete {name}', { name: kindLabel(kind) })}
                       title={t('Delete {name}', { name: kindLabel(kind) })}
                       onClick={() => setAsking(kind.id)}
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-sky-50 hover:text-rose-500"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-slate-100 text-rose-500 hover:bg-rose-50"
                     >
                       <BinIcon />
                     </button>

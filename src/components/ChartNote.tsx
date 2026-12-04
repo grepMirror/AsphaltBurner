@@ -13,7 +13,7 @@ export function ChartNote({ label, align = 'left', children }: { label: string; 
     >
       <summary
         aria-label={label}
-        className="flex h-5 w-5 cursor-pointer list-none items-center justify-center rounded-full text-slate-900/50 ring-1 ring-inset ring-white/25 marker:content-none [&::-webkit-details-marker]:hidden"
+        className="flex h-5 w-5 cursor-pointer list-none items-center justify-center rounded-full text-slate-400 ring-1 ring-inset ring-slate-200 marker:content-none [&::-webkit-details-marker]:hidden"
       >
         <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
           <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />

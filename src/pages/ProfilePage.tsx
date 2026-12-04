@@ -1,8 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
-import { GRID, TICK } from '../components/chartChrome'
-import { PAGE_BOX, SUBTAB_ICON, SUBTAB_ROW, subtabClass } from '../components/layout'
+import {
+  BAND_IQR,
+  BAND_IQR_OPACITY,
+  CROSSHAIR,
+  GRID,
+  GRID_DASH,
+  LINE_BEFORE,
+  LINE_BEFORE_THIN,
+  LINE_NOW,
+  LINE_NOW_THIN,
+  SAMPLE_BAR,
+  TICK,
+  ZOOM_WASH,
+} from '../components/chartChrome'
+import { PAGE_BOX, PAGE_TOOLS } from '../components/layout'
+import { SkyPillSubtabs } from '../components/SkyPillSubtabs'
 import { ChartFrame, svgLocalPoint } from '../components/ChartFrame'
 import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
@@ -29,60 +43,18 @@ export function ProfilePage({ maxHr, restHr, method, zones }: { maxHr: number; r
   const [tab, setTab] = useState<ProfileTab>('physiology')
 
   return (
-    <div className={`${PAGE_BOX} flex flex-col pb-16 pt-2`}>
-      <h1 className="sr-only">{t('Profile')}</h1>
-      <div role="tablist" aria-label={t('Profile')} className={SUBTAB_ROW}>
-        {TABS.map((item) => {
-          const on = tab === item.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              aria-label={t(item.label)}
-              title={t(item.label)}
-              onClick={() => setTab(item.id)}
-              className={subtabClass(on)}
-            >
-              <span className={SUBTAB_ICON}>{item.id === 'physiology' ? <HeartLed on={on} /> : <SpeedLed on={on} />}</span>
-              {/* Phone: icon only. The label comes back from the sm breakpoint up. */}
-              <span className={`hidden sm:inline ${on ? 'border-b border-white pb-0.5' : 'border-b border-transparent pb-0.5'}`}>{t(item.label)}</span>
-            </button>
-          )
-        })}
+    <div className={`${PAGE_BOX} flex flex-col pb-16 pt-5 sm:pt-6`}>
+      <div className={PAGE_TOOLS}>
+        <SkyPillSubtabs
+          label={t('Profile')}
+          value={tab}
+          onChange={setTab}
+          options={TABS.map((item) => ({ id: item.id, label: t(item.label) }))}
+        />
       </div>
       {tab === 'physiology' ? <Physiology ready={ready} activities={activities} maxHr={maxHr} restHr={restHr} method={method} zones={zones} /> : null}
       {tab === 'speed' ? <SpeedProfile ready={ready} activities={activities} /> : null}
     </div>
-  )
-}
-
-function HeartLed({ on }: { on: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" className={on ? 'text-[#38bdf8] drop-shadow-[0_0_6px_rgba(56,189,248,0.95)]' : 'text-white/30'}>
-      <path d="M8 13.2S2.6 9.6 2.6 6.3A2.7 2.7 0 0 1 8 5.2a2.7 2.7 0 0 1 5.4 1.1c0 3.3-5.4 6.9-5.4 6.9Z" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  )
-}
-
-function SpeedLed({ on }: { on: boolean }) {
-  const src = `${import.meta.env.BASE_URL}icons/icon_asphaltbuner.svg`
-  return (
-    <span
-      aria-hidden
-      className={`inline-block h-full w-full shrink-0 ${on ? 'bg-[#ef4444] drop-shadow-[0_0_6px_rgba(239,68,68,0.95)]' : 'bg-white/30'}`}
-      style={{
-        WebkitMaskImage: `url("${src}")`,
-        maskImage: `url("${src}")`,
-        WebkitMaskSize: 'contain',
-        maskSize: 'contain',
-        WebkitMaskRepeat: 'no-repeat',
-        maskRepeat: 'no-repeat',
-        WebkitMaskPosition: 'center',
-        maskPosition: 'center',
-      }}
-    />
   )
 }
 
@@ -128,7 +100,7 @@ function Physiology({
   const slices = useMemo(() => zoneSlices(bins, style, maxHr, restHr, zones, method), [bins, style, maxHr, restHr, zones, method, lang])
   const swap = () => setFront((current) => (current === 'pace' ? 'hr' : 'pace'))
 
-  if (!ready || !pace || !prior) return <p className="py-10 text-sm text-white/55">{t('Loading saved sessions…')}</p>
+  if (!ready || !pace || !prior) return <p className="py-10 text-sm text-slate-500">{t('Loading saved sessions…')}</p>
 
   const paceCard = (compact = false) => (
     <PaceCard
@@ -152,7 +124,7 @@ function Physiology({
       <div className="min-w-0">
         {front === 'pace' ? paceCard() : <HrCard bins={bins} slices={slices} style={style} method={method} onStyle={setStyle} />}
       </div>
-      <div className="relative min-w-0 rounded-xl border border-white/10 bg-white/[0.03] p-3 hover:border-white/30">
+      <div className="relative min-w-0 rounded-[18px] border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(14,165,233,0.06)] p-3 hover:border-sky-300">
         <button
           type="button"
           onClick={swap}
@@ -262,7 +234,7 @@ function PaceCard({
   const hasBefore = rows.some((row) => row.before !== null || row.beforeThin !== null)
 
   return (
-    <section className={compact ? '' : 'rounded-xl border border-white/10 bg-white/[0.03] p-4'}>
+    <section className={compact ? '' : 'rounded-[18px] border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(14,165,233,0.06)] p-4'}>
       <div className="flex items-start justify-between gap-3">
         <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>{t('What does your pace cost, in beats?')}</h2>
         <ChartNote label={t('How pace cost is built')} align="right">
@@ -280,7 +252,7 @@ function PaceCard({
           </ChartNote>
       </div>
       {!compact ? (
-        <p className="mt-1 text-xs text-white/45">
+        <p className="mt-1 text-xs text-slate-400">
           {span === '1y' ? t('Last year · {compare} · {count} · {bands} bands', summaryParams) : t('Last 90 days · {compare} · {count} · {bands} bands', summaryParams)}
           {model.slope === null ? '' : ` · ${formatSlope(model.slope)}`}
         </p>
@@ -308,13 +280,13 @@ function PaceCard({
           />
           {compare === 'custom' ? (
             <details className="relative">
-              <summary aria-label={t('Comparison year')} className="flex cursor-pointer list-none items-center gap-1 rounded bg-white/5 px-2 py-1 text-xs text-white marker:content-none [&::-webkit-details-marker]:hidden">
+              <summary aria-label={t('Comparison year')} className="flex cursor-pointer list-none items-center gap-1 rounded bg-slate-50 px-2 py-1 text-xs text-slate-900 marker:content-none [&::-webkit-details-marker]:hidden">
                 {year}
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
                   <path d="M2 3.5 5 6.5 8 3.5" />
                 </svg>
               </summary>
-              <div className="absolute left-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-md border border-white/10 bg-[#12161E] py-1 shadow-lg">
+              <div className="absolute left-0 z-30 mt-1 max-h-48 overflow-y-auto rounded-md border border-slate-200 bg-white py-1 shadow-lg">
                 {years.map((option) => (
                   <button
                     key={option}
@@ -324,7 +296,7 @@ function PaceCard({
                       onYear(option)
                       event.currentTarget.closest('details')?.removeAttribute('open')
                     }}
-                    className={`block w-full px-3 py-1 text-left text-xs ${option === year ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}
+                    className={`block w-full px-3 py-1 text-left text-xs ${option === year ? 'bg-sky-100 text-slate-900' : 'text-slate-600 hover:bg-sky-50 hover:text-slate-900'}`}
                   >
                     {option}
                   </button>
@@ -336,19 +308,19 @@ function PaceCard({
             type="button"
             aria-pressed={allSpeeds}
             onClick={() => onAllSpeeds(!allSpeeds)}
-            className={`rounded px-2.5 py-1.5 text-xs ${allSpeeds ? 'bg-white/15 text-white' : 'text-white/55'}`}
+            className={`rounded px-2.5 py-1.5 text-xs ${allSpeeds ? 'bg-sky-100 text-slate-900' : 'text-slate-500'}`}
           >
             {t('All speeds')}
           </button>
           {zoom ? (
-            <button type="button" onClick={() => setZoom(null)} className="rounded px-2.5 py-1.5 text-xs text-white/80">
+            <button type="button" onClick={() => setZoom(null)} className="rounded px-2.5 py-1.5 text-xs text-slate-700">
               {t('Reset zoom')}
             </button>
           ) : null}
         </div>
       ) : null}
-      {model.points.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No speed and heart-rate samples in this period.')}</p> : null}
-      {model.points.length > 0 && rows.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No pace has 20 samples and 3 runs on both sides.')}</p> : null}
+      {model.points.length === 0 ? <p className="mt-6 text-sm text-slate-400">{t('No speed and heart-rate samples in this period.')}</p> : null}
+      {model.points.length > 0 && rows.length === 0 ? <p className="mt-6 text-sm text-slate-400">{t('No pace has 20 samples and 3 runs on both sides.')}</p> : null}
       {rows.length > 0 && compact ? (
         <PaceChart compact hrSource={hrSource} domain={domain} yDomain={yDomain} band={band} className="mt-2 h-36 overflow-hidden" />
       ) : null}
@@ -383,13 +355,13 @@ function PaceCard({
       ) : null}
       {!compact && rows.length > 0 ? (
         <>
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[#9AA3B5]">
-            <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-[#38bdf8]" />{span === '1y' ? t('This year') : t('This 90 days')}</span>
-            <span className="flex items-center gap-2"><span className="h-2.5 w-4 rounded-sm bg-[#075985]" />{t('25th–75th')}</span>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-500">
+            <span className="flex items-center gap-2"><span className="h-0.5 w-4 rounded-full" style={{ background: LINE_NOW }} />{span === '1y' ? t('This year') : t('This 90 days')}</span>
+            <span className="flex items-center gap-2"><span className="h-2.5 w-4 rounded-sm" style={{ background: BAND_IQR, opacity: 0.85 }} />{t('25th–75th')}</span>
             {hasBefore ? (
-              <span className="flex items-center gap-2"><span className="w-4 border-t border-dashed border-[#a8a29e]" />{compare === 'custom' ? String(year) : compare === 'year' ? t('Last year') : t('Previous')}</span>
+              <span className="flex items-center gap-2"><span className="w-4 border-t border-dashed" style={{ borderColor: LINE_BEFORE }} />{compare === 'custom' ? String(year) : compare === 'year' ? t('Last year') : t('Previous')}</span>
             ) : null}
-            <span className="ml-auto">{t('Pace on top · km/h below')}</span>
+            <span className="ml-auto text-slate-400">{t('Pace on top · km/h below')}</span>
           </div>
         </>
       ) : null}
@@ -553,22 +525,22 @@ function PaceChart({
                 onDoubleClick: onReset,
               })}
         >
-          <CartesianGrid vertical={false} stroke={GRID} />
+          <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           {compact ? null : (
             <XAxis xAxisId="pace" dataKey="speed" type="number" domain={domain} allowDataOverflow orientation="top" tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => paceLabel(value)} />
           )}
           <XAxis xAxisId="speed" dataKey="speed" type="number" domain={domain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => num(value, 1)} />
           <YAxis width={36} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => `${Math.round(value)}`} />
-          {compact ? null : <Tooltip axisId="speed" content={(props) => <PaceTip {...props} />} cursor={{ stroke: 'rgba(255,255,255,0.35)' }} />}
+          {compact ? null : <Tooltip axisId="speed" content={(props) => <PaceTip {...props} />} cursor={CROSSHAIR} />}
           {band && band[0] !== band[1] ? (
-            <ReferenceArea xAxisId="speed" x1={Math.min(band[0], band[1])} x2={Math.max(band[0], band[1])} fill="#38bdf8" fillOpacity={0.12} stroke="none" />
+            <ReferenceArea xAxisId="speed" x1={Math.min(band[0], band[1])} x2={Math.max(band[0], band[1])} fill={ZOOM_WASH} stroke="none" />
           ) : null}
           <Area xAxisId="speed" dataKey="p25" stackId="band" stroke="none" fill="transparent" connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />
-          <Area xAxisId="speed" dataKey="iqr" stackId="band" stroke="none" fill="#075985" fillOpacity={0.55} connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />
-          <Line xAxisId="speed" type="monotone" dataKey="beforeThin" stroke="#a8a29e" strokeOpacity={0.45} strokeWidth={1} strokeDasharray="3 3" dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
-          <Line xAxisId="speed" type="monotone" dataKey="before" stroke="#a8a29e" strokeWidth={1.25} strokeDasharray="4 3" dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
-          <Line xAxisId="speed" type="monotone" dataKey="medianThin" stroke="#38bdf8" strokeOpacity={0.35} strokeWidth={1.5} dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
-          <Line xAxisId="speed" type="monotone" dataKey="median" stroke="#38bdf8" strokeWidth={2} dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
+          <Area xAxisId="speed" dataKey="iqr" stackId="band" stroke="none" fill={BAND_IQR} fillOpacity={BAND_IQR_OPACITY} connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />
+          <Line xAxisId="speed" type="monotone" dataKey="beforeThin" stroke={LINE_BEFORE_THIN} strokeWidth={1} strokeDasharray="3 3" dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
+          <Line xAxisId="speed" type="monotone" dataKey="before" stroke={LINE_BEFORE} strokeWidth={1.5} strokeDasharray="4 3" dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
+          <Line xAxisId="speed" type="monotone" dataKey="medianThin" stroke={LINE_NOW_THIN} strokeWidth={1.5} dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
+          <Line xAxisId="speed" type="monotone" dataKey="median" stroke={LINE_NOW} strokeWidth={2.25} dot={false} activeDot={{ r: 4, fill: LINE_NOW, stroke: '#fff', strokeWidth: 2 }} connectNulls={false} isAnimationActive={false} />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
@@ -581,10 +553,11 @@ function SampleBars({ rows, maxN }: { rows: PaceRow[]; maxN: number }) {
       {rows.map((row) => (
         <span
           key={row.speed}
-          className="min-w-0 flex-1 rounded-t-sm bg-[#38bdf8]"
+          className="min-w-0 flex-1 rounded-t-[3px]"
           style={{
             height: row.n > 0 ? `${Math.max(12, Math.round(Math.sqrt(row.n / maxN) * 100))}%` : 0,
-            opacity: row.n >= PACE_SOLID_SEC ? 0.9 : 0.3,
+            background: SAMPLE_BAR,
+            opacity: row.n >= PACE_SOLID_SEC ? 0.85 : 0.28,
           }}
         />
       ))}
@@ -614,7 +587,7 @@ function HrCard({
   const hi = bins.length ? bins[bins.length - 1].hr + 2 : 1
 
   return (
-    <section className={compact ? '' : 'rounded-xl border border-white/10 bg-white/[0.03] p-4'}>
+    <section className={compact ? '' : 'rounded-[18px] border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(14,165,233,0.06)] p-4'}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-2">
@@ -632,7 +605,7 @@ function HrCard({
                 </ul>
               </ChartNote>
           </div>
-          {!compact ? <p className="mt-1 text-xs text-white/45">{t('All running history · 2 bpm bins · {basis}', { basis: method === 'karvonen' ? 'FCR' : '% max' })}</p> : null}
+          {!compact ? <p className="mt-1 text-xs text-slate-400">{t('All running history · 2 bpm bins · {basis}', { basis: method === 'karvonen' ? 'FCR' : '% max' })}</p> : null}
         </div>
         {!compact && onStyle ? (
           <Segment
@@ -646,7 +619,7 @@ function HrCard({
           />
         ) : null}
       </div>
-      {total <= 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No heart-rate samples in running sessions.')}</p> : null}
+      {total <= 0 ? <p className="mt-6 text-sm text-slate-400">{t('No heart-rate samples in running sessions.')}</p> : null}
       {total > 0 && compact ? (
         <div className="mt-2 h-36">
           <HrChart rows={rows} slices={slices} style={style} lo={lo} hi={hi} />
@@ -666,12 +639,12 @@ function HrCard({
           {slices.map((slice) => {
             const percent = Math.round((slice.seconds / total) * 100)
             return (
-              <li key={slice.key} className="flex items-center gap-2 text-xs text-white/70">
+              <li key={slice.key} className="flex items-center gap-2 text-xs text-slate-600">
                 <span className="h-2.5 w-2.5 rounded-sm" style={{ background: slice.color }} />
                 <span className="w-16 font-semibold">{slice.label}</span>
-                <span className="w-28 text-[#9AA3B5]">{rangeLabel(slice)}</span>
-                <span className="tabular-nums text-[#E8EAF0]">{formatDuration(slice.seconds)}</span>
-                <span className="text-[#9AA3B5]">{t('{percent}%', { percent })}</span>
+                <span className="w-28 text-slate-400">{rangeLabel(slice)}</span>
+                <span className="tabular-nums text-slate-900">{formatDuration(slice.seconds)}</span>
+                <span className="text-slate-400">{t('{percent}%', { percent })}</span>
               </li>
             )
           })}
@@ -685,18 +658,18 @@ function HrChart({ rows, slices, style, lo, hi, tip = false }: { rows: Record<st
   return (
     <ResponsiveContainer width="100%" height="100%">
       <ComposedChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} stroke={GRID} />
+        <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
         <XAxis dataKey="hr" type="number" domain={[lo, hi]} tick={TICK} tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis width={40} domain={[0, 'auto']} tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatTimeTick(value)} />
-        {tip ? <Tooltip content={(props) => <HrTip {...props} />} cursor={{ stroke: 'rgba(255,255,255,0.35)' }} /> : null}
+        {tip ? <Tooltip content={(props) => <HrTip {...props} />} cursor={CROSSHAIR} /> : null}
         {slices.map((slice) => {
           const from = Math.max(slice.from ?? lo, lo)
           const to = Math.min(slice.to ?? hi, hi)
           if (to <= from) return null
-          return <ReferenceArea key={slice.key} x1={from} x2={to} fill={slice.color} fillOpacity={0.1} stroke="none" />
+          return <ReferenceArea key={slice.key} x1={from} x2={to} fill={slice.color} fillOpacity={0.08} stroke="none" />
         })}
         {ZONE_BANDS[style].map((band) => (
-          <Area key={band.key} dataKey={band.key} type="monotone" stroke={band.color} fill={band.color} fillOpacity={0.35} strokeWidth={2} connectNulls={false} isAnimationActive={false} dot={false} />
+          <Area key={band.key} dataKey={band.key} type="monotone" stroke={band.color} fill={band.color} fillOpacity={0.22} strokeWidth={2} connectNulls={false} isAnimationActive={false} dot={false} activeDot={{ r: 3.5, stroke: '#fff', strokeWidth: 2 }} />
         ))}
       </ComposedChart>
     </ResponsiveContainer>
@@ -760,32 +733,29 @@ function PaceTip({ active, payload }: TooltipContentProps) {
   if (now === null && before === null) return null
   const pace = paceLabel(row.speed)
   let line = ''
-  if (now !== null && before !== null) line = compared(pace, now, before)
-  else if (now !== null) line = t('At {pace}/km: {bpm} bpm.', { pace, bpm: Math.round(now) })
+  if (now !== null && before !== null) {
+    line = t('At {pace}/km: today {now} bpm · old {before} bpm.', {
+      pace,
+      now: Math.round(now),
+      before: Math.round(before),
+    })
+  } else if (now !== null) line = t('At {pace}/km: {bpm} bpm.', { pace, bpm: Math.round(now) })
   else if (before !== null) line = t('At {pace}/km: {bpm} bpm before.', { pace, bpm: Math.round(before) })
   return (
-    <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="font-medium text-white">{line}</p>
-      <p className="mt-1 text-white/45">{t('{now} samples now · {before} before', { now: num(row.samples), before: num(row.beforeSamples) })}</p>
+    <div className="rounded-lg border border-slate-200 bg-white/95 backdrop-blur-md px-3 py-2 text-xs shadow-lg">
+      <p className="font-medium text-slate-900">{line}</p>
+      <p className="mt-1 text-slate-400">{t('{now} samples now · {before} before', { now: num(row.samples), before: num(row.beforeSamples) })}</p>
     </div>
   )
-}
-
-/** The tooltip sentence when both periods have a value at this pace. */
-function compared(pace: string, now: number, before: number): string {
-  const diff = Math.round(now) - Math.round(before)
-  const params = { pace, bpm: Math.round(now), diff: Math.abs(diff) }
-  if (diff === 0) return t('At {pace}/km: {bpm} bpm, same as before.', params)
-  return diff < 0 ? t('At {pace}/km: {bpm} bpm, {diff} lower than before.', params) : t('At {pace}/km: {bpm} bpm, {diff} higher than before.', params)
 }
 
 function HrTip({ active, payload }: TooltipContentProps) {
   const row = payload?.[0]?.payload as { hr?: number; seconds?: number } | undefined
   if (!active || !row || row.hr === undefined || !row.seconds) return null
   return (
-    <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="text-white/45">{row.hr}–{row.hr + 2}{'\u00a0'}bpm</p>
-      <p className="mt-1 font-medium text-white">{formatDuration(row.seconds)}</p>
+    <div className="rounded-lg border border-slate-200 bg-white/95 backdrop-blur-md px-3 py-2 text-xs shadow-lg">
+      <p className="text-slate-400">{row.hr}–{row.hr + 2}{'\u00a0'}bpm</p>
+      <p className="mt-1 font-medium text-slate-900">{formatDuration(row.seconds)}</p>
     </div>
   )
 }
