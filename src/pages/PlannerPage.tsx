@@ -271,6 +271,8 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
               <WeekSessionList
                 sessions={sessions}
                 kmh={kmh}
+                runs={free}
+                byId={byId}
                 onOpen={(session) => setOpen({ mode: session.status === 'done' ? 'view' : 'edit', session, isNew: false })}
                 onComplete={(session, activityId) => upsert({ ...session, status: 'done', activityId })}
                 onDelete={(session) => commit(plan.filter((item) => item.id !== session.id))}
@@ -657,6 +659,8 @@ function gapIndex(list: HTMLElement, y: number): number {
 function WeekSessionList({
   sessions,
   kmh,
+  runs,
+  byId,
   onOpen,
   onComplete,
   onDelete,
@@ -667,6 +671,9 @@ function WeekSessionList({
 }: {
   sessions: PlannedSession[]
   kmh: number | null
+  /** Runs of this week that are not linked to a session yet. */
+  runs: Activity[]
+  byId: Map<string, Activity>
   onOpen: (session: PlannedSession) => void
   onComplete: (session: PlannedSession, activityId: string | null) => void
   onDelete: (session: PlannedSession) => void
@@ -695,7 +702,7 @@ function WeekSessionList({
   const begin = (event: ReactPointerEvent<HTMLUListElement>) => {
     if (event.button !== 0) return
     const target = event.target as Element
-    if (target.closest('button:not([data-open]), [role="menu"]')) return
+    if (target.closest('button:not([data-open]), [role="menu"], [data-link]')) return
     const row = target.closest<HTMLElement>('[data-session-id]')
     if (!row?.dataset.sessionId || !listRef.current) return
     const pointerId = event.pointerId
@@ -773,6 +780,8 @@ function WeekSessionList({
           <SessionRow
             session={session}
             kmh={kmh}
+            runs={runs}
+            linked={session.activityId ? (byId.get(session.activityId) ?? null) : null}
             lifted={drag?.id === session.id}
             onOpen={() => onOpen(session)}
             onComplete={(activityId) => onComplete(session, activityId)}
@@ -791,6 +800,8 @@ function WeekSessionList({
 function SessionRow({
   session,
   kmh,
+  runs,
+  linked,
   lifted = false,
   onOpen,
   onComplete,
@@ -800,6 +811,9 @@ function SessionRow({
 }: {
   session: PlannedSession
   kmh: number | null
+  /** Unlinked runs of this week, offered when the check is pressed. */
+  runs: Activity[]
+  linked: Activity | null
   lifted?: boolean
   onOpen: () => void
   onComplete: (activityId: string | null) => void
@@ -811,6 +825,7 @@ function SessionRow({
   const t = useT()
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [linking, setLinking] = useState(false)
   const zone = SESSION_CARD[session.tag]
   const totals = totalsText(session.blocks, session.tag, kmh)
   const done = session.status === 'done'
@@ -833,89 +848,154 @@ function SessionRow({
     }
   }, [menuOpen])
 
+  const pickRun = (activityId: string | null) => {
+    setLinking(false)
+    onComplete(activityId)
+  }
+
   return (
     <li data-session-id={session.id} className={`${menuOpen || lifted ? 'relative z-20' : ''} ${cancelled ? 'opacity-45' : ''}`}>
-      <div className={`relative flex items-center justify-between gap-3 rounded-2xl border-l-4 transition-all ${lifted ? 'scale-[0.98] opacity-60 shadow-sky' : ''} ${done ? 'border-l-emerald-500 bg-emerald-50/50' : zone.card}`}>
-        <button type="button" data-open onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left">
-          <span className="min-w-0">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wide ${cancelled ? 'line-through' : ''} ${zone.badge}`}>
-                {tagLabel(session.tag)}
+      <div className={`relative rounded-2xl border-l-4 transition-all ${lifted ? 'scale-[0.98] opacity-60 shadow-sky' : ''} ${done ? 'border-l-emerald-500 bg-emerald-50/50' : zone.card}`}>
+        <div className="flex items-center justify-between gap-3">
+          <button type="button" data-open onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left">
+            <span className="min-w-0">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wide ${cancelled ? 'line-through' : ''} ${zone.badge}`}>
+                  {tagLabel(session.tag)}
+                </span>
+                <span className={`text-sm font-extrabold transition-colors ${done ? 'text-slate-600 line-through decoration-emerald-400/80' : 'text-slate-900'}`}>{totals.time}</span>
+                {totals.distance && totals.distance !== '—' ? <span className="text-xs font-medium text-slate-400">{totals.distance}</span> : null}
+                {done ? <span className="text-[11px] font-semibold text-emerald-700">✓ {t('Completed')}</span> : null}
               </span>
-              <span className={`text-sm font-extrabold transition-colors ${done ? 'text-slate-600 line-through decoration-emerald-400/80' : 'text-slate-900'}`}>{totals.time}</span>
-              {totals.distance && totals.distance !== '—' ? <span className="text-xs font-medium text-slate-400">{totals.distance}</span> : null}
-              {done ? <span className="text-[11px] font-semibold text-emerald-700">✓ {t('Completed')}</span> : null}
+              {summary ? <span className="mt-1 block truncate font-mono text-[11px] text-slate-600">{summary}</span> : null}
             </span>
-            {summary ? <span className="mt-1 block truncate font-mono text-[11px] text-slate-600">{summary}</span> : null}
-          </span>
-          <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small className="ml-auto hidden w-24 shrink-0 sm:flex" />
-        </button>
-        <div ref={menuRef} className="flex shrink-0 items-center gap-1.5 py-3.5 pr-3.5">
-          <button
-            type="button"
-            aria-pressed={done}
-            aria-label={done ? t('Mark as not completed') : t('Mark as completed')}
-            title={done ? t('Completed session') : t('Mark as completed')}
-            onClick={() => (cancelled ? onRestore() : done ? onDetach() : onComplete(null))}
-            className={`flex h-8 w-8 items-center justify-center rounded-full transition-all active:scale-90 ${
-              done ? 'bg-emerald-500 text-white shadow-sm' : `border bg-white text-slate-400 shadow-sm hover:text-white ${zone.check}`
-            }`}
-          >
-            <CardCheckIcon />
+            <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small className="ml-auto hidden w-24 shrink-0 sm:flex" />
           </button>
-          <button
-            type="button"
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            aria-label={t('More options')}
-            onClick={() => setMenuOpen((open) => !open)}
-            className={`flex h-8 w-7 items-center justify-center rounded-full transition-colors ${menuOpen ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:bg-white/80 hover:text-slate-700'}`}
-          >
-            <CardMoreIcon />
-          </button>
-          {menuOpen ? (
-            <div role="menu" className="absolute right-3 top-12 z-30 w-40 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-xs shadow-lg shadow-sky-900/10">
-              {cancelled ? (
+          <div ref={menuRef} className="flex shrink-0 items-center gap-1.5 py-3.5 pr-3.5">
+            <button
+              type="button"
+              aria-pressed={done}
+              aria-expanded={linking}
+              aria-label={t('Link a run from this week')}
+              title={t('Link a run from this week')}
+              onClick={() => {
+                if (cancelled) {
+                  onRestore()
+                  return
+                }
+                setMenuOpen(false)
+                setLinking((open) => !open)
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition-all active:scale-90 ${
+                done ? 'bg-emerald-500 text-white shadow-sm' : `border bg-white text-slate-400 shadow-sm hover:text-white ${zone.check}`
+              }`}
+            >
+              <CardCheckIcon />
+            </button>
+            <button
+              type="button"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label={t('More options')}
+              onClick={() => {
+                setLinking(false)
+                setMenuOpen((open) => !open)
+              }}
+              className={`flex h-8 w-7 items-center justify-center rounded-full transition-colors ${menuOpen ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:bg-white/80 hover:text-slate-700'}`}
+            >
+              <CardMoreIcon />
+            </button>
+            {menuOpen ? (
+              <div role="menu" className="absolute right-3 top-12 z-30 w-48 rounded-2xl border border-slate-200/90 bg-white p-1.5 text-xs shadow-lg shadow-sky-900/10">
+                {cancelled ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onRestore()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-sky-50"
+                  >
+                    {t('Restore')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onOpen()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-sky-50"
+                  >
+                    <CardPencilIcon />
+                    <span>{t('Edit')}</span>
+                  </button>
+                )}
+                {done ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onDetach()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-sky-50"
+                  >
+                    <span>{session.activityId ? t('Detach from run') : t('Mark as planned')}</span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false)
-                    onRestore()
+                    onDelete()
                   }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-sky-50"
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition-colors hover:bg-rose-50"
                 >
-                  {t('Restore')}
+                  <CardTrashIcon />
+                  <span>{t('Delete')}</span>
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onOpen()
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-sky-50"
-                >
-                  <CardPencilIcon />
-                  <span>{t('Edit')}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false)
-                  onDelete()
-                }}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition-colors hover:bg-rose-50"
-              >
-                <CardTrashIcon />
-                <span>{t('Delete')}</span>
-              </button>
-            </div>
-          ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
+        {linking && !cancelled ? (
+          <div data-link className="border-t border-slate-200/70 px-3.5 pb-3 pt-2.5">
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">{t('Link a run from this week')}</p>
+            {linked ? (
+              <p className="mt-2 truncate text-xs font-semibold text-emerald-700">
+                {t('Linked: {name} · {distance} · {time}', {
+                  name: linked.name,
+                  distance: formatDistance(linked.distanceM),
+                  time: formatDuration(linked.movingSec),
+                })}
+              </p>
+            ) : null}
+            {runs.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-400">{t('No unlinked run this week.')}</p>
+            ) : (
+              <ul className="mt-1">
+                {runs.map((run) => (
+                  <li key={run.id}>
+                    <button type="button" onClick={() => pickRun(run.id)} className="flex w-full items-center gap-3 rounded-xl py-2 text-left hover:bg-white/70">
+                      <span className="w-10 shrink-0 text-xs font-semibold uppercase text-slate-400">{dayName(run.date)}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm text-slate-800">{run.name}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-slate-400">
+                        {formatDistance(run.distanceM)} · {formatDuration(run.movingSec)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" onClick={() => pickRun(null)} className="mt-1 text-xs font-semibold text-slate-400 hover:text-slate-900">
+              {t('Complete without an activity')}
+            </button>
+          </div>
+        ) : null}
       </div>
     </li>
   )
