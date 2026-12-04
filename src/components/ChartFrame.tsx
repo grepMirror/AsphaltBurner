@@ -25,7 +25,7 @@ export function ChartFrame({ label, children }: { label: string; children: (full
           type="button"
           onClick={() => setOpen(true)}
           aria-label={t('Show {label} fullscreen', { label })}
-          className="absolute bottom-1 right-1 z-10 grid h-9 w-9 place-items-center rounded-md bg-black/70 text-white/80 lg:hidden"
+          className="absolute bottom-1 right-1 z-10 grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sky-sm lg:hidden"
         >
           <Expand />
         </button>
@@ -73,17 +73,17 @@ function ChartStage({ label, onClose, children }: { label: string; onClose: () =
 
   const body = (
     <div className="flex h-full min-h-0 flex-col">
-      <p className="shrink-0 truncate pr-14 text-xs text-white/55">{label}</p>
+      <p className="shrink-0 truncate pr-14 text-xs text-slate-400">{label}</p>
       <div className="min-h-0 flex-1">{children()}</div>
     </div>
   )
 
   return (
-    <div ref={frameRef} role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 bg-[#05060a]">
+    <div ref={frameRef} role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 bg-canvas">
       <button
         type="button"
         onClick={onClose}
-        className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 rounded-md bg-white/10 px-3 py-2 text-sm text-white"
+        className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sky-sm"
       >
         {t('Close')}
       </button>

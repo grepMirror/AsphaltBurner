@@ -112,9 +112,7 @@ export const frLoad = {
   '{slope} bpm per km/h': '{slope}\u00a0bpm par km/h',
   'At {pace}/km: {bpm} bpm.': 'À {pace}/km\u00a0: {bpm}\u00a0bpm.',
   'At {pace}/km: {bpm} bpm before.': 'À {pace}/km\u00a0: {bpm}\u00a0bpm avant.',
-  'At {pace}/km: {bpm} bpm, same as before.': 'À {pace}/km\u00a0: {bpm}\u00a0bpm, comme avant.',
-  'At {pace}/km: {bpm} bpm, {diff} lower than before.': 'À {pace}/km\u00a0: {bpm}\u00a0bpm, {diff} de moins qu’avant.',
-  'At {pace}/km: {bpm} bpm, {diff} higher than before.': 'À {pace}/km\u00a0: {bpm}\u00a0bpm, {diff} de plus qu’avant.',
+  'At {pace}/km: today {now} bpm · old {before} bpm.': 'À {pace}/km\u00a0: aujourd’hui {now}\u00a0bpm · avant {before}\u00a0bpm.',
   '{now} samples now · {before} before': '{now} échantillons actuellement · {before} avant',
 
   // ---- Heart-rate time chart
@@ -218,10 +216,8 @@ export const frLoad = {
   'estimated critical speed': 'vitesse critique estimée',
   'At {distance} the {anchor} implies {pace}/km.': 'À {distance}, le record de {anchor} implique {pace}/km.',
   'Envelope {low}–{high}/km': 'Enveloppe {low}–{high}/km',
-  'Matches the anchor’s level.': 'Au niveau de l’ancrage.',
   'This record draws the curve.': 'Ce record trace la courbe.',
-  '{delta} s/km slower than the {anchor} implies.': '{delta}\u00a0s/km plus lent que ne le prévoit le record de {anchor}.',
-  '{delta} s/km faster than the {anchor} implies.': '{delta}\u00a0s/km plus rapide que ne le prévoit le record de {anchor}.',
+  'Record {pace}/km · implied {implied}/km.': 'Record {pace}/km · prévu {implied}/km.',
   'Outside the envelope': 'Hors de l’enveloppe',
   'Inside the envelope': 'Dans l’enveloppe',
   'No heart rate': 'Pas de FC',

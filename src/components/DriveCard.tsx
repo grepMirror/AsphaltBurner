@@ -12,21 +12,21 @@ export const DRIVE_LABEL: Record<DriveStatus, Key> = {
 }
 
 export const DRIVE_TONE: Record<DriveStatus, string> = {
-  off: 'text-white/45',
-  syncing: 'text-sky-200',
-  saved: 'text-emerald-300',
-  readonly: 'text-amber-200',
-  signin: 'text-amber-200',
-  error: 'text-red-200',
+  off: 'text-slate-400',
+  syncing: 'text-sky-700',
+  saved: 'text-emerald-600',
+  readonly: 'text-amber-700',
+  signin: 'text-amber-700',
+  error: 'text-rose-600',
 }
 
 /** DOM id of the Drive card, so the header badge can open the profile popup on it. */
 export const DRIVE_CONNECTOR_ID = 'drive-connector'
 
 const BUTTON = 'rounded-md border px-3 py-2 text-sm disabled:opacity-50'
-const PRIMARY = `${BUTTON} border-sky-300/40 bg-sky-400/10 text-sky-100`
-const QUIET = `${BUTTON} border-white/15 text-white/70 hover:text-white`
-const ICON = 'grid h-9 w-9 place-items-center rounded-md border border-sky-300/40 bg-sky-400/10 text-sky-100 disabled:opacity-50'
+const PRIMARY = `${BUTTON} border-sky-200 bg-sky-50 text-sky-700 hover:border-sky-400`
+const QUIET = `${BUTTON} border-slate-200 bg-white text-slate-500 hover:text-slate-900`
+const ICON = 'grid h-9 w-9 place-items-center rounded-md border border-sky-200 bg-sky-50 text-sky-600 disabled:opacity-50'
 
 /** Google Drive of the active profile. Signed out it only offers sign-in; signed in it syncs the profile. */
 export function DriveCard() {
@@ -35,16 +35,16 @@ export function DriveCard() {
   const { linked, status, message, signedIn } = drive
   const busy = status === 'syncing'
   const label = !signedIn ? t('Not connected') : linked ? t(DRIVE_LABEL[status]) : t('Connected')
-  const tone = !signedIn ? 'text-white/45' : linked ? DRIVE_TONE[status] : 'text-emerald-300'
+  const tone = !signedIn ? 'text-slate-400' : linked ? DRIVE_TONE[status] : 'text-emerald-600'
 
   if (!drive.configured) {
     return (
-      <section id={DRIVE_CONNECTOR_ID} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+      <section id={DRIVE_CONNECTOR_ID} className="rounded-xl border border-slate-200 bg-white p-4">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <DriveIcon />
           Google Drive
         </h3>
-        <p className="mt-1 text-xs text-white/55">
+        <p className="mt-1 text-xs text-slate-500">
           {t('Not set up on this build. It needs VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_API_KEY and VITE_GOOGLE_APP_ID.')}
         </p>
       </section>
@@ -52,16 +52,16 @@ export function DriveCard() {
   }
 
   return (
-    <section id={DRIVE_CONNECTOR_ID} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+    <section id={DRIVE_CONNECTOR_ID} className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <DriveIcon />
           Google Drive
         </h3>
         <span className={`text-xs ${tone}`}>{label}</span>
       </div>
-      {signedIn && drive.email ? <p className="mt-1 truncate text-xs text-white/70">{drive.email}</p> : null}
-      {drive.archiveHint ? <p className="mt-2 text-xs text-amber-200">{drive.archiveHint}</p> : null}
+      {signedIn && drive.email ? <p className="mt-1 truncate text-xs text-slate-500">{drive.email}</p> : null}
+      {drive.archiveHint ? <p className="mt-2 text-xs text-amber-700">{drive.archiveHint}</p> : null}
 
       {!signedIn ? (
         <div className="mt-3">
@@ -73,21 +73,21 @@ export function DriveCard() {
         <div className="mt-3 space-y-2">
           {linked ? (
             <>
-              <p className="text-xs text-white/70">{t('Folder: {name}', { name: linked.folderName ?? t('not shown') })}</p>
-              <p className="text-xs text-white/70">
+              <p className="text-xs text-slate-500">{t('Folder: {name}', { name: linked.folderName ?? t('not shown') })}</p>
+              <p className="text-xs text-slate-500">
                 {t('Last sync: {when}', {
                   when: linked.lastSyncAt ? fmtDate(linked.lastSyncAt, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : t('never'),
                 })}
               </p>
-              <p className="text-xs text-white/70">
+              <p className="text-xs text-slate-500">
                 {linked.archiveId ? t('Archive: backed up in Drive') : t('Archive: not backed up')}
               </p>
               {linked.canEdit ? null : (
-                <p className="text-xs text-amber-200">{t('You have view access to this file. Your changes stay on this device.')}</p>
+                <p className="text-xs text-amber-700">{t('You have view access to this file. Your changes stay on this device.')}</p>
               )}
             </>
           ) : (
-            <p className="text-xs text-white/70">
+            <p className="text-xs text-slate-500">
               {t('To load existing data, choose both your profile file and your archive in the Drive chooser.')}
             </p>
           )}
@@ -131,7 +131,7 @@ export function DriveCard() {
       )}
 
       {message ? (
-        <p className={`mt-2 text-xs ${status === 'error' || status === 'signin' ? 'text-red-200' : 'text-white/70'}`}>{message}</p>
+        <p className={`mt-2 text-xs ${status === 'error' || status === 'signin' ? 'text-rose-600' : 'text-slate-500'}`}>{message}</p>
       ) : null}
     </section>
   )

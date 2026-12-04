@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type TouchEvent } from 'react'
-import { PAGE_INNER } from './layout'
 import { SportIcon } from './SportIcon'
 import type { DayCell, MonthCalendar as MonthModel } from '../lib/calendar'
 import { HARD_SHARE, MEDIUM_SHARE } from '../lib/intensity'
@@ -16,13 +15,15 @@ type MonthCalendarProps = {
   onToggleSport: (sport: Sport) => void
   selectedKey: string | null
   actions?: ReactNode
+  /** Detail panel aligned with the calendar board (not the month title). */
+  rail?: ReactNode
   onPrev: () => void
   onNext: () => void
   onToday: () => void
   onSelectDay: (day: DayCell) => void
 }
 
-export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actions, onPrev, onNext, onToday, onSelectDay }: MonthCalendarProps) {
+export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actions, rail, onPrev, onNext, onToday, onSelectDay }: MonthCalendarProps) {
   const t = useT()
   const [showTotals, setShowTotals] = useState(loadWeekTotals)
   const toggleTotals = () => {
@@ -69,22 +70,22 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
   const monthName = titleParts ? titleParts[1] : model.title
   const year = titleParts ? titleParts[2] : ''
   return (
-    <div className={`${PAGE_INNER} flex flex-col gap-4 sm:gap-7`}>
+    <div className="flex flex-col gap-4 sm:gap-7">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:items-end sm:gap-5">
         <h1 className="font-display text-2xl font-semibold leading-none tracking-tight sm:text-[44px]">
           {monthName}
-          {year ? <span className="ml-2 font-medium text-white/35">{year}</span> : null}
+          {year ? <span className="ml-2 font-medium text-slate-400">{year}</span> : null}
         </h1>
         <div className="flex items-center gap-2">
           {actions}
-          <div role="group" aria-label={t('Change month')} className="flex items-center rounded-full border border-[#262C3B] bg-[#12161E] p-0.5">
-            <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-[#E8EAF0] sm:h-11 sm:w-11" onClick={goPrev} aria-label={t('Previous month')}>
+          <div role="group" aria-label={t('Change month')} className="flex items-center rounded-full border border-slate-200 bg-slate-50 p-0.5">
+            <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-slate-700 sm:h-11 sm:w-11" onClick={goPrev} aria-label={t('Previous month')}>
               <Chevron direction="left" />
             </button>
-            <button type="button" className="cal-btn h-9 rounded-full px-2.5 text-sm font-semibold text-[#E8EAF0] sm:h-11 sm:px-5" onClick={goToday}>
+            <button type="button" className="cal-btn h-9 rounded-full px-2.5 text-sm font-semibold text-slate-700 sm:h-11 sm:px-5" onClick={goToday}>
               {t('Today')}
             </button>
-            <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-[#E8EAF0] sm:h-11 sm:w-11" onClick={goNext} aria-label={t('Next month')}>
+            <button type="button" className="cal-btn grid h-9 w-9 place-items-center rounded-full p-0 text-slate-700 sm:h-11 sm:w-11" onClick={goNext} aria-label={t('Next month')}>
               <Chevron direction="right" />
             </button>
           </div>
@@ -94,7 +95,7 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
       <dl className="flex flex-wrap items-baseline justify-center gap-x-6 gap-y-3 text-center sm:justify-start sm:text-left">
         {model.tiles.map((tile) => (
           <div key={tile.label} className="flex flex-col">
-            <dt className="text-[10px] uppercase tracking-[0.12em] text-[#9AA3B5]">{tile.label}</dt>
+            <dt className="text-[10px] uppercase tracking-[0.12em] text-slate-400">{tile.label}</dt>
             <dd className="cal-num text-base font-semibold tabular-nums">
               {tile.value}
               {tile.unit ? ` ${tile.unit}` : ''}
@@ -103,62 +104,72 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
         ))}
       </dl>
 
-      <div
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-        onTouchCancel={() => (touchStart.current = null)}
-        className={`cal-board cal-pad touch-pan-y flex flex-col gap-3 rounded-[22px] border border-[#1E2330] bg-[#10131A] p-[22px] sm:gap-[18px] ${showTotals ? '' : 'is-totals-hidden'}`}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            aria-pressed={showTotals}
-            onClick={toggleTotals}
-            title={t('Weeks run Monday to Sunday. Week totals include days from neighbouring months. Month totals do not.')}
-            className={`flex items-center rounded-md px-2.5 py-1.5 text-xs sm:py-1 ${showTotals ? 'bg-sky-400/20 text-sky-200' : 'bg-white/5 text-white/55'}`}
-          >
-            {t('Week totals')}
-          </button>
-          <SportFilter sports={sports} onToggle={onToggleSport} />
-        </div>
-
-        <div className="cal-weekhead">
-          <div className="cal-days">
-            {Array.from({ length: 7 }, (_, index) => weekdayName(index, 'short')).map((day) => (
-              <span key={day} className="pl-1 text-[11px] font-medium sm:text-xs uppercase tracking-[0.06em] text-[#9AA3B5]">
-                {day}
-              </span>
-            ))}
+      <div className={rail ? 'home-layout' : undefined}>
+        <div
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+          onTouchCancel={() => (touchStart.current = null)}
+          className={`cal-board cal-pad touch-pan-y flex flex-col gap-3 rounded-[18px] border border-slate-200/80 bg-white p-[22px] shadow-sky-sm sm:gap-[18px] ${showTotals ? '' : 'is-totals-hidden'}`}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              aria-pressed={showTotals}
+              onClick={toggleTotals}
+              title={t('Weeks run Monday to Sunday. Week totals include days from neighbouring months. Month totals do not.')}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors duration-[180ms] ${
+                showTotals
+                  ? 'border-sky-200 bg-sky-50 text-sky-700 shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-500 hover:border-sky-200 hover:text-sky-600'
+              }`}
+            >
+              {showTotals ? <ChipCheck /> : <ChipDot />}
+              {t('Week totals')}
+            </button>
+            <SportFilter sports={sports} onToggle={onToggleSport} />
           </div>
-          {showTotals ? <span /> : null}
-        </div>
 
-        <div key={model.title} className={`flex flex-col gap-2.5 ${slide ? `cal-slide-${slide}` : ''}`}>
-          {model.weeks.map((week) => (
-            <div key={week.id} className="cal-week">
-              <div className="cal-days">
-                {week.days.map((day) => (
-                  <DayCellView key={day.key} day={day} selected={day.key === selectedKey} onSelect={() => onSelectDay(day)} />
-                ))}
-              </div>
-              {showTotals ? <div className="flex flex-col justify-center gap-3 rounded-[14px] border bg-[#12161E] px-4 py-3.5" style={{ borderColor: week.border }}>
-                <div className="grid grid-cols-4 gap-2">
-                  {week.metrics.map((metric) => (
-                    <div key={metric.label} className="flex min-w-0 flex-col items-center gap-1 text-center">
-                      <div className="flex items-baseline justify-center gap-0.5">
-                        <span className="cal-num text-lg font-semibold leading-tight tabular-nums">{metric.value}</span>
-                        {metric.unit ? <span className="text-[11px] text-[#9AA3B5]">{metric.unit}</span> : null}
-                      </div>
-                      <span className="text-[11px] text-[#9AA3B5]">{metric.label}</span>
-                    </div>
+          <div className="cal-weekhead">
+            <div className="cal-days">
+              {Array.from({ length: 7 }, (_, index) => weekdayName(index, 'short')).map((day) => (
+                <span key={day} className="pl-1 text-[11px] font-medium sm:text-xs uppercase tracking-[0.06em] text-slate-400">
+                  {day}
+                </span>
+              ))}
+            </div>
+            {showTotals ? <span /> : null}
+          </div>
+
+          <div key={model.title} className={`flex flex-col gap-2.5 ${slide ? `cal-slide-${slide}` : ''}`}>
+            {model.weeks.map((week) => (
+              <div key={week.id} className="cal-week">
+                <div className="cal-days">
+                  {week.days.map((day) => (
+                    <DayCellView key={day.key} day={day} selected={day.key === selectedKey} onSelect={() => onSelectDay(day)} />
                   ))}
                 </div>
-              </div> : null}
-            </div>
-          ))}
-        </div>
+                {showTotals ? (
+                  <div className="flex flex-col justify-center gap-3 rounded-[14px] border bg-breeze px-4 py-3.5" style={{ borderColor: week.border }}>
+                    <div className="grid grid-cols-4 gap-2">
+                      {week.metrics.map((metric) => (
+                        <div key={metric.label} className="flex min-w-0 flex-col items-center gap-1 text-center">
+                          <div className="flex items-baseline justify-center gap-0.5">
+                            <span className="cal-num text-lg font-semibold leading-tight tabular-nums">{metric.value}</span>
+                            {metric.unit ? <span className="text-[11px] text-slate-400">{metric.unit}</span> : null}
+                          </div>
+                          <span className="text-[11px] text-slate-400">{metric.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
 
-        <Legend items={model.legend} />
+          <Legend items={model.legend} />
+        </div>
+        {rail ? <aside className="right-rail flex flex-col gap-4 lg:sticky lg:top-[4.5rem]">{rail}</aside> : null}
       </div>
     </div>
   )
@@ -202,7 +213,7 @@ function Legend({ items }: { items: MonthModel['legend'] }) {
         aria-controls={cardId}
         aria-label={t('Legend: how days are rated')}
         onClick={() => setOpen((current) => !current)}
-        className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl px-2 py-1 text-xs hover:bg-white/5 sm:gap-x-5 sm:text-[13px] ${open ? 'bg-white/10' : ''}`}
+        className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl px-2 py-1 text-xs hover:bg-white/5 sm:gap-x-5 sm:text-[13px] ${open ? 'bg-sky-50' : ''}`}
       >
         {items.map((item) => (
           <span key={item.id} className="flex items-center gap-1.5 sm:gap-2">
@@ -215,17 +226,17 @@ function Legend({ items }: { items: MonthModel['legend'] }) {
           </span>
         ))}
         <span className="flex items-center gap-1.5 sm:gap-2">
-          <span className="h-5 w-[30px] rounded-md border border-[#262C3B] bg-[#171B24]" />
+          <span className="h-5 w-[30px] rounded-md border border-slate-200 bg-slate-100" />
           <span className="font-semibold">{t('Rest')}</span>
         </span>
       </button>
       {open ? (
-        <div id={cardId} role="note" className="absolute bottom-full left-1/2 z-30 mb-2 w-full max-w-xs -translate-x-1/2 rounded-xl border border-[#2A3140] bg-[#0B0E14] p-3 text-xs leading-relaxed text-white/70 shadow-xl">
-          <p className="text-[13px] font-semibold text-[#E8EAF0]">{t('How days are rated')}</p>
+        <div id={cardId} role="note" className="absolute bottom-full left-1/2 z-30 mb-2 w-full max-w-xs -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-500 shadow-sky">
+          <p className="text-[13px] font-semibold text-slate-900">{t('How days are rated')}</p>
           <p className="mt-1">
             {t('From the time spent in your heart-rate zones. Hard: at least {hard}% in zones 4–5. Medium: at least {medium}% in zone 3 or above. Easy: the rest. With several sessions, the hardest sets the day.', { hard: pct(HARD_SHARE), medium: pct(MEDIUM_SHARE) })}
           </p>
-          <p className="mt-2 text-white/55">{t('The zones are set in the Profile page.')}</p>
+          <p className="mt-2 text-slate-400">{t('The zones are set in the Profile page.')}</p>
         </div>
       ) : null}
     </div>
@@ -234,8 +245,15 @@ function Legend({ items }: { items: MonthModel['legend'] }) {
 
 function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: boolean; onSelect: () => void }) {
   const t = useT()
-  const ring = selected ? 'inset 0 0 0 2px #E8EAF0' : day.ring
-  const style = { background: day.bg, color: day.fg, boxShadow: ring }
+  const hasSession = day.sessions.length > 0
+  const depth = hasSession && day.accent ? `2px 3px 0 0 ${day.accent}` : undefined
+  const ring = selected ? 'inset 0 0 0 2px #0EA5E9' : day.ring === 'none' ? undefined : day.ring
+  const style = {
+    background: day.bg,
+    color: day.fg,
+    boxShadow: [ring, depth].filter(Boolean).join(', ') || undefined,
+    borderLeft: hasSession && day.accent ? `2px solid ${day.accent}` : undefined,
+  }
   const body = (
     <>
       <div className="cal-head flex items-start justify-between gap-1">
@@ -264,7 +282,7 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
     </>
   )
 
-  if (day.sessions.length === 0) {
+  if (!hasSession) {
     return (
       <div className="cal-cell" title={day.tip} style={style}>
         {body}
@@ -273,10 +291,22 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
   }
 
   return (
-    <button type="button" className="cal-cell" title={day.tip} aria-pressed={selected} aria-label={day.tip} onClick={onSelect} style={style}>
+    <button type="button" className="cal-cell cal-cell-session" title={day.tip} aria-pressed={selected} aria-label={day.tip} onClick={onSelect} style={style}>
       {body}
     </button>
   )
+}
+
+function ChipCheck() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 6.2 4.8 8.5 9.5 3.5" />
+    </svg>
+  )
+}
+
+function ChipDot() {
+  return <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current opacity-40" />
 }
 
 function SportFilter({ sports, onToggle }: { sports: Set<Sport>; onToggle: (sport: Sport) => void }) {
@@ -308,7 +338,7 @@ function SportFilter({ sports, onToggle }: { sports: Set<Sport>; onToggle: (spor
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        className={`cal-btn flex h-10 items-center sm:h-11 gap-2 rounded-xl border px-3 text-sm font-semibold ${open ? 'border-[#E8EAF0] bg-[#1C2231] text-[#E8EAF0]' : 'border-[#262C3B] bg-[#12161E] text-[#E8EAF0]'}`}
+        className={`cal-btn flex h-10 items-center sm:h-11 gap-2 rounded-xl border px-3 text-sm font-semibold ${open ? 'border-sky-500 bg-sky-50 text-sky-700' : 'border-slate-200 bg-white text-slate-700'}`}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={t('Filter activities, {summary}', { summary })}
@@ -322,7 +352,7 @@ function SportFilter({ sports, onToggle }: { sports: Set<Sport>; onToggle: (spor
         </span>
       </button>
       {open ? (
-        <div role="dialog" aria-label={t('Activities')} className="absolute right-0 z-30 mt-2 w-56 rounded-2xl border border-[#262C3B] bg-[#12161E] p-2 shadow-xl">
+        <div role="dialog" aria-label={t('Activities')} className="absolute right-0 z-30 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-sky">
           {SPORTS.map((sport) => {
             const on = sports.has(sport)
             return (
@@ -331,11 +361,11 @@ function SportFilter({ sports, onToggle }: { sports: Set<Sport>; onToggle: (spor
                 type="button"
                 aria-pressed={on}
                 onClick={() => onToggle(sport)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${on ? 'bg-white/[0.06]' : 'text-[#9AA3B5]'}`}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ${on ? 'bg-sky-50 text-sky-700' : 'text-slate-400'}`}
               >
                 <SportIcon sport={sport} className="h-5 w-5" />
                 <span className="flex-1 font-semibold">{sport === 'other' ? t('Others') : t(SPORT_LABEL[sport])}</span>
-                <span className={`grid h-5 w-5 place-items-center rounded-md border ${on ? 'border-[#E8EAF0] bg-[#E8EAF0] text-[#0B0D12]' : 'border-[#3A4150]'}`}>
+                <span className={`grid h-5 w-5 place-items-center rounded-md border ${on ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300'}`}>
                   {on ? <Check /> : null}
                 </span>
               </button>

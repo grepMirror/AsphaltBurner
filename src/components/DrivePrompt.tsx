@@ -195,17 +195,17 @@ export function DrivePrompt() {
 
   return (
     <Modal title={title} icon={<DriveIcon size={22} />} onClose={() => void drive.answer('cancel')}>
-      <p className="mb-4 text-sm leading-relaxed text-[#C5CAD3]">{intro}</p>
+      <p className="mb-4 text-sm leading-relaxed text-slate-600">{intro}</p>
       <div className="flex flex-col gap-2.5">
         {options.map((option) => (
           <button
             key={option.choice}
             type="button"
             onClick={() => void drive.answer(option.choice)}
-            className={`rounded-xl border px-4 py-3 text-left hover:border-[#4A5264] ${option.primary ? 'border-sky-300/40 bg-sky-400/10' : 'border-[#262C3B] bg-[#12161E]'}`}
+            className={`rounded-xl border px-4 py-3 text-left hover:border-[#4A5264] ${option.primary ? 'border-sky-300/40 bg-sky-400/10' : 'border-[#262C3B] bg-white'}`}
           >
-            <span className="block text-sm font-semibold text-[#E8EAF0]">{option.title}</span>
-            {option.text ? <span className="mt-1 block text-xs leading-relaxed text-[#9AA3B5]">{option.text}</span> : null}
+            <span className="block text-sm font-semibold text-slate-900">{option.title}</span>
+            {option.text ? <span className="mt-1 block text-xs leading-relaxed text-slate-400">{option.text}</span> : null}
           </button>
         ))}
       </div>

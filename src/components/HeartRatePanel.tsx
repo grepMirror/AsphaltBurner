@@ -73,7 +73,7 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
   return (
     <div>
       <div className="flex items-center gap-2">
-        <span className="shrink-0 text-xs text-white/55">{t('Intensity zones :')}</span>
+        <span className="shrink-0 text-xs text-slate-500">{t('Intensity zones :')}</span>
         <Segment
           label={t('Intensity')}
           value={method}
@@ -104,7 +104,7 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
       <div className="mt-3 grid grid-cols-4 gap-1.5">
         {zoneDraft.map((value, index) => (
           <label key={DEFAULT_ZONES[index]} className="text-center">
-            <span className="mb-1 flex items-center justify-center gap-1 text-[10px] text-white/50">
+            <span className="mb-1 flex items-center justify-center gap-1 text-[10px] text-slate-400">
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: ZONE_COLORS[index] }} />
               Z{index + 1}
             </span>
@@ -120,7 +120,7 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
               onKeyDown={(event) => {
                 if (event.key === 'Enter') event.currentTarget.blur()
               }}
-              className="w-full rounded-md border border-white/15 bg-black px-1 py-1.5 text-center text-sm tabular-nums text-white outline-none focus:border-white/40"
+              className="w-full rounded-md border border-slate-200 bg-white px-1 py-1.5 text-center text-sm tabular-nums text-slate-900 outline-none focus:border-sky-400"
             />
           </label>
         ))}
@@ -130,7 +130,7 @@ export function HeartRatePanel({ values, onChange }: { values: HeartRateValues; 
           <span key={color} style={{ width: `${((edges[index + 1] - edges[index]) / Math.max(1, edges[edges.length - 1] - edges[0])) * 100}%`, background: color }} />
         ))}
       </div>
-      <div className="mt-1 flex text-[10px] tabular-nums text-white/40" aria-hidden>
+      <div className="mt-1 flex text-[10px] tabular-nums text-slate-400" aria-hidden>
         {edges.slice(1).map((edge, index) => (
           <span key={`${edge}-${index}`} className="min-w-0 text-right" style={{ width: `${((edges[index + 1] - edges[index]) / Math.max(1, edges[edges.length - 1] - edges[0])) * 100}%` }}>
             {edge}
@@ -161,13 +161,13 @@ function BpmField({
   onCommit: () => void
 }) {
   return (
-    <label title={hint} className="group relative flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-white/[0.04] px-2 py-2">
+    <label title={hint} className="group relative flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-sky-50 px-2 py-2">
       {hint ? (
-        <span className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden whitespace-nowrap rounded bg-black px-1.5 py-0.5 text-[10px] text-white group-hover:block">
+        <span className="pointer-events-none absolute right-0 top-full z-10 mt-1 hidden whitespace-nowrap rounded bg-white px-1.5 py-0.5 text-[10px] text-slate-900 group-hover:block">
           {hint}
         </span>
       ) : null}
-      <span className="text-white/55">{icon}</span>
+      <span className="text-slate-500">{icon}</span>
       <input
         type="number"
         min={min}
@@ -180,7 +180,7 @@ function BpmField({
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
-        className="w-full bg-transparent text-sm tabular-nums text-white outline-none"
+        className="w-full bg-transparent text-sm tabular-nums text-slate-900 outline-none"
       />
     </label>
   )
@@ -195,7 +195,7 @@ function KarvonenToggle({ open, onToggle }: { open: boolean; onToggle: () => voi
       aria-label={t('Karvonen method')}
       aria-expanded={open}
       onClick={onToggle}
-      className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full ring-1 ring-inset ${open ? 'text-sky-200 ring-sky-300/50' : 'text-white/50 ring-white/25 hover:text-white/80'}`}
+      className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full ring-1 ring-inset ${open ? 'text-sky-700 ring-sky-400' : 'text-slate-400 ring-slate-300 hover:text-slate-700'}`}
     >
       <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
         <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />
@@ -210,8 +210,8 @@ function KarvonenToggle({ open, onToggle }: { open: boolean; onToggle: () => voi
 function KarvonenNote() {
   const t = useT()
   return (
-    <div className="mt-3 rounded-lg border border-white/15 bg-white/[0.03] p-3 text-left text-xs leading-relaxed text-white/70">
-      <p className="font-medium text-white/85">{t('Target HR = resting HR + % × (max HR − resting HR)')}</p>
+    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-left text-xs leading-relaxed text-slate-500">
+      <p className="font-medium text-slate-800">{t('Target HR = resting HR + % × (max HR − resting HR)')}</p>
       <ul className="mt-2 space-y-1.5">
         <li>
           {t(

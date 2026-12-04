@@ -13,6 +13,8 @@ export type DayCell = {
   isToday: boolean
   bg: string
   fg: string
+  /** Soft left-edge tint for session cards; empty on rest days. */
+  accent: string
   ring: string
   bars: [number, number, number] | null
   sports: Sport[]
@@ -176,9 +178,10 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
           day: date.getDate(),
           inMonth,
           isToday,
-          bg: live ? '#171B24' : '#0F1218',
-          fg: live ? '#9AA3B5' : '#7D8699',
-          ring: isToday ? 'inset 0 0 0 2px #E8EAF0' : live ? 'none' : 'inset 0 0 0 1px #1E2330',
+          bg: live ? '#F8FAFC' : '#FCFCFD',
+          fg: live ? '#64748B' : '#94A3B8',
+          accent: '',
+          ring: isToday ? 'inset 0 0 0 2px #0EA5E9' : live ? 'none' : 'inset 0 0 0 1px #E2E8F0',
           bars: null,
           sports: [],
           km: '',
@@ -216,9 +219,10 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
         day: date.getDate(),
         inMonth,
         isToday,
-        bg: palette ? palette.bg : '#2A3140',
-        fg: palette ? palette.fg : '#E8EAF0',
-        ring: isToday ? 'inset 0 0 0 2px #E8EAF0' : 'none',
+        bg: palette ? palette.bg : '#F1F5F9',
+        fg: palette ? palette.fg : '#334155',
+        accent: palette ? palette.accent : '#CBD5E1',
+        ring: isToday ? 'inset 0 0 0 2px #0EA5E9' : 'none',
         bars: palette ? palette.bars : null,
         sports,
         km,
@@ -236,7 +240,7 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
       label: t('W{week}', { week: isoWeekNumber(monday) }),
       range: rangeLabel(monday, sunday),
       isCurrent,
-      border: isCurrent ? '#E8EAF0' : '#1E2330',
+      border: isCurrent ? '#0EA5E9' : '#E2E8F0',
       metrics: [
         { label: t('Time'), value: started ? formatHm(week.seconds) : '—', unit: '' },
         { label: t('Distance'), value: started ? num(week.meters / 1000, 1) : '—', unit: started ? 'km' : '' },

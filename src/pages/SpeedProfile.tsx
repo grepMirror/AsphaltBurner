@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
-import { GRID, TICK } from '../components/chartChrome'
+import {
+  CRITICAL_LABEL,
+  CRITICAL_LINE,
+  CROSSHAIR,
+  DOT_INK,
+  DOT_STROKE,
+  GRID,
+  GRID_DASH,
+  TICK,
+} from '../components/chartChrome'
 import { ChartFrame } from '../components/ChartFrame'
 import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
@@ -23,16 +32,16 @@ import type { Activity } from '../types'
 type Front = 'records' | 'efforts'
 
 const CLASS_COLOR: Record<DistanceClass, string> = {
-  short: '#fb7185',
-  intermediate: '#f9a8d4',
-  long: '#fda4af',
-  veryLong: '#d6d3d1',
+  short: '#FB7185',
+  intermediate: '#F9A8D4',
+  long: '#FDA4AF',
+  veryLong: '#CBD5E1',
 }
-const CURVE = '#7dd3fc'
-const FAST = '#15803d'
-const SLOW = '#9f1239'
-const AMBER = '#fbbf24'
-const EFFORT = '#e0a045'
+const CURVE = '#0EA5E9'
+const FAST = '#34D399'
+const SLOW = '#F472B6'
+const AMBER = '#FBBF24'
+const EFFORT = '#F59E0B'
 
 const STREAM_LIMIT = 'Best efforts are read from run streams only. A session keeps at most 360 points. A gap over 3 minutes breaks the effort, and so does a speed above 47.7 km/h (Usain Bolt’s top speed + 3 km/h); the two sides are never joined. Stops stay in the effort, so their time counts. One unbroken piece can count for 5 km within 100 m, or for 10 km and longer within 200 m, at the pace that piece was actually run. 1 km stays exact. A pace faster than 2:20/km or slower than 15:00/km is dropped. Heart rate outside 40–230 bpm is ignored, and a missing heart rate is not stored as zero.'
 
@@ -47,7 +56,7 @@ export function SpeedProfile({ ready, activities }: { ready: boolean; activities
   const five = model?.records.find((record) => record.meters === 5000)
   const anchor = chosen ?? five ?? (model ? strongestRecord(model.records) : null)
   const rows = useMemo(() => (model && anchor ? curveRows(model.records, anchor) : []), [model, anchor])
-  if (!model) return <p className="py-10 text-sm text-white/55">{t('Loading saved sessions…')}</p>
+  if (!model) return <p className="py-10 text-sm text-slate-500">{t('Loading saved sessions…')}</p>
 
   const recordsCard = (compact = false) => (
     <RecordsCard records={model.records} rows={rows} anchor={anchor} critical={model.critical} compact={compact} onPick={compact ? undefined : setPicked} />
@@ -57,7 +66,7 @@ export function SpeedProfile({ ready, activities }: { ready: boolean; activities
   return (
     <div className="grid items-start gap-4 pt-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
       <div className="min-w-0">{front === 'records' ? recordsCard() : effortsCard()}</div>
-      <div className="relative min-w-0 rounded-xl border border-white/10 bg-white/[0.03] p-3 hover:border-white/30">
+      <div className="relative min-w-0 rounded-[18px] border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(14,165,233,0.06)] p-3 hover:border-sky-300">
         <button
           type="button"
           onClick={() => setFront((current) => (current === 'records' ? 'efforts' : 'records'))}
@@ -90,11 +99,11 @@ function RecordsCard({
   const xDomain = meterDomain(rows)
 
   return (
-    <section className={compact ? '' : 'rounded-xl border border-white/10 bg-white/[0.03] p-4'}>
+    <section className={compact ? '' : 'rounded-[18px] border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(14,165,233,0.06)] p-4'}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>{t('How coherent are your records')}</h2>
-          <p className={`${compact ? 'mt-0.5 text-[11px]' : 'mt-1 text-xs'} text-white/70`}>
+          <p className={`${compact ? 'mt-0.5 text-[11px]' : 'mt-1 text-xs'} text-slate-600`}>
             {critical ? t('Critical speed = {pace}/km', { pace: formatPace(critical.pace) }) : t('Critical speed not estimated')}
           </p>
         </div>
@@ -121,7 +130,7 @@ function RecordsCard({
         </ChartNote>
       </div>
       {!compact && anchor ? (
-        <p className="mt-1 text-xs text-white/45">
+        <p className="mt-1 text-xs text-slate-400">
           {t('Your records placed on the curve one of them implies · {anchor} anchor · {records}', {
             anchor: anchor.label,
             records: plural(records.length, '{count} record', '{count} records'),
@@ -130,7 +139,7 @@ function RecordsCard({
       ) : null}
       {!compact && onPick && records.length > 0 ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-white/45">{t('Anchor')}</span>
+          <span className="text-xs text-slate-400">{t('Anchor')}</span>
           <Segment
             label={t('Anchor')}
             value={String(anchor?.meters ?? records[0].meters)}
@@ -139,7 +148,7 @@ function RecordsCard({
           />
         </div>
       ) : null}
-      {records.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No distance records yet. A run needs a stream that covers 1 km without a gap over 3 minutes.')}</p> : null}
+      {records.length === 0 ? <p className="mt-6 text-sm text-slate-400">{t('No distance records yet. A run needs a stream that covers 1 km without a gap over 3 minutes.')}</p> : null}
       {rows.length > 0 && anchor && compact ? (
         <div className="mt-2 h-36">
           <RecordsChart rows={rows} yDomain={yDomain} xDomain={xDomain} />
@@ -177,14 +186,14 @@ function RecordsChart({
     <div role="group" aria-label={t('How coherent are your records')} className="h-full">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={rows} margin={{ top: tip ? 16 : 4, right: tip ? 36 : 8, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke={GRID} />
+          <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           <XAxis dataKey="meters" type="number" domain={xDomain} ticks={ticks} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={8} tickFormatter={(value: number) => distanceLabel(value)} padding={{ right: 8 }} />
           <YAxis width={40} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatPace(value)} />
-          {tip && anchorLabel ? <Tooltip content={(props) => <RecordTip {...props} anchorLabel={anchorLabel} />} cursor={{ stroke: 'rgba(255,255,255,0.35)' }} /> : null}
+          {tip && anchorLabel ? <Tooltip content={(props) => <RecordTip {...props} anchorLabel={anchorLabel} />} cursor={CROSSHAIR} /> : null}
           <Area dataKey="low" stackId="band" stroke="none" fill="transparent" isAnimationActive={false} legendType="none" tooltipType="none" />
-          <Area dataKey="fastGap" stackId="band" stroke="none" fill={FAST} fillOpacity={0.55} isAnimationActive={false} legendType="none" tooltipType="none" />
-          <Area dataKey="slowGap" stackId="band" stroke="none" fill={SLOW} fillOpacity={0.45} isAnimationActive={false} legendType="none" tooltipType="none" />
-          <Line dataKey="curve" type="linear" stroke={CURVE} strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} legendType="none" />
+          <Area dataKey="fastGap" stackId="band" stroke="none" fill={FAST} fillOpacity={0.22} isAnimationActive={false} legendType="none" tooltipType="none" />
+          <Area dataKey="slowGap" stackId="band" stroke="none" fill={SLOW} fillOpacity={0.18} isAnimationActive={false} legendType="none" tooltipType="none" />
+          <Line dataKey="curve" type="linear" stroke={CURVE} strokeWidth={2.25} dot={false} activeDot={false} isAnimationActive={false} legendType="none" />
           <Line dataKey="pace" stroke="none" strokeWidth={0} dot={RecordDot} activeDot={false} connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />
         </ComposedChart>
       </ResponsiveContainer>
@@ -200,7 +209,7 @@ function EffortsCard({ efforts, critical, now, compact }: { efforts: DurationEff
   const criticalHigh = critical ? critical.pace < (yDomain[0] + yDomain[1]) / 2 : false
 
   return (
-    <section className={compact ? '' : 'rounded-xl border border-white/10 bg-white/[0.03] p-4'}>
+    <section className={compact ? '' : 'rounded-[18px] border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(14,165,233,0.06)] p-4'}>
       <div className="flex items-start justify-between gap-3">
         <h2 className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>{t('Your speed by effort duration')}</h2>
         <ChartNote label={t('How speed by duration is built')} align="right">
@@ -224,13 +233,13 @@ function EffortsCard({ efforts, critical, now, compact }: { efforts: DurationEff
         </ChartNote>
       </div>
       {!compact ? (
-        <p className="mt-1 text-xs text-white/45">
+        <p className="mt-1 text-xs text-slate-400">
           {critical ? t('Critical speed = {pace}/km', { pace: formatPace(critical.pace) }) : t('Critical speed not estimated')}
           {' · '}
           {plural(efforts.length, '{count} best effort', '{count} best efforts')}
         </p>
       ) : null}
-      {efforts.length === 0 ? <p className="mt-6 text-sm text-[#9AA3B5]">{t('No timed best efforts yet. A run needs a stream that covers 30 seconds.')}</p> : null}
+      {efforts.length === 0 ? <p className="mt-6 text-sm text-slate-400">{t('No timed best efforts yet. A run needs a stream that covers 30 seconds.')}</p> : null}
       {efforts.length > 0 && compact ? (
         <div className="mt-2 h-36">
           <EffortsChart efforts={efforts} critical={critical} yDomain={yDomain} xDomain={xDomain} criticalHigh={criticalHigh} now={now} />
@@ -247,15 +256,15 @@ function EffortsCard({ efforts, critical, now, compact }: { efforts: DurationEff
       ) : null}
       {!compact && efforts.length > 0 ? (
         <>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#9AA3B5]">
-            <span className="flex items-center gap-2"><span className="h-0.5 w-4 bg-[#e0a045]" />{t('Best efforts')}</span>
-            {shapes.has('recent') ? <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#e0a045]" />{t('90 days or less')}</span> : null}
-            {shapes.has('old') ? <span className="flex items-center gap-2"><span className="inline-block h-2 w-2 rotate-45 bg-[#e0a045]" />{t('Older than 90 days')}</span> : null}
-            {shapes.has('missing') ? <span className="flex items-center gap-2"><span className="h-2 w-2 bg-[#e0a045]" />{t('Date missing')}</span> : null}
-            {critical ? <span className="flex items-center gap-2"><span className="w-4 border-t border-dashed border-white/50" />{t('Estimated critical speed')}</span> : null}
-            <span className="ml-auto">{t('Pace · min/km')}</span>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
+            <span className="flex items-center gap-2"><span className="h-0.5 w-4 rounded-full" style={{ background: EFFORT }} />{t('Best efforts')}</span>
+            {shapes.has('recent') ? <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: EFFORT }} />{t('90 days or less')}</span> : null}
+            {shapes.has('old') ? <span className="flex items-center gap-2"><span className="inline-block h-2 w-2 rotate-45" style={{ background: EFFORT }} />{t('Older than 90 days')}</span> : null}
+            {shapes.has('missing') ? <span className="flex items-center gap-2"><span className="h-2 w-2" style={{ background: EFFORT }} />{t('Date missing')}</span> : null}
+            {critical ? <span className="flex items-center gap-2"><span className="w-4 border-t border-dashed border-slate-400" />{t('Estimated critical speed')}</span> : null}
+            <span className="ml-auto text-slate-400">{t('Pace · min/km')}</span>
           </div>
-          <p className="mt-2 text-xs text-white/40">
+          <p className="mt-2 text-xs text-slate-400">
             {critical
               ? t('The grey line is estimated from efforts between 2 min and 20 min, not a measured effort. A longer effort can sit below it.')
               : t('Critical speed stays off until at least three efforts from 2 min to 20 min fit with R² ≥ 0.98.')}
@@ -288,20 +297,20 @@ function EffortsChart({
     <div role="group" aria-label={t('Your speed by effort duration')} className="h-full">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={efforts} margin={{ top: tip ? 16 : 8, right: tip ? 28 : 8, left: 0, bottom: 0 }}>
-          <CartesianGrid vertical={false} stroke={GRID} />
+          <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           <XAxis dataKey="seconds" type="number" scale="log" domain={xDomain} ticks={efforts.map((effort) => effort.seconds)} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={8} tickFormatter={(value: number) => efforts.find((effort) => effort.seconds === value)?.label ?? ''} />
           <YAxis reversed width={42} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatPace(value)} />
-          {tip ? <Tooltip content={(props) => <EffortTip {...props} now={now} />} cursor={{ stroke: 'rgba(255,255,255,0.35)' }} /> : null}
+          {tip ? <Tooltip content={(props) => <EffortTip {...props} now={now} />} cursor={CROSSHAIR} /> : null}
           {critical ? (
             <ReferenceLine
               y={critical.pace}
-              stroke="rgba(231,237,245,0.45)"
-              strokeDasharray="3 4"
+              stroke={CRITICAL_LINE}
+              strokeDasharray="4 4"
               ifOverflow="extendDomain"
-              label={tip ? { value: t('estimated critical speed'), position: criticalHigh ? 'insideBottomLeft' : 'insideTopLeft', fill: 'rgba(231,237,245,0.55)', fontSize: 11 } : undefined}
+              label={tip ? { value: t('estimated critical speed'), position: criticalHigh ? 'insideBottomLeft' : 'insideTopLeft', fill: CRITICAL_LABEL, fontSize: 11 } : undefined}
             />
           ) : null}
-          <Line dataKey="pace" type="linear" stroke={EFFORT} strokeWidth={2} dot={EffortDot} activeDot={false} isAnimationActive={false} legendType="none" />
+          <Line dataKey="pace" type="linear" stroke={EFFORT} strokeWidth={2.25} dot={EffortDot} activeDot={false} isAnimationActive={false} legendType="none" />
         </ComposedChart>
       </ResponsiveContainer>
     </div>
@@ -312,7 +321,7 @@ function Note({ title, points }: { title: Key; points: Key[] }) {
   const t = useT()
   return (
     <>
-      <p className="mb-1 mt-3 font-medium text-white/85 first:mt-0">{t(title)}</p>
+      <p className="mb-1 mt-3 font-medium text-slate-800 first:mt-0">{t(title)}</p>
       <ul className="space-y-1.5">
         {points.map((point) => (
           <li key={point}>{t(point)}</li>
@@ -329,20 +338,20 @@ function RecordDot({ cx, cy, payload }: DotProps) {
   if (payload.record.anchor) {
     return (
       <g>
-        <circle cx={cx} cy={cy} r={6} fill="#05060a" stroke="#fff" strokeWidth={1.75} />
-        <circle cx={cx} cy={cy} r={2.2} fill="none" stroke="#fff" strokeWidth={1} />
+        <circle cx={cx} cy={cy} r={6} fill={DOT_INK} stroke={DOT_STROKE} strokeWidth={2} />
+        <circle cx={cx} cy={cy} r={2.2} fill="none" stroke={DOT_STROKE} strokeWidth={1.25} />
       </g>
     )
   }
   const fill = payload.record.outside ? AMBER : CLASS_COLOR[payload.record.klass]
-  return <circle cx={cx} cy={cy} r={4.5} fill={fill} stroke="#05060a" strokeWidth={1} />
+  return <circle cx={cx} cy={cy} r={4.5} fill={fill} stroke={DOT_STROKE} strokeWidth={1.5} />
 }
 
 function EffortDot({ cx, cy, payload }: { cx?: number; cy?: number; payload?: DurationEffort }) {
   if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) return <g />
-  if (payload.fresh === 'missing') return <rect x={cx - 4} y={cy - 4} width={8} height={8} fill={EFFORT} stroke="#05060a" strokeWidth={1} />
-  if (payload.fresh === 'old') return <polygon points={`${cx},${cy - 5} ${cx + 4.5},${cy} ${cx},${cy + 5} ${cx - 4.5},${cy}`} fill={EFFORT} stroke="#05060a" strokeWidth={1} />
-  return <circle cx={cx} cy={cy} r={4} fill={EFFORT} stroke="#05060a" strokeWidth={1} />
+  if (payload.fresh === 'missing') return <rect x={cx - 4} y={cy - 4} width={8} height={8} rx={1} fill={EFFORT} stroke={DOT_STROKE} strokeWidth={1.5} />
+  if (payload.fresh === 'old') return <polygon points={`${cx},${cy - 5} ${cx + 4.5},${cy} ${cx},${cy + 5} ${cx - 4.5},${cy}`} fill={EFFORT} stroke={DOT_STROKE} strokeWidth={1.5} />
+  return <circle cx={cx} cy={cy} r={4} fill={EFFORT} stroke={DOT_STROKE} strokeWidth={1.5} />
 }
 
 function RecordTip({ active, payload, anchorLabel }: TooltipContentProps & { anchorLabel: string }) {
@@ -353,23 +362,24 @@ function RecordTip({ active, payload, anchorLabel }: TooltipContentProps & { anc
   if (!record) {
     const high = row.low + row.fastGap + row.slowGap
     return (
-      <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-        <p className="font-medium text-white">{t('At {distance} the {anchor} implies {pace}/km.', { distance: distanceLabel(row.meters), anchor: anchorLabel, pace: formatPace(row.curve) })}</p>
-        <p className="mt-1 text-white/45">{t('Envelope {low}–{high}/km', { low: formatPace(row.low), high: formatPace(high) })}</p>
+      <div className="rounded-lg border border-slate-200 bg-white/95 backdrop-blur-md px-3 py-2 text-xs shadow-lg">
+        <p className="font-medium text-slate-900">{t('At {distance} the {anchor} implies {pace}/km.', { distance: distanceLabel(row.meters), anchor: anchorLabel, pace: formatPace(row.curve) })}</p>
+        <p className="mt-1 text-slate-400">{t('Envelope {low}–{high}/km', { low: formatPace(row.low), high: formatPace(high) })}</p>
       </div>
     )
   }
-  const delta = Math.round(record.pace) - Math.round(record.implied)
-  let read = t('Matches the anchor’s level.')
-  if (record.anchor) read = t('This record draws the curve.')
-  else if (delta > 0) read = t('{delta} s/km slower than the {anchor} implies.', { delta, anchor: anchorLabel })
-  else if (delta < 0) read = t('{delta} s/km faster than the {anchor} implies.', { delta: Math.abs(delta), anchor: anchorLabel })
+  const read = record.anchor
+    ? t('This record draws the curve.')
+    : t('Record {pace}/km · implied {implied}/km.', {
+        pace: formatPace(record.pace),
+        implied: formatPace(record.implied),
+      })
   return (
-    <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="font-medium text-white">{record.label} · {formatClock(record.seconds)} · {formatPace(record.pace)}/km</p>
-      <p className="mt-1 text-white/80">{read}</p>
-      <p className="mt-1 text-white/45">{record.outside ? t('Outside the envelope') : t('Inside the envelope')}</p>
-      <p className="text-white/45">{record.date ? formatWhen(record.date) : t('Date missing')} · {record.hr === null ? t('No heart rate') : `${record.hr}\u00a0bpm`}</p>
+    <div className="rounded-lg border border-slate-200 bg-white/95 backdrop-blur-md px-3 py-2 text-xs shadow-lg">
+      <p className="font-medium text-slate-900">{record.label} · {formatClock(record.seconds)} · {formatPace(record.pace)}/km</p>
+      <p className="mt-1 text-slate-700">{read}</p>
+      <p className="mt-1 text-slate-400">{record.outside ? t('Outside the envelope') : t('Inside the envelope')}</p>
+      <p className="text-slate-400">{record.date ? formatWhen(record.date) : t('Date missing')} · {record.hr === null ? t('No heart rate') : `${record.hr}\u00a0bpm`}</p>
     </div>
   )
 }
@@ -379,10 +389,10 @@ function EffortTip({ active, payload, now }: TooltipContentProps & { now: number
   const row = payload?.[0]?.payload as DurationEffort | undefined
   if (!active || !row || row.pace === undefined) return null
   return (
-    <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="font-medium text-white">{row.label} · {formatPace(row.pace)}/km</p>
-      <p className="mt-1 text-white/45">{row.date ? `${formatWhen(row.date)} · ${ageLabel(row.date, now)}` : t('Date missing')}</p>
-      <p className="text-white/45">{row.hr === null ? t('No heart rate') : `${row.hr}\u00a0bpm`}</p>
+    <div className="rounded-lg border border-slate-200 bg-white/95 backdrop-blur-md px-3 py-2 text-xs shadow-lg">
+      <p className="font-medium text-slate-900">{row.label} · {formatPace(row.pace)}/km</p>
+      <p className="mt-1 text-slate-400">{row.date ? `${formatWhen(row.date)} · ${ageLabel(row.date, now)}` : t('Date missing')}</p>
+      <p className="text-slate-400">{row.hr === null ? t('No heart rate') : `${row.hr}\u00a0bpm`}</p>
     </div>
   )
 }

@@ -6,12 +6,11 @@ import { DRIVE_CONNECTOR_ID } from './DriveCard'
 import { HeartRatePanel } from './HeartRatePanel'
 import { ImportZip } from './ImportZip'
 import { Modal } from './Modal'
+import { BTN_PRIMARY, INPUT, LABEL, SECTION_TITLE } from './ui'
 
 type Props = {
   profile: Profile
-  /** Bumped when a sync or an erase changed the profile under the screen, so the fields start again from it. */
   revision: number
-  /** Scrolls the popup to the Google Drive connector when it opens. */
   focusDrive?: boolean
   onRename: (name: string) => void
   onHr: (patch: Partial<HrSettings>) => void
@@ -46,7 +45,7 @@ export function ProfileModal({ profile, revision, focusDrive = false, onRename, 
 
         <LanguageSwitch />
 
-        <button type="button" onClick={onClose} className="w-full rounded-2xl bg-[#E8EAF0] py-3 text-sm font-semibold text-[#0B0D12] hover:bg-white">
+        <button type="button" onClick={onClose} className={`w-full ${BTN_PRIMARY}`}>
           {t('Done')}
         </button>
       </div>
@@ -54,12 +53,11 @@ export function ProfileModal({ profile, revision, focusDrive = false, onRename, 
   )
 }
 
-/** Language switch under the connectors. French and English flags; the active side is lit. */
 function LanguageSwitch() {
   const t = useT()
   const lang = useLang()
   return (
-    <div role="group" aria-label={t('Language')} className="flex rounded-md bg-white/5 p-0.5">
+    <div role="group" aria-label={t('Language')} className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
       <LangOption id="fr" active={lang === 'fr'} label="Français" flag={<FrenchFlag />} />
       <LangOption id="en" active={lang === 'en'} label="English" flag={<BritishFlag />} />
     </div>
@@ -74,7 +72,9 @@ function LangOption({ id, active, label, flag }: { id: Lang; active: boolean; la
       aria-label={label}
       title={label}
       onClick={() => setLang(id)}
-      className={`flex flex-1 items-center justify-center gap-2 rounded px-3 py-2 ${active ? 'bg-white/15 text-white' : 'text-white/45 hover:text-white/70'}`}
+      className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 transition-colors ${
+        active ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-400 hover:text-slate-600'
+      }`}
     >
       {flag}
       <span className="text-xs font-medium">{label}</span>
@@ -107,13 +107,12 @@ function BritishFlag() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-3 text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">{title}</h3>
+      <h3 className={SECTION_TITLE}>{title}</h3>
       {children}
     </section>
   )
 }
 
-/** Name of the profile. Saved when the field loses focus or on Enter; an empty name goes back to the old one. */
 function NameField({ value, onCommit }: { value: string; onCommit: (name: string) => void }) {
   const t = useT()
   const id = useId()
@@ -128,7 +127,7 @@ function NameField({ value, onCommit }: { value: string; onCommit: (name: string
   }
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">
+      <label htmlFor={id} className={LABEL}>
         {t('Name')}
       </label>
       <input
@@ -140,7 +139,7 @@ function NameField({ value, onCommit }: { value: string; onCommit: (name: string
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
-        className="w-full rounded-xl border border-[#1E2330] bg-[#0F1218] px-3.5 py-2.5 text-sm text-[#E8EAF0] outline-none focus:border-[#4A5264]"
+        className={INPUT}
       />
     </div>
   )

@@ -45,7 +45,7 @@ export function BlockTypesModal({
 
   return (
     <Modal title={t('Block type')} onClose={onClose}>
-      <p className="text-xs leading-relaxed text-[#9AA3B5]">{weeks === 1 ? t('Choose a type for this week.') : t('Choose a type for these {weeks} weeks.', { weeks })}</p>
+      <p className="text-xs leading-relaxed text-slate-400">{weeks === 1 ? t('Choose a type for this week.') : t('Choose a type for these {weeks} weeks.', { weeks })}</p>
       <ul className="mt-3 flex flex-col gap-1">
         {kindsOf(book).map((kind) => {
           const used = kind.custom ? weeksUsing(book, kind.id) : 0
@@ -55,7 +55,7 @@ export function BlockTypesModal({
             <li key={kind.id} className="flex items-center gap-1">
               {confirming ? (
                 <div role="alert" className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-[#E7A3A3]/40 bg-[#E7A3A3]/10 px-3 py-2">
-                  <span className="min-w-0 flex-1 text-xs text-[#E8EAF0]">
+                  <span className="min-w-0 flex-1 text-xs text-slate-900">
                     {before}
                     <span className="font-semibold">{kindLabel(kind)}</span>
                     {after}
@@ -68,11 +68,11 @@ export function BlockTypesModal({
                         onRemove(kind.id)
                         setAsking(null)
                       }}
-                      className="rounded-full bg-[#E7A3A3] px-3 py-1 text-xs font-semibold text-[#0B0D12]"
+                      className="rounded-full bg-[#E7A3A3] px-3 py-1 text-xs font-semibold text-white"
                     >
                       {t('Delete')}
                     </button>
-                    <button type="button" onClick={() => setAsking(null)} className="rounded-full px-3 py-1 text-xs font-semibold text-[#C5CAD3] hover:bg-white/5">
+                    <button type="button" onClick={() => setAsking(null)} className="rounded-full px-3 py-1 text-xs font-semibold text-slate-600 hover:bg-sky-50">
                       {t('Keep')}
                     </button>
                   </span>
@@ -83,13 +83,13 @@ export function BlockTypesModal({
                     type="button"
                     aria-current={current === kind.id ? 'true' : undefined}
                     onClick={() => onChoose(kind.id)}
-                    className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-white/5 ${current === kind.id ? 'bg-white/[0.04]' : ''}`}
+                    className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-sky-50 ${current === kind.id ? 'bg-white/[0.04]' : ''}`}
                   >
                     <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: kind.color }} />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold" style={{ color: kind.color }}>
                       {kindLabel(kind)}
                     </span>
-                    {kind.custom ? <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.12em] text-[#5A6275]">{t('Custom')}</span> : null}
+                    {kind.custom ? <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">{t('Custom')}</span> : null}
                     {current === kind.id ? <CheckMark /> : null}
                   </button>
                   {kind.custom ? (
@@ -98,7 +98,7 @@ export function BlockTypesModal({
                       aria-label={t('Delete {name}', { name: kindLabel(kind) })}
                       title={t('Delete {name}', { name: kindLabel(kind) })}
                       onClick={() => setAsking(kind.id)}
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[#9AA3B5] hover:bg-white/5 hover:text-[#E7A3A3]"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-slate-100 text-rose-500 hover:bg-rose-50"
                     >
                       <BinIcon />
                     </button>
@@ -110,16 +110,16 @@ export function BlockTypesModal({
         })}
         {onClear ? (
           <li>
-            <button type="button" onClick={onClear} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-[#9AA3B5] hover:bg-white/5 hover:text-[#E8EAF0]">
-              <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-dashed border-[#4A5264]" />
+            <button type="button" onClick={onClear} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm text-slate-400 hover:bg-sky-50 hover:text-slate-900">
+              <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-dashed border-sky-300" />
               {t('Remove tag')}
             </button>
           </li>
         ) : null}
       </ul>
 
-      <form onSubmit={submit} className="mt-4 border-t border-[#1E2330] pt-4">
-        <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">{t('New type')}</h3>
+      <form onSubmit={submit} className="mt-4 border-t border-slate-200 pt-4">
+        <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">{t('New type')}</h3>
         <div className="mt-2.5 flex items-center gap-2.5">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[11px] font-bold uppercase" style={{ background: color, color: inkOn(color) }} aria-hidden>
             {(label.trim() || 'Aa').slice(0, 2)}
@@ -135,11 +135,11 @@ export function BlockTypesModal({
               placeholder={t('Name, e.g. Hills')}
               aria-invalid={taken}
               onChange={(event) => setLabel(event.target.value)}
-              className={`w-full rounded-xl border bg-[#0F1218] px-3.5 py-2.5 text-sm text-[#E8EAF0] outline-none placeholder:text-[#5A6275] focus:border-[#4A5264] ${taken ? 'border-[#E7A3A3]' : 'border-[#1E2330]'}`}
+              className={`w-full rounded-xl border bg-breeze px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-sky-300 ${taken ? 'border-[#E7A3A3]' : 'border-slate-200'}`}
             />
           </div>
         </div>
-        {taken ? <p className="mt-1.5 text-xs text-[#E7A3A3]">{t('A type with this name already exists.')}</p> : null}
+        {taken ? <p className="mt-1.5 text-xs text-rose-500">{t('A type with this name already exists.')}</p> : null}
         <div role="radiogroup" aria-label={t('Color')} className="mt-3 flex flex-wrap items-center gap-2">
           {SWATCHES.map((swatch) => (
             <button
@@ -153,7 +153,7 @@ export function BlockTypesModal({
               style={{ background: swatch }}
             />
           ))}
-          <label className="relative grid h-7 w-7 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-[#4A5264] text-[#9AA3B5] hover:text-[#E8EAF0]" title={t('Pick any color')}>
+          <label className="relative grid h-7 w-7 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-sky-300 text-slate-400 hover:text-slate-900" title={t('Pick any color')}>
             <span aria-hidden className="text-sm leading-none">
               +
             </span>
@@ -167,7 +167,7 @@ export function BlockTypesModal({
           </label>
         </div>
         <div className="mt-4 flex justify-end">
-          <button type="submit" disabled={label.trim() === '' || taken} className="rounded-full bg-[#E8EAF0] px-5 py-2.5 text-sm font-semibold text-[#0B0D12] enabled:hover:bg-white disabled:opacity-40">
+          <button type="submit" disabled={label.trim() === '' || taken} className="rounded-full bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white enabled:hover:bg-white disabled:opacity-40">
             {t('Create and apply')}
           </button>
         </div>

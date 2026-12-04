@@ -2,13 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
-import { fmtDate, num, plural, t as tr, useT } from '../lib/i18n'
+import { fmtDate, num, t as tr, useT } from '../lib/i18n'
 import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, intensityFromHeartRate, type HrMethod, type ZoneEdges } from '../lib/intensity'
 import { deriveSamples, distanceSplits, formatPace, median, smooth, type DistanceSplit } from '../lib/series'
 import type { Activity } from '../types'
 import { CURSOR, GRID, SERIES, TICK } from './chartChrome'
 import { ChartFrame } from './ChartFrame'
-import { Collapse } from './Collapse'
 
 type Axis = 'time' | 'distance'
 
@@ -67,12 +66,12 @@ export function SessionView({
 
   return (
     <div className="space-y-4">
-      <button type="button" onClick={onBack} className="-my-2 py-2 text-sm text-white/60 hover:text-white">
+      <button type="button" onClick={onBack} className="-my-2 py-2 text-sm text-slate-900/60 hover:text-slate-900">
         {backLabel ?? t('← Back to activities')}
       </button>
       <header>
         <h1 className="font-display text-2xl font-semibold">{activity.name}</h1>
-        <p className="mt-1 text-sm text-white/55">
+        <p className="mt-1 text-sm text-slate-400">
           {activity.type} · {formatDistance(activity.distanceM)} ·{' '}
           {Number.isNaN(when.getTime())
             ? activity.date
@@ -81,21 +80,22 @@ export function SessionView({
       </header>
 
       {samples.length < 2 ? (
-        <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-6 text-sm text-white/60">
+        <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-sm text-slate-900/60">
           {t('This session has no pace or heart-rate stream yet. Drop the Strava zip again so the FIT file can be read.')}
         </p>
       ) : (
         <>
-          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+          <section className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <h2 className="font-display text-sm font-semibold">{t('The session')}</h2>
-              <div className="flex rounded-md bg-white/5 p-0.5" role="group" aria-label={t('Chart axis')}>
+              <div className="inline-flex rounded-full border border-sky-200 bg-white p-0.5" role="group" aria-label={t('Chart axis')}>
                 {(['time', 'distance'] as Axis[]).map((item) => (
                   <button
                     key={item}
                     type="button"
+                    aria-pressed={axis === item}
                     onClick={() => setAxis(item)}
-                    className={`rounded px-2.5 py-1.5 text-xs sm:py-1 capitalize ${axis === item ? 'bg-sky-400/20 text-sky-100' : 'text-white/55'}`}
+                    className={`rounded-full px-3.5 py-1 text-xs font-semibold ${axis === item ? 'bg-sky-500 text-white' : 'text-slate-500 hover:text-slate-900'}`}
                   >
                     {t(item)}
                   </button>
@@ -103,7 +103,7 @@ export function SessionView({
               </div>
             </div>
 
-            <dl className="mb-4 grid grid-cols-3 gap-x-4 gap-y-3 border-y border-white/10 py-3">
+            <dl className="mb-4 grid grid-cols-3 gap-x-4 gap-y-3 border-y border-slate-200 py-3">
               <Stat swatch={SERIES.pace} label={t('Avg pace')} value={formatPaceOrSpeed(activity)} />
               <Stat swatch={SERIES.hr} label={t('Median HR')} value={heart.length ? `${Math.round(median(heart) ?? 0)} bpm` : '—'} />
               <Stat swatch={SERIES.profile} label={t('Elevation gain')} value={`${Math.round(activity.elevationM)} m`} />
@@ -150,7 +150,7 @@ export function SessionView({
               />
             </div>
             <p className="mt-2 flex items-baseline justify-between gap-3 text-xs">
-              <span className="text-white/70">
+              <span className="text-slate-500">
                 {current ? (
                   <>
                     {t('{time} · {distance} · {altitude} · pace {pace} · GAP {gap} · {hr}', {
@@ -164,10 +164,10 @@ export function SessionView({
                     {current.cad === null ? '' : ` · ${Math.round(current.cad)} spm`}
                   </>
                 ) : (
-                  <span className="text-white/40">{t('Slide across the charts to read altitude, pace and heart rate together.')}</span>
+                  <span className="text-slate-400">{t('Slide across the charts to read altitude, pace and heart rate together.')}</span>
                 )}
               </span>
-              <span className="shrink-0 text-[11px] text-white/35">{axis === 'time' ? t('time (h:mm)') : t('distance (km)')}</span>
+              <span className="shrink-0 text-[11px] text-slate-900/35">{axis === 'time' ? t('time (h:mm)') : t('distance (km)')}</span>
             </p>
           </section>
 
@@ -181,7 +181,7 @@ export function SessionView({
 function Stat({ swatch, label, value }: { swatch: string; label: string; value: string }) {
   return (
     <div>
-      <dt className="flex items-center gap-2 text-[11px] text-white/45">
+      <dt className="flex items-center gap-2 text-[11px] text-slate-400">
         <span className="h-0.5 w-3.5 rounded-full" style={{ background: swatch }} />
         {label}
       </dt>
@@ -192,10 +192,10 @@ function Stat({ swatch, label, value }: { swatch: string; label: string; value: 
 
 function SeriesLabel({ color, title, detail }: { color: string; title: string; detail: string }) {
   return (
-    <p className="flex items-center gap-2 text-[11px] text-white/75">
+    <p className="flex items-center gap-2 text-[11px] text-slate-900/75">
       <span className="h-0.5 w-4 rounded-full" style={{ background: color }} />
       <span>{title}</span>
-      <span className="text-white/35">{detail}</span>
+      <span className="text-slate-900/35">{detail}</span>
     </p>
   )
 }
@@ -244,7 +244,7 @@ function StreamLayer({
       </div>
       <ChartFrame label={title}>
         {(full) => (
-      <div className="rounded-md bg-black/25" style={{ height: full ? '100%' : height }}>
+      <div className="rounded-xl bg-breeze/70" style={{ height: full ? '100%' : height }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={rows}
@@ -357,22 +357,23 @@ function PaceBySplit({
   const t = useT()
   const choices = SPLITS.filter((meters) => meters === 1000 || distanceM >= meters * 2)
   return (
-    <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-sm font-semibold">{t('Pace by split')}</h2>
-          <p className="mt-1 text-xs text-white/45">
+          <p className="mt-1 text-xs text-slate-400">
             {splitM === 1000 ? t('Clock pace for each kilometre, colored by heart-rate zone.') : t('Clock pace for each 5 km, colored by heart-rate zone.')}
           </p>
         </div>
         {choices.length > 1 ? (
-          <div className="flex rounded-md bg-white/5 p-0.5" role="group" aria-label={t('Split length')}>
+          <div className="inline-flex rounded-full border border-sky-200 bg-white p-0.5" role="group" aria-label={t('Split length')}>
             {choices.map((meters) => (
               <button
                 key={meters}
                 type="button"
+                aria-pressed={splitM === meters}
                 onClick={() => onSplit(meters)}
-                className={`rounded px-2.5 py-1.5 text-xs sm:py-1 ${splitM === meters ? 'bg-sky-400/20 text-sky-100' : 'text-white/55'}`}
+                className={`rounded-full px-3.5 py-1 text-xs font-semibold ${splitM === meters ? 'bg-sky-500 text-white' : 'text-slate-500 hover:text-slate-900'}`}
               >
                 {meters === 1000 ? '1 km' : '5 km'}
               </button>
@@ -381,11 +382,9 @@ function PaceBySplit({
         ) : null}
       </div>
       {splits.length === 0 ? (
-        <p className="mt-4 text-sm text-white/45">{t('Not enough distance to build a split.')}</p>
+        <p className="mt-4 text-sm text-slate-400">{t('Not enough distance to build a split.')}</p>
       ) : (
-        <Collapse label={plural(splits.length, '{count} split', '{count} splits', { count: splits.length })} className="mt-2 lg:mt-0">
-          <SplitBars splits={splits} maxHr={maxHr} split={split} restHr={restHr} method={method} />
-        </Collapse>
+        <SplitBars splits={splits} maxHr={maxHr} split={split} restHr={restHr} method={method} />
       )}
     </section>
   )
@@ -406,7 +405,7 @@ function SplitBars({ splits, maxHr, split, restHr, method }: { splits: DistanceS
   return (
     <ChartFrame label={t('Pace by split')}>
       {(full) => (
-    <div className={full ? 'h-full rounded-md bg-black/25' : 'mt-3 rounded-md bg-black/25'} style={full ? undefined : { height: Math.max(168, splits.length * 32) }}>
+    <div className={full ? 'h-full rounded-xl bg-breeze/70' : 'mt-3 rounded-xl bg-breeze/70'} style={full ? undefined : { height: Math.max(168, splits.length * 32) }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={splits} layout="vertical" margin={{ top: 8, right: 16, left: 0, bottom: 0 }} barCategoryGap="28%">
           <CartesianGrid horizontal={false} stroke={GRID} />
@@ -437,11 +436,11 @@ function SplitTip({ active, payload }: TooltipContentProps) {
   const split = payload?.[0]?.payload as DistanceSplit | undefined
   if (!active || !split) return null
   return (
-    <div className="rounded-lg border border-white/15 bg-[#0b0e14] px-3 py-2 text-xs shadow-lg">
-      <p className="text-white/45">
+    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+      <p className="text-slate-400">
         {split.label} km{split.partial ? ` · ${tr('partial')}` : ''}
       </p>
-      <p className="mt-1 font-medium text-white">
+      <p className="mt-1 font-medium text-slate-900">
         {formatPace(split.pace)} /km{split.hr === null ? '' : ` · ${Math.round(split.hr)} bpm`}
       </p>
     </div>

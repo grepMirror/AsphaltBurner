@@ -29,7 +29,7 @@ export function Collapse({
         aria-expanded={open}
         aria-controls={id}
         onClick={toggle}
-        className="flex min-h-10 w-full items-center justify-between gap-2 text-left text-xs font-medium text-white/60 lg:hidden"
+        className="flex min-h-10 w-full items-center justify-between gap-2 text-left text-xs font-medium text-slate-900/60 lg:hidden"
       >
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`}>

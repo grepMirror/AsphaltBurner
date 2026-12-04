@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { NAME_MAX, OBJECTIVE_MAX, activePlan, raceText, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
+import { GOAL_MAX, NAME_MAX, OBJECTIVE_MAX, activePlan, raceDaysLabel, raceText, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
 import { fmtDate, plural, t, useT } from '../lib/i18n'
 import { parseDay } from '../lib/period'
 import { Modal } from './Modal'
@@ -26,6 +26,7 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
   const rootRef = useRef<HTMLDivElement>(null)
   const current = activePlan(book)
   const race = raceText(current.raceDate)
+  const days = raceDaysLabel(current.raceDate)
 
   useEffect(() => {
     if (!open) return
@@ -52,16 +53,17 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
         aria-haspopup="true"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className={`flex h-9 min-w-0 items-center gap-2 rounded-xl border bg-[#12161E] pl-3 pr-2.5 text-sm hover:border-[#3A4150] ${open ? 'border-[#4A5264]' : 'border-[#262C3B]'}`}
+        className={`inline-flex min-w-0 items-center gap-2.5 rounded-2xl border bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 shadow-sky-sm transition-all hover:bg-sky-50 ${open ? 'border-sky-300' : 'border-slate-200/90'}`}
       >
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" aria-hidden />
         <span className="sr-only">{t('Plan:')}</span>
-        <span className="min-w-0 max-w-[9rem] truncate font-semibold text-[#E8EAF0] sm:max-w-[16rem]">{current.name}</span>
-        {race ? <span className="hidden shrink-0 whitespace-nowrap text-xs text-[#9AA3B5] md:inline">· {race}</span> : null}
+        <span className="min-w-0 max-w-[9rem] truncate sm:max-w-[14rem]">{current.name}</span>
+        {days ? <span className="hidden shrink-0 whitespace-nowrap font-medium text-slate-400 md:inline">· {days}</span> : race ? <span className="hidden shrink-0 whitespace-nowrap font-medium text-slate-400 md:inline">· {race}</span> : null}
         <ChevronDown />
       </button>
       {open ? (
-        <div className="absolute right-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-[#1E2330] bg-[#10131A] p-1.5 shadow-xl">
-          <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[#9AA3B5]">{t('Plans')}</p>
+        <div className="absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl sm:left-auto sm:right-0">
+          <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{t('Plans')}</p>
           <ul>
             {book.plans.map((plan) => {
               const on = plan.id === book.activeId
@@ -74,12 +76,12 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
                       onSelect(plan.id)
                       setOpen(false)
                     }}
-                    className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-white/5 ${on ? 'bg-white/[0.04]' : ''}`}
+                    className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-sky-50 ${on ? 'bg-white/[0.04]' : ''}`}
                   >
-                    <span className="grid h-4 w-4 shrink-0 place-items-center text-[#9DDBC0]">{on ? <CheckIcon /> : null}</span>
+                    <span className="grid h-4 w-4 shrink-0 place-items-center text-emerald-600">{on ? <CheckIcon /> : null}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-[#E8EAF0]">{plan.name}</span>
-                      <span className="block truncate text-xs text-[#9AA3B5]">{subtitle(plan)}</span>
+                      <span className="block truncate text-sm font-semibold text-slate-900">{plan.name}</span>
+                      <span className="block truncate text-xs text-slate-400">{subtitle(plan)}</span>
                     </span>
                   </button>
                   <IconButton
@@ -113,7 +115,7 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
               setOpen(false)
               setForm(null)
             }}
-            className="mt-1 flex w-full items-center gap-2.5 rounded-xl border-t border-[#1E2330] px-2.5 py-2.5 text-left text-sm font-semibold text-[#E8EAF0] hover:bg-white/5"
+            className="mt-1 flex w-full items-center gap-2.5 rounded-xl border-t border-slate-200 px-2.5 py-2.5 text-left text-sm font-semibold text-slate-900 hover:bg-sky-50"
           >
             <span className="grid h-4 w-4 place-items-center text-lg leading-none">+</span>
             {t('New plan')}
@@ -159,6 +161,7 @@ function subtitle(plan: PlanInfo): string {
   const parts = [
     plan.createdBy ? t('By {name}', { name: plan.createdBy }) : null,
     plan.raceDate ? t('Run {date}', { date: dayLabel(plan.raceDate) }) : null,
+    plan.goal ? t('Goal: {goal}', { goal: plan.goal }) : null,
     plan.objective || null,
   ].filter((part): part is string => part !== null)
   return parts.length > 0 ? parts.join(' · ') : t('No run date yet')
@@ -184,9 +187,10 @@ function PlanForm({
   onDelete: () => void
 }) {
   const t = useT()
-  const ids = { name: useId(), createdBy: useId(), objective: useId(), date: useId() }
+  const ids = { name: useId(), createdBy: useId(), goal: useId(), objective: useId(), date: useId() }
   const [name, setName] = useState(plan?.name ?? '')
   const [createdBy, setCreatedBy] = useState(plan?.createdBy ?? '')
+  const [goal, setGoal] = useState(plan?.goal ?? '')
   const [objective, setObjective] = useState(plan?.objective ?? '')
   const [raceDate, setRaceDate] = useState(plan?.raceDate ?? '')
   const [missing, setMissing] = useState(false)
@@ -199,14 +203,14 @@ function PlanForm({
       setMissing(true)
       return
     }
-    onSave({ name, objective, raceDate: raceDate || null, createdBy })
+    onSave({ name, goal, objective, raceDate: raceDate || null, createdBy })
   }
 
   return (
     <Modal title={plan ? t('Edit plan') : t('New plan')} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div>
-          <label htmlFor={ids.name} className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">
+          <label htmlFor={ids.name} className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
             {t('Name')}
           </label>
           <input
@@ -221,19 +225,19 @@ function PlanForm({
               setName(event.target.value)
               setMissing(false)
             }}
-            className={`mt-1.5 w-full rounded-xl border bg-[#0F1218] px-3.5 py-2.5 text-sm text-[#E8EAF0] outline-none placeholder:text-[#5A6275] focus:border-[#4A5264] ${missing ? 'border-[#E7A3A3]' : 'border-[#1E2330]'}`}
+            className={`mt-1.5 w-full rounded-xl border bg-breeze px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-sky-300 ${missing ? 'border-[#E7A3A3]' : 'border-slate-200'}`}
           />
           {missing ? (
-            <p id={`${ids.name}-error`} className="mt-1.5 text-xs text-[#E7A3A3]">
+            <p id={`${ids.name}-error`} className="mt-1.5 text-xs text-rose-500">
               {t('Give the plan a name.')}
             </p>
           ) : null}
         </div>
 
         <div>
-          <label htmlFor={ids.createdBy} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">
+          <label htmlFor={ids.createdBy} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
             {t('Created by')}
-            <span className="normal-case tracking-normal text-[#5A6275]">{t('Optional')}</span>
+            <span className="normal-case tracking-normal text-slate-400">{t('Optional')}</span>
           </label>
           <input
             id={ids.createdBy}
@@ -241,30 +245,14 @@ function PlanForm({
             maxLength={NAME_MAX}
             placeholder={t('Coach or athlete name')}
             onChange={(event) => setCreatedBy(event.target.value)}
-            className="mt-1.5 w-full rounded-xl border border-[#1E2330] bg-[#0F1218] px-3.5 py-2.5 text-sm text-[#E8EAF0] outline-none placeholder:text-[#5A6275] focus:border-[#4A5264]"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-breeze px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-sky-300"
           />
         </div>
 
         <div>
-          <label htmlFor={ids.objective} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">
-            {t('Objective')}
-            <span className="normal-case tracking-normal text-[#5A6275]">{t('Optional')}</span>
-          </label>
-          <textarea
-            id={ids.objective}
-            rows={3}
-            value={objective}
-            maxLength={OBJECTIVE_MAX}
-            placeholder={t('What this plan is for. A time, a distance, a feeling.')}
-            onChange={(event) => setObjective(event.target.value)}
-            className="mt-1.5 w-full resize-none rounded-xl border border-[#1E2330] bg-[#0F1218] px-3.5 py-2.5 text-sm text-[#E8EAF0] outline-none placeholder:text-[#5A6275] focus:border-[#4A5264]"
-          />
-        </div>
-
-        <div>
-          <label htmlFor={ids.date} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-[#9AA3B5]">
+          <label htmlFor={ids.date} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
             {t('Run date')}
-            <span className="normal-case tracking-normal text-[#5A6275]">{t('Optional')}</span>
+            <span className="normal-case tracking-normal text-slate-400">{t('Optional')}</span>
           </label>
           <div className="mt-1.5 flex items-center gap-2">
             <input
@@ -272,25 +260,57 @@ function PlanForm({
               type="date"
               value={raceDate}
               onChange={(event) => setRaceDate(event.target.value)}
-              className="min-w-0 flex-1 rounded-xl border border-[#1E2330] bg-[#0F1218] px-3.5 py-2.5 text-sm text-[#E8EAF0] outline-none [color-scheme:dark] focus:border-[#4A5264]"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-breeze px-3.5 py-2.5 text-sm text-slate-900 outline-none [color-scheme:light] focus:border-sky-300"
             />
             {raceDate ? (
-              <button type="button" onClick={() => setRaceDate('')} className="shrink-0 rounded-lg px-2.5 py-2 text-xs font-semibold text-[#9AA3B5] hover:bg-white/5 hover:text-[#E8EAF0]">
+              <button type="button" onClick={() => setRaceDate('')} className="shrink-0 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-400 hover:bg-sky-50 hover:text-slate-900">
                 {t('Clear')}
               </button>
             ) : null}
           </div>
-          {raceDate ? <p className="mt-1.5 text-xs text-[#9AA3B5]">{race ?? t('This date has passed.')}</p> : null}
+          {raceDate ? <p className="mt-1.5 text-xs text-slate-400">{race ?? t('This date has passed.')}</p> : null}
+        </div>
+
+        <div>
+          <label htmlFor={ids.goal} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
+            {t('Goal')}
+            <span className="normal-case tracking-normal text-slate-400">{t('Optional')}</span>
+          </label>
+          <input
+            id={ids.goal}
+            value={goal}
+            maxLength={GOAL_MAX}
+            placeholder={t('1h38′ · 4′38″/km')}
+            onChange={(event) => setGoal(event.target.value)}
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-breeze px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-sky-300"
+          />
+          <p className="mt-1.5 text-xs text-slate-400">{t('Target time or pace, e.g. 1h38 · 4′38″/km')}</p>
+        </div>
+
+        <div>
+          <label htmlFor={ids.objective} className="flex items-baseline justify-between text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
+            {t('Objective')}
+            <span className="normal-case tracking-normal text-slate-400">{t('Optional')}</span>
+          </label>
+          <textarea
+            id={ids.objective}
+            rows={3}
+            value={objective}
+            maxLength={OBJECTIVE_MAX}
+            placeholder={t('Progressive 12-week build')}
+            onChange={(event) => setObjective(event.target.value)}
+            className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-breeze px-3.5 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-sky-300"
+          />
         </div>
 
         {confirming && plan ? (
-          <div role="alert" className="rounded-xl border border-[#E7A3A3]/40 bg-[#E7A3A3]/10 p-3.5">
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3.5">
             <DeleteMessage plan={plan} sessions={sessions} />
             <div className="mt-3 flex gap-2">
-              <button type="button" onClick={onDelete} className="rounded-full bg-[#E7A3A3] px-4 py-2 text-xs font-semibold text-[#0B0D12]">
+              <button type="button" onClick={onDelete} className="rounded-full bg-rose-500 px-4 py-2 text-xs font-semibold text-white">
                 {t('Delete plan')}
               </button>
-              <button type="button" onClick={() => setConfirming(false)} className="rounded-full px-4 py-2 text-xs font-semibold text-[#C5CAD3] hover:bg-white/5">
+              <button type="button" onClick={() => setConfirming(false)} className="rounded-full px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-sky-50">
                 {t('Keep it')}
               </button>
             </div>
@@ -299,16 +319,16 @@ function PlanForm({
 
         <div className="flex items-center gap-2 pt-1">
           {plan && canDelete && !confirming ? (
-            <button type="button" onClick={() => setConfirming(true)} className="mr-auto rounded-full px-3 py-2 text-xs font-semibold text-[#E7A3A3] hover:bg-[#E7A3A3]/10">
+            <button type="button" onClick={() => setConfirming(true)} className="mr-auto rounded-full px-3 py-2 text-xs font-semibold text-rose-500 hover:bg-rose-50">
               {t('Delete plan')}
             </button>
           ) : (
             <span className="mr-auto" />
           )}
-          <button type="button" onClick={onClose} className="rounded-full px-4 py-2.5 text-sm font-semibold text-[#C5CAD3] hover:bg-white/5">
+          <button type="button" onClick={onClose} className="rounded-full px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-sky-50">
             {t('Cancel')}
           </button>
-          <button type="submit" className="rounded-full bg-[#E8EAF0] px-5 py-2.5 text-sm font-semibold text-[#0B0D12] hover:bg-white">
+          <button type="submit" className="rounded-full bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-600">
             {plan ? t('Save') : t('Create plan')}
           </button>
         </div>
@@ -324,10 +344,10 @@ function DeleteConfirm({ plan, sessions, onClose, onDelete }: { plan: PlanInfo; 
     <Modal title={t('Delete plan')} onClose={onClose}>
       <DeleteMessage plan={plan} sessions={sessions} />
       <div className="mt-5 flex justify-end gap-2">
-        <button type="button" autoFocus onClick={onClose} className="rounded-full px-4 py-2.5 text-sm font-semibold text-[#C5CAD3] hover:bg-white/5">
+        <button type="button" autoFocus onClick={onClose} className="rounded-full px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-sky-50">
           {t('Keep it')}
         </button>
-        <button type="button" onClick={onDelete} className="rounded-full bg-[#E7A3A3] px-5 py-2.5 text-sm font-semibold text-[#0B0D12]">
+        <button type="button" onClick={onDelete} className="rounded-full bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white">
           {t('Delete plan')}
         </button>
       </div>
@@ -342,7 +362,7 @@ function DeleteMessage({ plan, sessions }: { plan: PlanInfo; sessions: number })
   const taken =
     sessions === 0 ? t('It has no session.') : plural(sessions, 'Its {count} session and week tags go with it.', 'Its {count} sessions and week tags go with it.')
   return (
-    <p className="text-sm text-[#E8EAF0]">
+    <p className="text-sm text-slate-900">
       {before}
       <span className="font-semibold">{plan.name}</span>
       {after} {taken} {t('This cannot be undone.')}
@@ -357,7 +377,7 @@ function IconButton({ label, onClick, danger = false, children }: { label: strin
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#9AA3B5] hover:bg-white/5 ${danger ? 'hover:text-[#E7A3A3]' : 'hover:text-[#E8EAF0]'}`}
+      className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ${danger ? 'bg-slate-100 text-rose-500 hover:bg-rose-50' : 'text-slate-400 hover:bg-sky-50 hover:text-slate-900'}`}
     >
       {children}
     </button>
@@ -383,7 +403,7 @@ function BinIcon() {
 
 function ChevronDown() {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-[#9AA3B5]" aria-hidden="true">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-slate-400" aria-hidden="true">
       <path d="m4 6 4 4 4-4" />
     </svg>
   )

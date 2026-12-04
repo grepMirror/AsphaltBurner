@@ -7,10 +7,10 @@ import { useT } from '../lib/i18n'
 import { DriveIcon } from './icons'
 import { Modal } from './Modal'
 
-const OPTION = 'rounded-xl border px-4 py-3 text-left text-sm font-semibold text-[#E8EAF0] hover:border-[#4A5264] disabled:opacity-50'
+const OPTION = 'rounded-xl border px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:border-[#4A5264] disabled:opacity-50'
 const PRIMARY = `${OPTION} border-sky-300/40 bg-sky-400/10`
-const QUIET = `${OPTION} border-[#262C3B] bg-[#12161E]`
-const TEXT = 'mb-4 text-sm leading-relaxed text-[#C5CAD3]'
+const QUIET = `${OPTION} border-[#262C3B] bg-white`
+const TEXT = 'mb-4 text-sm leading-relaxed text-slate-600'
 
 /**
  * Arrival window. Offers to connect Google Drive to save or load a profile. A profile that is linked but signed out
@@ -81,7 +81,7 @@ export function DriveWelcome() {
             </button>
             <button type="button" onClick={() => void drive.linkFiles()} className={QUIET}>
               {t('Load from Drive')}
-              <span className="mt-1 block text-xs font-normal leading-relaxed text-[#9AA3B5]">
+              <span className="mt-1 block text-xs font-normal leading-relaxed text-slate-400">
                 {t('In the Drive chooser, select both your profile file ("{profile}") and your archive ("{archive}"). Files shared with you are under "Shared with me".', {
                   profile: PROFILE_FILE,
                   archive: ARCHIVE_FILE,
