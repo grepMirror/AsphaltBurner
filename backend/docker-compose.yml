@@ -2,6 +2,12 @@ services:
   backend:
     build: .
     restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      BOOTSTRAP_INVITE: ${BOOTSTRAP_INVITE:-asphalt-friends}
+    volumes:
+      - backend_data:/data
     # Not published; only reachable on the compose network via Caddy.
 
   caddy:
@@ -21,5 +27,6 @@ services:
       - backend
 
 volumes:
+  backend_data:
   caddy_data:
   caddy_config:

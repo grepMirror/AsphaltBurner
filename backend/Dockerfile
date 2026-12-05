@@ -5,6 +5,9 @@ WORKDIR /app
 COPY package.json ./
 COPY src ./src
 
+ENV DATA_DIR=/data
+VOLUME ["/data"]
+
 EXPOSE 3011
 
-CMD ["node", "src/server.js"]
+CMD ["node", "--experimental-sqlite", "src/server.js"]

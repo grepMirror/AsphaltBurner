@@ -175,11 +175,21 @@ export function resetProfile(book: ProfileBook, id: string): ProfileBook {
   }
 }
 
-/** An empty name is ignored, so a profile always has one. */
-export function renameProfile(book: ProfileBook, id: string, name: string): ProfileBook {
+/**
+ * An empty name is ignored, so a profile always has one.
+ * `touchSettings: false` only changes the display name (account username lock) and must not
+ * bump `settingsAt`, or a login rename can make default HR win over the server copy.
+ */
+export function renameProfile(book: ProfileBook, id: string, name: string, opts?: { touchSettings?: boolean }): ProfileBook {
   const clean = cleanName(name)
   if (!clean) return book
-  return { ...book, profiles: book.profiles.map((profile) => (profile.id === id ? { ...profile, name: clean, settingsAt: nowStamp() } : profile)) }
+  const touch = opts?.touchSettings !== false
+  return {
+    ...book,
+    profiles: book.profiles.map((profile) =>
+      profile.id === id ? { ...profile, name: clean, ...(touch ? { settingsAt: nowStamp() } : {}) } : profile,
+    ),
+  }
 }
 
 export function updateHr(book: ProfileBook, id: string, patch: Partial<HrSettings>): ProfileBook {

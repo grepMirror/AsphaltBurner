@@ -17,17 +17,52 @@ export const frShell = {
   Done: 'Terminé',
   Cancel: 'Annuler',
   Name: 'Nom',
+  'Account username. Sign out to choose a local display name.':
+    'Identifiant du compte. Déconnectez-vous pour choisir un nom d’affichage local.',
   Language: 'Langue',
   'Heart rate': 'Fréquence cardiaque',
   Connectors: 'Connecteurs',
 
-  // ---- Drive badge
+  // ---- Sync badge
   'Saving…': 'Sauvegarde…',
   Saved: 'Sauvegardé',
   'Not saved': 'Non sauvegardé',
+  'Synced to your account': 'Synchronisé avec votre compte',
+  'Syncing to your account': 'Synchronisation avec votre compte',
+  'Not synced. Open the account sync connector': 'Non synchronisé. Ouvrir le connecteur de compte',
   'Saved in Google Drive': 'Sauvegardé dans Google Drive',
   'Saving to Google Drive': 'Sauvegarde dans Google Drive',
   'Not saved. Open the Google Drive connector': 'Non sauvegardé. Ouvrir le connecteur Google Drive',
+
+  // ---- Account sync card
+  'Account sync': 'Synchronisation compte',
+  'Create account': 'Créer un compte',
+  'Invite code': 'Code d’invitation',
+  Username: 'Identifiant',
+  Password: 'Mot de passe',
+  'Upload local archive': 'Envoyer l’archive locale',
+  'Account created': 'Compte créé',
+  'Signed in': 'Connecté',
+  'Sync failed': 'Échec de la synchronisation',
+  'Could not reach the server. Check your connection and try Sync again.':
+    'Impossible de joindre le serveur. Vérifiez la connexion et relancez la synchronisation.',
+  'Register failed': 'Échec de l’inscription',
+  'Login failed': 'Échec de la connexion',
+  'Import failed': 'Échec de l’import',
+  'Synced · pulled {pulled}, pushed {pushed}': 'Synchronisé · reçu {pulled}, envoyé {pushed}',
+  'Imported {count} activities to the server': '{count} activités importées sur le serveur',
+  'Upload the archive to your account?': 'Envoyer l’archive sur votre compte\u00a0?',
+  'The activities are only in this browser. Uploading them to the server keeps them safe and lets another device load them.':
+    'Les activités ne sont que dans ce navigateur. Les envoyer sur le serveur les protège et permet à un autre appareil de les charger.',
+  'Yes, upload to the server': 'Oui, envoyer sur le serveur',
+  'Log in first in the account sync connector below. Until then the archive stays only in this browser.':
+    'Connectez-vous d’abord dans le connecteur de compte ci-dessous. Jusque-là l’archive reste seulement dans ce navigateur.',
+  'The archive is only in this browser. Upload it from the account sync connector when you want.':
+    'L’archive n’est que dans ce navigateur. Envoyez-la depuis le connecteur de compte quand vous voulez.',
+  'This deletes the {count} activities saved on this device for this profile. Server data is not deleted.':
+    'Cela supprime les {count} activités enregistrées sur cet appareil pour ce profil. Les données du serveur ne sont pas effacées.',
+  'This deletes everything saved on this device for this profile: the {count} activities, plans, planned sessions, week blocks, heart-rate settings, and the Garmin and COROS logins. Server data is not deleted. This cannot be undone.':
+    'Cela supprime tout ce qui est enregistré sur cet appareil pour ce profil\u00a0: les {count} activités, les plans, les séances planifiées, les blocs de semaine, les réglages de fréquence cardiaque, et les connexions Garmin et COROS. Les données du serveur ne sont pas effacées. Action irréversible.',
 
   // ---- Drive card and connectors
   'Not synced': 'Non synchronisé',
@@ -62,9 +97,22 @@ export const frShell = {
   'Garmin could not be reached.': 'Impossible de joindre Garmin.',
   'Full history loaded.': 'Historique complet chargé.',
   'Loaded back to {day}. Sync again to continue older history.': 'Chargé jusqu’au {day}. Synchronisez à nouveau pour récupérer l’historique plus ancien.',
+  'Live sync checked back to {day}. Days already in your zip are skipped; sync again for older history.':
+    'Sync live vérifiée jusqu’au {day}. Les jours déjà dans votre zip sont ignorés\u00a0; synchronisez à nouveau pour l’historique plus ancien.',
+  'Up to date. New Garmin activities since your archive will sync here.':
+    'À jour. Les nouvelles activités Garmin depuis votre archive seront synchronisées ici.',
   'No history loaded yet.': 'Aucun historique chargé pour l’instant.',
-  'Your own activities through the Garmin Personal API. Days already covered by your zip are kept as they are.':
-    'Vos activités via l’API personnelle Garmin. Les jours déjà couverts par votre zip sont conservés tels quels.',
+  'Your own activities through the': 'Vos activités via',
+  'Garmin Personal API': 'l’API personnelle Garmin',
+  '. Days already covered by your zip are kept as they are.':
+    '. Les jours déjà couverts par votre zip sont conservés tels quels.',
+  'Create invite code': 'Créer un code d’invitation',
+  'Invite code ready': 'Code d’invitation prêt',
+  'Share this code with a friend so they can create an account. It works once.':
+    'Partagez ce code avec un ami pour qu’il crée un compte. Il ne sert qu’une fois.',
+  'Copy code': 'Copier le code',
+  Copied: 'Copié',
+  'Could not create invite': 'Impossible de créer l’invitation',
   'Another profile is syncing': 'Un autre profil est en cours de synchronisation',
   Disconnect: 'Déconnecter',
   'Garmin Personal API key': 'Clé d’API personnelle Garmin',
@@ -81,6 +129,9 @@ export const frShell = {
   'Finishing COROS login…': 'Finalisation de la connexion COROS…',
   'COROS login failed.': 'La connexion COROS a échoué.',
   'Login kept for profile "{name}".': 'Connexion liée au profil « {name} ».',
+  'Saved with your account when you are signed in.': 'Enregistrée sur votre compte quand vous êtes connecté.',
+  'Could not save Garmin login to your account.': 'Impossible d’enregistrer la connexion Garmin sur votre compte.',
+  'Could not save COROS login to your account.': 'Impossible d’enregistrer la connexion COROS sur votre compte.',
 
   // ---- Drive welcome and prompt
   'Sign in to Google Drive': 'Connexion à Google Drive',

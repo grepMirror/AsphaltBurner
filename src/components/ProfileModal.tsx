@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { NAME_MAX, type HrSettings, type Profile } from '../lib/profiles'
 import { setLang, useLang, useT, type Lang } from '../lib/i18n'
+import { useSync } from '../lib/server/SyncProvider'
 import { ConnectorsPanel } from './Connectors'
-import { DRIVE_CONNECTOR_ID } from './DriveCard'
+import { SYNC_CONNECTOR_ID } from './SyncCard'
 import { HeartRatePanel } from './HeartRatePanel'
 import { ImportZip } from './ImportZip'
 import { Modal } from './Modal'
@@ -14,29 +15,36 @@ type Props = {
   focusDrive?: boolean
   onRename: (name: string) => void
   onHr: (patch: Partial<HrSettings>) => void
+  onWipeLocal: () => Promise<void>
   onClose: () => void
 }
 
 /** Profile popup: the name, the heart rate, the activities import, the connectors and the language. */
-export function ProfileModal({ profile, revision, focusDrive = false, onRename, onHr, onClose }: Props) {
+export function ProfileModal({ profile, revision, focusDrive = false, onRename, onHr, onWipeLocal, onClose }: Props) {
   const t = useT()
+  const sync = useSync()
+  const lockedName = sync.signedIn ? sync.user?.username ?? profile.name : null
 
   useEffect(() => {
     if (!focusDrive) return
-    document.getElementById(DRIVE_CONNECTOR_ID)?.scrollIntoView({ block: 'center' })
+    document.getElementById(SYNC_CONNECTOR_ID)?.scrollIntoView({ block: 'center' })
   }, [focusDrive])
 
   return (
     <Modal title={t('Profile')} onClose={onClose} wide>
       <div className="flex flex-col gap-6">
-        <NameField key={revision} value={profile.name} onCommit={onRename} />
+        {lockedName ? (
+          <NameField key={`locked:${lockedName}`} value={lockedName} locked onCommit={() => undefined} />
+        ) : (
+          <NameField key={revision} value={profile.name} onCommit={onRename} />
+        )}
 
         <Section title={t('Heart rate')}>
           <HeartRatePanel key={revision} values={profile} onChange={onHr} />
         </Section>
 
         <Section title={t('Activities')}>
-          <ImportZip />
+          <ImportZip onWipeLocal={onWipeLocal} />
         </Section>
 
         <Section title={t('Connectors')}>
@@ -113,11 +121,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function NameField({ value, onCommit }: { value: string; onCommit: (name: string) => void }) {
+function NameField({ value, onCommit, locked = false }: { value: string; onCommit: (name: string) => void; locked?: boolean }) {
   const t = useT()
   const id = useId()
   const [draft, setDraft] = useState(value)
   const commit = () => {
+    if (locked) return
     if (draft.trim() === '') {
       setDraft(value)
       return
@@ -132,15 +141,18 @@ function NameField({ value, onCommit }: { value: string; onCommit: (name: string
       </label>
       <input
         id={id}
-        value={draft}
+        value={locked ? value : draft}
         maxLength={NAME_MAX}
+        readOnly={locked}
+        disabled={locked}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
-        className={INPUT}
+        className={`${INPUT}${locked ? ' cursor-not-allowed bg-slate-50 text-slate-600' : ''}`}
       />
+      {locked ? <p className="mt-1 text-xs text-slate-400">{t('Account username. Sign out to choose a local display name.')}</p> : null}
     </div>
   )
 }

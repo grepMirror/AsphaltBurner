@@ -47,6 +47,18 @@ export function FolderIcon({ size = 18, className }: IconProps) {
   )
 }
 
+/** Share / invite: node with outgoing links. */
+export function ShareIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="M8.6 13.5 15.4 17.5M15.4 6.5 8.6 10.5" />
+    </svg>
+  )
+}
+
 /** A square with an arrow leaving it: "open in a new page". */
 export function OpenIcon({ size = 18, className }: IconProps) {
   return (

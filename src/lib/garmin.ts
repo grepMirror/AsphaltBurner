@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import type { Activity, GarminState } from '../types'
-import { BACKEND_URL } from './backend'
+import { BACKEND_URL, backendOnline } from './backend'
 import { t } from './i18n'
 import { parseFit, sportFromType } from './strava'
 
@@ -112,7 +112,11 @@ async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch {
-    throw new GarminStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
+    // Any network failure lands here (tab sleep, aborted sync, proxy blip) — not only a stopped Docker box.
+    if (!(await backendOnline())) {
+      throw new GarminStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
+    }
+    throw new GarminStop(t('Could not reach Garmin. Sync stopped; try Sync again.'))
   }
 }
 
@@ -240,8 +244,9 @@ async function walk(token: string, range: { startDate?: string; endDate?: string
 }
 
 /**
- * Keeps one processed region [oldestDay, newestDay]. Each pass only extends it, so a stop never leaves a gap.
- * The first pass (no region yet) walks from the top; a completed walk reached the bottom.
+ * Keeps one processed region [oldestDay, newestDay].
+ * When a local archive exists, live sync only catches activities on/after the archive end —
+ * it never pages into older history (the zip/export is the source for that).
  */
 export async function syncGarmin(start: GarminState, hooks: SyncHooks, profileId: string): Promise<void> {
   const state: GarminState = { ...start }
@@ -259,11 +264,28 @@ export async function syncGarmin(start: GarminState, hooks: SyncHooks, profileId
     state.tokenExpiresAt = resolved.expiresAt
     const bearer = resolved.token
 
-    const visit = async (summary: Summary) => {
+    const archiveDays = [...hooks.zipDays].sort()
+    const archiveOldest = archiveDays[0] ?? null
+    const archiveNewest = archiveDays[archiveDays.length - 1] ?? null
+    const hasArchive = archiveDays.length > 0
+
+    if (hasArchive) {
+      state.newestDay = maxDay(state.newestDay, archiveNewest)
+      // Floor at the archive start — never report/crawl older than the zip for live catch-up.
+      state.oldestDay = archiveOldest
+      await hooks.saveState({ ...state })
+    }
+
+    let seen = 0
+    const visit = async (summary: Summary, mode: 'catch-up' | 'full') => {
       const at = startOf(summary)
       if (!at) return
+      if (mode === 'catch-up' && state.newestDay && at.day < state.newestDay && hooks.zipDays.has(at.day)) return
       state.newestDay = maxDay(state.newestDay, at.day)
-      state.oldestDay = minDay(state.oldestDay, at.day)
+      if (mode === 'full') state.oldestDay = minDay(state.oldestDay, at.day)
+      else if (archiveOldest) state.oldestDay = archiveOldest
+      seen += 1
+      if (seen === 1 || seen % PAGE === 0) await hooks.saveState({ ...state })
       const id = `garmin:${summary.activityId}`
       if (hooks.zipDays.has(at.day) || hooks.known.has(id)) return
       pending.push(await toActivity(bearer, summary, at.iso))
@@ -272,14 +294,18 @@ export async function syncGarmin(start: GarminState, hooks: SyncHooks, profileId
       await pause(PAUSE_MS)
     }
 
-    // Front: activities newer than the processed region (or everything, on the first sync).
-    const firstSync = state.newestDay === null
-    await walk(bearer, { startDate: state.newestDay ?? undefined }, visit)
-    if (firstSync) state.historyComplete = true
-
-    // Back: continue older than the region, until Garmin runs out.
-    if (!state.historyComplete && state.oldestDay) {
-      await walk(bearer, { endDate: state.oldestDay }, visit)
+    if (hasArchive && state.newestDay) {
+      // Only activities on/after the archive end. No older-history walk.
+      // Zero new rows is success: the archive already covers history.
+      await walk(bearer, { startDate: state.newestDay }, (summary) => visit(summary, 'catch-up'))
+      state.oldestDay = archiveOldest
+      state.historyComplete = true
+    } else if (!state.historyComplete && state.newestDay && state.oldestDay) {
+      await walk(bearer, { startDate: state.newestDay }, (summary) => visit(summary, 'catch-up'))
+      await walk(bearer, { endDate: state.oldestDay }, (summary) => visit(summary, 'full'))
+      state.historyComplete = true
+    } else {
+      await walk(bearer, {}, (summary) => visit(summary, 'full'))
       state.historyComplete = true
     }
 
@@ -289,6 +315,7 @@ export async function syncGarmin(start: GarminState, hooks: SyncHooks, profileId
       state.token = null
       clearGarminSession(profileId)
     }
+    // Keep apiKey + progress even when a pass fails, so reconnect does not look "empty".
     throw cause
   } finally {
     await flush()
