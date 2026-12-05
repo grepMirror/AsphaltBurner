@@ -8,10 +8,8 @@ import { LoadPage } from './pages/LoadPage'
 import { PlannerPage } from './pages/PlannerPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { useT, type Key } from './lib/i18n'
-import { activeProfile, connectorOwnerOf, loadProfiles, renameProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
-import { DrivePrompt } from './components/DrivePrompt'
-import { DriveWelcome } from './components/DriveWelcome'
-import { DriveProvider, useDrive, type DriveStatus } from './lib/drive/DriveProvider'
+import { activeProfile, connectorOwnerOf, loadProfiles, renameProfile, resetProfile, saveProfiles, updateHr, type ProfileBook } from './lib/profiles'
+import { SyncProvider, useSync, type SyncStatus } from './lib/server/SyncProvider'
 import { noteChange, removePlannerData } from './lib/profileData'
 import { bundleKeyOf, clearBundle, clearCoros, clearGarmin, clearZip } from './lib/store'
 import type { ImportedUser } from './types'
@@ -91,9 +89,9 @@ export function App() {
 
   return (
     <ActivitiesProvider connectorOwner={connectorOwnerOf(activeProfile(book))} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
-      <DriveProvider book={book} onBook={changeBook} onPulled={() => setRevision((value) => value + 1)}>
-        <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} />
-      </DriveProvider>
+      <SyncProvider book={book} onBook={changeBook} onPulled={() => setRevision((value) => value + 1)}>
+        <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} bump={() => setRevision((value) => value + 1)} />
+      </SyncProvider>
     </ActivitiesProvider>
   )
 }
@@ -104,22 +102,24 @@ function Shell({
   book,
   onBook,
   revision,
+  bump,
 }: {
   path: PagePath
   go: (href: Exclude<PagePath, '/oauth/coros'>) => void
   book: ProfileBook
   onBook: (book: ProfileBook, silent?: boolean) => void
   revision: number
+  bump: () => void
 }) {
   const t = useT()
   const { progress, error, completeCorosOAuth } = useActivities()
-  const drive = useDrive()
+  const sync = useSync()
   const [profileOpen, setProfileOpen] = useState(false)
   const [corosOauthError, setCorosOauthError] = useState<string | null>(null)
-  /** The popup opens scrolled to the Drive connector when it comes from the "Not saved" badge. */
-  const [focusDrive, setFocusDrive] = useState(false)
-  const openProfile = (toDrive: boolean) => {
-    setFocusDrive(toDrive)
+  /** The popup opens scrolled to the account sync card when it comes from the badge. */
+  const [focusSync, setFocusSync] = useState(false)
+  const openProfile = (toSync: boolean) => {
+    setFocusSync(toSync)
     setProfileOpen(true)
   }
   const profile = activeProfile(book)
@@ -184,7 +184,7 @@ function Shell({
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <DriveBadge status={drive.status} onOpen={() => openProfile(true)} />
+            <SyncBadge status={sync.status} onOpen={() => openProfile(true)} />
             <ProfileButton name={profile.name} onOpen={() => openProfile(false)} />
           </div>
         </header>
@@ -228,14 +228,19 @@ function Shell({
         <ProfileModal
           profile={profile}
           revision={revision}
-          focusDrive={focusDrive}
+          focusDrive={focusSync}
           onRename={(name) => onBook(renameProfile(book, profile.id, name))}
           onHr={(patch) => onBook(updateHr(book, profile.id, patch))}
+          onWipeLocal={async () => {
+            removePlannerData(profile.id)
+            let next = resetProfile(book, profile.id)
+            if (sync.signedIn && sync.user?.username) next = renameProfile(next, profile.id, sync.user.username)
+            onBook(next)
+            bump()
+          }}
           onClose={() => setProfileOpen(false)}
         />
       ) : null}
-      <DrivePrompt />
-      <DriveWelcome />
 
       <nav
         aria-label="Main"
@@ -262,13 +267,13 @@ function Brand({ compact = false }: { compact?: boolean }) {
   )
 }
 
-function DriveBadge({ status, onOpen }: { status: DriveStatus; onOpen: () => void }) {
+function SyncBadge({ status, onOpen }: { status: SyncStatus; onOpen: () => void }) {
   const t = useT()
   const saving = status === 'syncing'
   const saved = status === 'saved'
   const label = saving ? t('Saving…') : saved ? t('Saved') : t('Not saved')
   const tone = saving ? 'text-sky-600' : saved ? 'text-emerald-600' : 'text-rose-600'
-  const hint = saved ? t('Saved in Google Drive') : saving ? t('Saving to Google Drive') : t('Not saved. Open the Google Drive connector')
+  const hint = saved ? t('Synced to your account') : saving ? t('Syncing to your account') : t('Not synced. Open the account sync connector')
   return (
     <button type="button" aria-haspopup="dialog" aria-label={hint} title={hint} onClick={onOpen} className="flex h-9 items-center gap-1.5 rounded-lg px-2 hover:bg-sky-50">
       {saved || saving ? null : <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rose-500" />}

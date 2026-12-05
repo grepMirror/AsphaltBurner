@@ -54,6 +54,10 @@ export const frData = {
   // ---- Garmin
   'Connector backend is not running. Start it with docker compose up backend. Zip import still works.':
     'Le backend des connecteurs ne répond pas. Lancez-le avec docker compose up backend. L’import du zip reste disponible.',
+  'Could not reach Garmin. Sync stopped; try Sync again.':
+    'Impossible de joindre Garmin. Synchronisation arrêtée\u00a0; réessayez Synchroniser.',
+  'Could not reach COROS. Sync stopped; try Sync again.':
+    'Impossible de joindre COROS. Synchronisation arrêtée\u00a0; réessayez Synchroniser.',
   'Garmin rejected this key. Create a new one on Garmin Connect.': 'Garmin a refusé cette clé. Créez-en une nouvelle sur Garmin Connect.',
   'Garmin answered {status} to the token request.': 'Garmin a répondu {status} à la demande de jeton.',
   'Garmin sent no access token.': 'Garmin n’a envoyé aucun jeton d’accès.',

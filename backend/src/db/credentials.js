@@ -1,0 +1,112 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { dataRoot, ensureUserDir, userDir } from '../paths.js'
+
+const PROVIDERS = new Set(['garmin', 'coros'])
+
+function secretKey() {
+  const fromEnv = process.env.CREDENTIALS_SECRET
+  if (fromEnv && fromEnv.trim()) {
+    return crypto.createHash('sha256').update(fromEnv.trim()).digest()
+  }
+  const keyPath = path.join(dataRoot(), 'credentials.key')
+  if (fs.existsSync(keyPath)) {
+    return Buffer.from(fs.readFileSync(keyPath, 'utf8').trim(), 'hex')
+  }
+  const key = crypto.randomBytes(32)
+  fs.mkdirSync(dataRoot(), { recursive: true })
+  fs.writeFileSync(keyPath, key.toString('hex'), { mode: 0o600 })
+  return key
+}
+
+function credentialsPath(userId) {
+  return path.join(userDir(userId), 'credentials.enc')
+}
+
+function emptyDoc() {
+  return { garmin: null, coros: null, updatedAt: '' }
+}
+
+function encrypt(plain) {
+  const iv = crypto.randomBytes(12)
+  const cipher = crypto.createCipheriv('aes-256-gcm', secretKey(), iv)
+  const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
+  const tag = cipher.getAuthTag()
+  return Buffer.concat([Buffer.from('v1'), iv, tag, body])
+}
+
+function decrypt(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 3 + 12 + 16) throw new Error('Corrupt credentials')
+  if (buf.subarray(0, 2).toString('utf8') !== 'v1') throw new Error('Unknown credentials version')
+  const iv = buf.subarray(2, 14)
+  const tag = buf.subarray(14, 30)
+  const data = buf.subarray(30)
+  const decipher = crypto.createDecipheriv('aes-256-gcm', secretKey(), iv)
+  decipher.setAuthTag(tag)
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8')
+}
+
+function readDoc(userId) {
+  ensureUserDir(userId)
+  const file = credentialsPath(userId)
+  if (!fs.existsSync(file)) return emptyDoc()
+  try {
+    const parsed = JSON.parse(decrypt(fs.readFileSync(file)))
+    return {
+      garmin: parsed?.garmin && typeof parsed.garmin === 'object' ? parsed.garmin : null,
+      coros: parsed?.coros && typeof parsed.coros === 'object' ? parsed.coros : null,
+      updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : '',
+    }
+  } catch {
+    return emptyDoc()
+  }
+}
+
+function writeDoc(userId, doc) {
+  ensureUserDir(userId)
+  const next = {
+    garmin: doc.garmin ?? null,
+    coros: doc.coros ?? null,
+    updatedAt: new Date().toISOString(),
+  }
+  fs.writeFileSync(credentialsPath(userId), encrypt(JSON.stringify(next)), { mode: 0o600 })
+  return next
+}
+
+function looksGarmin(row) {
+  return row && typeof row === 'object' && typeof row.apiKey === 'string' && row.apiKey.trim() !== ''
+}
+
+function looksCoros(row) {
+  return (
+    row &&
+    typeof row === 'object' &&
+    typeof row.clientId === 'string' &&
+    typeof row.refreshToken === 'string' &&
+    typeof row.accessToken === 'string' &&
+    typeof row.host === 'string'
+  )
+}
+
+/** Private connector secrets for one account. Never part of profile.json. */
+export function readCredentials(userId) {
+  const doc = readDoc(userId)
+  return { garmin: doc.garmin, coros: doc.coros, updatedAt: doc.updatedAt }
+}
+
+export function putCredential(userId, provider, state) {
+  if (!PROVIDERS.has(provider)) throw Object.assign(new Error('Unknown provider'), { status: 400 })
+  if (provider === 'garmin' && !looksGarmin(state)) throw Object.assign(new Error('Invalid Garmin credentials'), { status: 400 })
+  if (provider === 'coros' && !looksCoros(state)) throw Object.assign(new Error('Invalid COROS credentials'), { status: 400 })
+  const doc = readDoc(userId)
+  doc[provider] = state
+  return writeDoc(userId, doc)
+}
+
+export function deleteCredential(userId, provider) {
+  if (!PROVIDERS.has(provider)) throw Object.assign(new Error('Unknown provider'), { status: 400 })
+  const doc = readDoc(userId)
+  doc[provider] = null
+  return writeDoc(userId, doc)
+}

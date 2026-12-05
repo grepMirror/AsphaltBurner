@@ -28,9 +28,15 @@ services:
       dockerfile: Dockerfile
     ports:
       - "127.0.0.1:3011:3011"
+    environment:
+      DATA_DIR: /data
+      CORS_ORIGIN: "*"
+      BOOTSTRAP_INVITE: asphalt-friends
     volumes:
       - ./backend:/app
-    command: ["node", "--watch", "src/server.js"]
+      - backend_data:/data
+    command: ["node", "--watch", "--experimental-sqlite", "src/server.js"]
 
 volumes:
   activities_node_modules:
+  backend_data:

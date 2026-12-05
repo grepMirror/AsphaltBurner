@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { useActivities } from '../lib/activities'
 import { backendOnline } from '../lib/backend'
 import { fmtDate, useT } from '../lib/i18n'
-import { DriveCard } from './DriveCard'
+import { SyncCard } from './SyncCard'
 import { CorosIcon, GarminIcon } from './icons'
 
-/** Connectors of the active profile. Google Drive is the first card, then Garmin and COROS. */
-export function ConnectorsPanel({ profileName }: { profileName: string }) {
+/** Connectors of the active profile. Account sync first, then Garmin and COROS. */
+export function ConnectorsPanel(_props: { profileName: string }) {
   const t = useT()
   const [online, setOnline] = useState<boolean | null>(null)
 
@@ -28,9 +28,9 @@ export function ConnectorsPanel({ profileName }: { profileName: string }) {
         </p>
       ) : null}
       <div className="space-y-3">
-        <DriveCard />
-        <GarminCard profileName={profileName} />
-        <CorosCard profileName={profileName} />
+        <SyncCard />
+        <GarminCard />
+        <CorosCard />
       </div>
     </div>
   )
@@ -41,7 +41,7 @@ function formatDay(day: string): string {
   return fmtDate(new Date(year, month - 1, dayOfMonth), { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-function GarminCard({ profileName }: { profileName: string }) {
+function GarminCard() {
   const t = useT()
   const { garmin, garminSyncing, garminBusy, garminError, connectGarmin, syncGarmin, disconnectGarmin } = useActivities()
   const [apiKey, setApiKey] = useState('')
@@ -64,9 +64,11 @@ function GarminCard({ profileName }: { profileName: string }) {
   const history = !garmin
     ? null
     : garmin.historyComplete
-      ? t('Full history loaded.')
+      ? t('Up to date. New Garmin activities since your archive will sync here.')
       : garmin.oldestDay
-        ? t('Loaded back to {day}. Sync again to continue older history.', { day: formatDay(garmin.oldestDay) })
+        ? t('Live sync checked back to {day}. Days already in your zip are skipped; sync again for older history.', {
+            day: formatDay(garmin.oldestDay),
+          })
         : t('No history loaded yet.')
 
   return (
@@ -79,9 +81,18 @@ function GarminCard({ profileName }: { profileName: string }) {
         <span className={`text-xs ${garmin ? 'text-emerald-600' : 'text-slate-400'}`}>{garmin ? t('Connected') : t('Not connected')}</span>
       </div>
       <p className="mt-1 text-xs text-slate-500">
-        {t('Your own activities through the Garmin Personal API. Days already covered by your zip are kept as they are.')}
+        {t('Your own activities through the')}{' '}
+        <a
+          href="https://connect.garmin.com/app/settings/personalApiToken"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-sky-700 underline decoration-sky-200 underline-offset-2 hover:decoration-sky-500"
+        >
+          {t('Garmin Personal API')}
+        </a>
+        {t('. Days already covered by your zip are kept as they are.')}
       </p>
-      <p className="mt-1 text-xs text-white/45">{t('Login kept for profile "{name}".', { name: profileName })}</p>
+      <p className="mt-1 text-xs text-slate-400">{t('Saved with your account when you are signed in.')}</p>
 
       {garmin ? (
         <div className="mt-3 space-y-2">
@@ -134,7 +145,7 @@ function GarminCard({ profileName }: { profileName: string }) {
   )
 }
 
-function CorosCard({ profileName }: { profileName: string }) {
+function CorosCard() {
   const t = useT()
   const { coros, corosSyncing, corosBusy, corosError, connectCoros, syncCoros, disconnectCoros } = useActivities()
   const [connecting, setConnecting] = useState(false)
@@ -156,7 +167,9 @@ function CorosCard({ profileName }: { profileName: string }) {
     : coros.historyComplete
       ? t('Full history loaded.')
       : coros.oldestDay
-        ? t('Loaded back to {day}. Sync again to continue older history.', { day: formatDay(coros.oldestDay) })
+        ? t('Live sync checked back to {day}. Days already in your zip are skipped; sync again for older history.', {
+            day: formatDay(coros.oldestDay),
+          })
         : t('No history loaded yet.')
 
   return (
@@ -171,7 +184,7 @@ function CorosCard({ profileName }: { profileName: string }) {
       <p className="mt-1 text-xs text-slate-500">
         {t('Your own activities through the official COROS MCP. Sign in with COROS; no password is stored here.')}
       </p>
-      <p className="mt-1 text-xs text-slate-400">{t('Login kept for profile "{name}".', { name: profileName })}</p>
+      <p className="mt-1 text-xs text-slate-400">{t('Saved with your account when you are signed in.')}</p>
 
       {coros ? (
         <div className="mt-3 space-y-2">

@@ -1,5 +1,6 @@
 import type { Activity, CorosState } from '../types'
-import { BACKEND_URL } from './backend'
+import { t } from './i18n'
+import { BACKEND_URL, backendOnline } from './backend'
 import { parseFit, sportFromType } from './strava'
 
 const API = `${BACKEND_URL}/connectors/coros`
@@ -111,7 +112,10 @@ async function proxyFetch(host: string, path: string, init: RequestInit = {}): P
   try {
     return await fetch(`${API}${path}`, { ...init, headers })
   } catch {
-    throw new CorosStop('Connector backend is not running. Start it with docker compose up backend.')
+    if (!(await backendOnline())) {
+      throw new CorosStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
+    }
+    throw new CorosStop(t('Could not reach COROS. Sync stopped; try Sync again.'))
   }
 }
 
@@ -535,7 +539,15 @@ export async function syncCoros(start: CorosState, hooks: CorosSyncHooks): Promi
       }
     }
 
-    // Front / first pass: recent windows back from today.
+    // Zip already covers a range: seed so we only probe newer gaps, then older history.
+    if (state.newestDay === null && hooks.zipDays.size > 0) {
+      const days = [...hooks.zipDays].sort()
+      state.oldestDay = days[0] ?? null
+      state.newestDay = days[days.length - 1] ?? null
+      await hooks.saveState({ ...state })
+    }
+
+    // Front / first pass: recent windows back from today (or a short catch-up when seeded).
     const firstSync = state.newestDay === null
     let cursorEnd = today
     for (let i = 0; i < (firstSync ? 24 : 2); i++) {
@@ -544,6 +556,9 @@ export async function syncCoros(start: CorosState, hooks: CorosSyncHooks): Promi
       cursorEnd = addDays(cursorStart, -1)
       await pause(PAUSE_MS)
     }
+    state.lastSync = new Date().toISOString()
+    await hooks.saveState({ ...state })
+
     if (firstSync && state.oldestDay) {
       // Continue older history in the same sync until empty windows or user stops later.
       for (let i = 0; i < 12; i++) {
