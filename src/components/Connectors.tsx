@@ -1,37 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useActivities } from '../lib/activities'
-import { backendOnline } from '../lib/backend'
 import { fmtDate, useT } from '../lib/i18n'
-import { SyncCard } from './SyncCard'
 import { CorosIcon, GarminIcon } from './icons'
 
-/** Connectors of the active profile. Account sync first, then Garmin and COROS. */
+/** Connectors of the active profile: Garmin and COROS. The account itself is handled by the sign-in page. */
 export function ConnectorsPanel(_props: { profileName: string }) {
-  const t = useT()
-  const [online, setOnline] = useState<boolean | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    void backendOnline().then((ok) => {
-      if (!cancelled) setOnline(ok)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   return (
-    <div>
-      {online === false ? (
-        <p className="mb-3 text-xs text-rose-600">
-          {t('Backend is not running. Connectors need it. Strava and Garmin zip import still works.')}
-        </p>
-      ) : null}
-      <div className="space-y-3">
-        <SyncCard />
-        <GarminCard />
-        <CorosCard />
-      </div>
+    <div className="space-y-3">
+      <GarminCard />
+      <CorosCard />
     </div>
   )
 }

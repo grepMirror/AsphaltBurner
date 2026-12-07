@@ -1,6 +1,9 @@
 import { PAGE_BOX } from './components/layout'
 import { useEffect, useState, type ReactNode } from 'react'
+import { AuthGate } from './components/AuthGate'
+import { Brand, Wordmark } from './components/Brand'
 import { ProfileModal } from './components/ProfileModal'
+import { WelcomeModal } from './components/WelcomeModal'
 import { ActivitiesProvider, useActivities } from './lib/activities'
 import { ActivitiesPage } from './pages/ActivitiesPage'
 import { CalendarPage } from './pages/CalendarPage'
@@ -90,7 +93,9 @@ export function App() {
   return (
     <ActivitiesProvider connectorOwner={connectorOwnerOf(activeProfile(book))} bundleKey={bundleKeyOf(activeProfile(book))} onUser={seedProfile}>
       <SyncProvider book={book} onBook={changeBook} onPulled={() => setRevision((value) => value + 1)}>
-        <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} bump={() => setRevision((value) => value + 1)} />
+        <AuthGate>
+          <Shell path={path} go={go} book={book} onBook={changeBook} revision={revision} bump={() => setRevision((value) => value + 1)} />
+        </AuthGate>
       </SyncProvider>
     </ActivitiesProvider>
   )
@@ -116,11 +121,16 @@ function Shell({
   const sync = useSync()
   const [profileOpen, setProfileOpen] = useState(false)
   const [corosOauthError, setCorosOauthError] = useState<string | null>(null)
-  /** The popup opens scrolled to the account sync card when it comes from the badge. */
-  const [focusSync, setFocusSync] = useState(false)
-  const openProfile = (toSync: boolean) => {
-    setFocusSync(toSync)
+  /** The popup opens scrolled to the archive drop zone, right after sign-up. */
+  const [focusImport, setFocusImport] = useState(false)
+  const openProfile = (toImport = false) => {
+    setFocusImport(toImport)
     setProfileOpen(true)
+  }
+  /** Welcome closed: open the profile on the archive drop zone. */
+  const welcomeDone = () => {
+    sync.dismissOnboarding()
+    openProfile(true)
   }
   const profile = activeProfile(book)
   const { maxHr, restHr, method, zones } = profile
@@ -180,11 +190,12 @@ function Shell({
               <Brand compact />
             </div>
             <p className="hidden text-xs text-slate-400 md:block">
-              AsphaltBurner <span className="text-slate-300">/</span> <strong className="font-medium text-slate-600">{crumb}</strong>
+              <Wordmark /> <span className="text-slate-300">/</span> <strong className="font-medium text-slate-600">{crumb}</strong>
             </p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            <SyncBadge status={sync.status} onOpen={() => openProfile(true)} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {sync.actingAs ? <AthleteChip name={sync.actingAs.username} onExit={() => void sync.switchAccount(null)} /> : null}
+            <SyncBadge status={sync.status} onSync={() => void sync.syncNow()} />
             <ProfileButton name={profile.name} onOpen={() => openProfile(false)} />
           </div>
         </header>
@@ -224,11 +235,13 @@ function Shell({
         ) : null}
       </div>
 
+      {sync.onboarding ? <WelcomeModal onDone={welcomeDone} /> : null}
+
       {profileOpen ? (
         <ProfileModal
           profile={profile}
           revision={revision}
-          focusDrive={focusSync}
+          focusImport={focusImport}
           onRename={(name) => onBook(renameProfile(book, profile.id, name))}
           onHr={(patch) => onBook(updateHr(book, profile.id, patch))}
           onWipeLocal={async () => {
@@ -256,26 +269,36 @@ function Shell({
   )
 }
 
-function Brand({ compact = false }: { compact?: boolean }) {
+/** Shown while this device acts as an athlete, so the coach always sees whose data is on screen. */
+function AthleteChip({ name, onExit }: { name: string; onExit: () => void }) {
+  const t = useT()
   return (
-    <span className={`ab-brand ${compact ? 'text-base' : ''}`}>
-      <span className="ab-brand-mark">
-        <img src={`${import.meta.env.BASE_URL}icons/icon_asphaltbuner.svg`} alt="" width={28} height={28} />
-      </span>
-      asphalt<strong>burner</strong>
+    <span className="flex h-9 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 pl-2.5 pr-1 text-xs font-medium text-amber-800">
+      <span className="whitespace-nowrap">{t('Coaching {name}', { name })}</span>
+      <button type="button" onClick={onExit} className="rounded-md px-2 py-1 text-amber-900 underline underline-offset-2 hover:bg-amber-100">
+        {t('Exit')}
+      </button>
     </span>
   )
 }
 
-function SyncBadge({ status, onOpen }: { status: SyncStatus; onOpen: () => void }) {
+/** Header status. Tapping it syncs the account now. */
+function SyncBadge({ status, onSync }: { status: SyncStatus; onSync: () => void }) {
   const t = useT()
   const saving = status === 'syncing'
   const saved = status === 'saved'
   const label = saving ? t('Saving…') : saved ? t('Saved') : t('Not saved')
   const tone = saving ? 'text-sky-600' : saved ? 'text-emerald-600' : 'text-rose-600'
-  const hint = saved ? t('Synced to your account') : saving ? t('Syncing to your account') : t('Not synced. Open the account sync connector')
+  const hint = saved ? t('Synced to your account') : saving ? t('Syncing to your account') : t('Not synced. Tap to sync now')
   return (
-    <button type="button" aria-haspopup="dialog" aria-label={hint} title={hint} onClick={onOpen} className="flex h-9 items-center gap-1.5 rounded-lg px-2 hover:bg-sky-50">
+    <button
+      type="button"
+      aria-label={hint}
+      title={hint}
+      disabled={saving}
+      onClick={onSync}
+      className="flex h-9 items-center gap-1.5 rounded-lg px-2 hover:bg-sky-50 disabled:cursor-wait"
+    >
       {saved || saving ? null : <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rose-500" />}
       <span className={`whitespace-nowrap text-xs font-medium ${tone}`}>{label}</span>
     </button>

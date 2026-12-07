@@ -1,7 +1,7 @@
 import { BACKEND_URL } from '../backend'
 import type { ProfileDoc } from '../drive/profileDoc'
 import type { Activity, CorosState, GarminState, ImportReport } from '../../types'
-import { loadToken } from './session'
+import { loadActingAs, loadToken } from './session'
 
 export type ConnectorCredentials = {
   garmin: GarminState | null
@@ -14,6 +14,8 @@ export type ServerMeta = {
   profileUpdatedAt: string
   activitiesWatermark: string
   activitiesCount: number
+  /** Activities from an imported zip. Missing on a server that predates it. */
+  archiveCount?: number
 }
 
 export type AuthResult = {
@@ -26,6 +28,8 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   const headers = new Headers(init.headers)
   const token = loadToken()
   if (token) headers.set('authorization', `Bearer ${token}`)
+  const athlete = loadActingAs()
+  if (athlete) headers.set('x-act-as', athlete.id)
   if (init.body && !(init.body instanceof Blob) && !headers.has('content-type')) {
     headers.set('content-type', 'application/json')
   }
@@ -98,6 +102,31 @@ export function fetchActivityIds() {
   return json<{ items: { id: string; updatedAt: string }[] }>('/api/me/activities?ids=1')
 }
 
+/** Who may act as this account (`givenTo`) and whose account it may act as (`receivedFrom`). */
+export type ShareList = {
+  givenTo: { id: string; username: string }[]
+  receivedFrom: { id: string; username: string }[]
+}
+
+export function fetchShares() {
+  return json<ShareList>('/api/me/shares')
+}
+
+/** Lets `username` act as this account. The account must already exist. */
+export function addShare(username: string) {
+  return json<ShareList>('/api/me/shares', { method: 'POST', body: JSON.stringify({ username }) })
+}
+
+/** Takes away the access of `granteeId` to this account. */
+export function removeShare(granteeId: string) {
+  return json<ShareList>(`/api/me/shares/${encodeURIComponent(granteeId)}`, { method: 'DELETE' })
+}
+
+/** This account stops acting as `ownerId`. */
+export function leaveShare(ownerId: string) {
+  return json<ShareList>(`/api/me/shares/from/${encodeURIComponent(ownerId)}`, { method: 'DELETE' })
+}
+
 export function createInvite() {
   return json<{ code: string }>('/api/me/invites', { method: 'POST', body: '{}' })
 }
@@ -107,6 +136,16 @@ export function putActivities(activities: Activity[]) {
     method: 'PUT',
     body: JSON.stringify({ activities }),
   })
+}
+
+/** Removes the imported-zip history from the account. Live Garmin / COROS activities stay. */
+export function deleteArchive() {
+  return json<{ meta: ServerMeta }>('/api/me/activities?scope=archive', { method: 'DELETE' })
+}
+
+/** Erases everything the account stored: activities, profile and connector logins. The login itself stays. */
+export function deleteAllData() {
+  return json<{ meta: ServerMeta }>('/api/me/data', { method: 'DELETE' })
 }
 
 export async function importArchiveGzip(blob: Blob) {

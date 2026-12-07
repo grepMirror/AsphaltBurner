@@ -29,18 +29,61 @@ export const frShell = {
   'Not saved': 'Non sauvegardé',
   'Synced to your account': 'Synchronisé avec votre compte',
   'Syncing to your account': 'Synchronisation avec votre compte',
-  'Not synced. Open the account sync connector': 'Non synchronisé. Ouvrir le connecteur de compte',
+  'Not synced. Tap to sync now': 'Non synchronisé. Touchez pour synchroniser',
   'Saved in Google Drive': 'Sauvegardé dans Google Drive',
   'Saving to Google Drive': 'Sauvegarde dans Google Drive',
   'Not saved. Open the Google Drive connector': 'Non sauvegardé. Ouvrir le connecteur Google Drive',
 
-  // ---- Account sync card
-  'Account sync': 'Synchronisation compte',
+  // ---- Sign-in page
+  Account: 'Compte',
   'Create account': 'Créer un compte',
   'Invite code': 'Code d’invitation',
   Username: 'Identifiant',
   Password: 'Mot de passe',
-  'Upload local archive': 'Envoyer l’archive locale',
+  'Ask a friend already on AsphaltBurner for a code': 'Demandez un code à un ami déjà inscrit sur AsphaltBurner',
+  'Show password': 'Afficher le mot de passe',
+  'Hide password': 'Masquer le mot de passe',
+  'Signing in…': 'Connexion…',
+  'Creating account…': 'Création du compte…',
+  'Checking the server…': 'Vérification du serveur…',
+  'The server is unreachable. Check your connection, then try again.': 'Le serveur est injoignable. Vérifiez votre connexion, puis réessayez.',
+  Retry: 'Réessayer',
+  'Wrong username or password.': 'Identifiant ou mot de passe incorrect.',
+  'This invite code does not exist.': 'Ce code d’invitation n’existe pas.',
+  'This invite code was already used.': 'Ce code d’invitation a déjà été utilisé.',
+  'This username is already taken.': 'Cet identifiant est déjà pris.',
+  'Use 3 to 32 letters, digits, dots, dashes or underscores.': 'Utilisez 3 à 32 lettres, chiffres, points, tirets ou tirets bas.',
+  'The password needs at least 8 characters.': 'Le mot de passe doit contenir au moins 8 caractères.',
+  'Something went wrong. Try again.': 'Une erreur est survenue. Réessayez.',
+  'Could not reach the server. Check your connection and try again.': 'Impossible de joindre le serveur. Vérifiez la connexion et réessayez.',
+  'Your session has expired. Sign in again.': 'Votre session a expiré. Reconnectez-vous.',
+  'Pause animation': 'Mettre l’animation en pause',
+  'Play animation': 'Reprendre l’animation',
+
+  // ---- Welcome after sign-up
+  'Welcome to AsphaltBurner': 'Bienvenue sur AsphaltBurner',
+  'Your account is ready. Bring your past activities with you: request your archive from Strava or Garmin, then drop the .zip file in the Activities section.':
+    'Votre compte est prêt. Importez vos activités passées : demandez votre archive à Strava ou Garmin, puis déposez le fichier .zip dans la section Activités.',
+  'Request your Strava archive': 'Demander mon archive Strava',
+  'Request your Garmin export': 'Demander mon export Garmin',
+  'The archive arrives by email. Then drop the .zip here.': 'L’archive arrive par e-mail. Déposez ensuite le .zip ici.',
+  'Got it': 'Compris',
+  'Invite a friend': 'Inviter un ami',
+  'Coaching {name}': 'Vous coachez {name}',
+  Exit: 'Sortir',
+  'Not available while acting as an athlete.': 'Indisponible pendant que vous coachez un athlète.',
+  Sharing: 'Partage',
+  'The person must already have an account. They can edit your planner and heart rate and see all your data. They never sync or import activities or connectors.':
+    'La personne doit déjà avoir un compte. Elle peut modifier votre planificateur et votre fréquence cardiaque, et voir toutes vos données. Elle ne synchronise ni n’importe jamais d’activités ni de connecteurs.',
+  'Give access': 'Donner accès',
+  Revoke: 'Retirer',
+  Leave: 'Quitter',
+  'Can act on your account': 'Peut agir sur votre compte',
+  'Accounts you can coach': 'Comptes que vous coachez',
+  'Nobody has access to your account yet.': 'Personne n’a encore accès à votre compte.',
+  'No account is shared with you yet.': 'Aucun compte ne vous est partagé pour l’instant.',
+  'Sharing is not available right now.': 'Partage indisponible pour le moment.',
+
   'Account created': 'Compte créé',
   'Signed in': 'Connecté',
   'Sync failed': 'Échec de la synchronisation',
@@ -55,21 +98,34 @@ export const frShell = {
   'The activities are only in this browser. Uploading them to the server keeps them safe and lets another device load them.':
     'Les activités ne sont que dans ce navigateur. Les envoyer sur le serveur les protège et permet à un autre appareil de les charger.',
   'Yes, upload to the server': 'Oui, envoyer sur le serveur',
-  'Log in first in the account sync connector below. Until then the archive stays only in this browser.':
-    'Connectez-vous d’abord dans le connecteur de compte ci-dessous. Jusque-là l’archive reste seulement dans ce navigateur.',
-  'The archive is only in this browser. Upload it from the account sync connector when you want.':
-    'L’archive n’est que dans ce navigateur. Envoyez-la depuis le connecteur de compte quand vous voulez.',
+  'The archive is only in this browser for now.': 'L’archive n’est que dans ce navigateur pour l’instant.',
   'This deletes the {count} activities saved on this device for this profile. Server data is not deleted.':
     'Cela supprime les {count} activités enregistrées sur cet appareil pour ce profil. Les données du serveur ne sont pas effacées.',
-  'This deletes everything saved on this device for this profile: the {count} activities, plans, planned sessions, week blocks, heart-rate settings, and the Garmin and COROS logins. Server data is not deleted. This cannot be undone.':
-    'Cela supprime tout ce qui est enregistré sur cet appareil pour ce profil\u00a0: les {count} activités, les plans, les séances planifiées, les blocs de semaine, les réglages de fréquence cardiaque, et les connexions Garmin et COROS. Les données du serveur ne sont pas effacées. Action irréversible.',
+  'Erase all your data?': 'Effacer toutes vos données\u00a0?',
+  'This erases everything saved for this profile, on this device and on the server: the {count} activities, plans, planned sessions, week blocks, heart-rate settings, and the Garmin and COROS logins. This cannot be undone.':
+    'Cela efface tout ce qui est enregistré pour ce profil, sur cet appareil et sur le serveur\u00a0: les {count} activités, les plans, les séances planifiées, les blocs de semaine, les réglages de fréquence cardiaque, et les connexions Garmin et COROS. Action irréversible.',
+  'Erase everything': 'Tout effacer',
+  'Erasing…': 'Effacement…',
+  'Upload to server': 'Envoyer sur le serveur',
+  'Uploading…': 'Envoi…',
+  'Your history is only on this device. Upload it to keep it safe and to use it on another device.':
+    'Votre historique n’est que sur cet appareil. Envoyez-le pour le protéger et le retrouver sur un autre appareil.',
+  'Replace history data': 'Remplacer l’historique',
+  'Replace your history?': 'Remplacer votre historique\u00a0?',
+  'Your previous history ({count} activities from archives) will be erased from this device and from the server, then replaced by this archive. Live Garmin and COROS activities are kept. This cannot be undone.':
+    'Votre historique actuel ({count} activités issues d’archives) sera effacé de cet appareil et du serveur, puis remplacé par cette archive. Les activités synchronisées en direct par Garmin et COROS sont conservées. Action irréversible.',
+  'Yes, replace my history': 'Oui, remplacer mon historique',
+  'Replacing…': 'Remplacement…',
+  'Loading your data': 'Chargement de vos données',
+  'Your profile and activities are being loaded from your account. This only happens once on a new device.':
+    'Votre profil et vos activités sont chargés depuis votre compte. Cela n’arrive qu’une fois sur un nouvel appareil.',
+  '{done} / {total} activities': '{done} / {total} activités',
 
   // ---- Drive card and connectors
   'Not synced': 'Non synchronisé',
   'Syncing…': 'Synchronisation…',
   Synced: 'Synchronisé',
   'View only': 'Lecture seule',
-  'Sign in needed': 'Connexion requise',
   Problem: 'Problème',
   'Not connected': 'Non connecté',
   Connected: 'Connecté',
@@ -102,8 +158,6 @@ export const frShell = {
   'A sync is still running. Try again in a moment.': 'Une synchronisation est en cours. Réessayez dans un instant.',
   'You are not signed in.': 'Vous n’êtes pas connecté.',
   '{count} activities are not on the server yet.': '{count} activités ne sont pas encore sur le serveur.',
-  'Backend is not running. Connectors need it. Strava and Garmin zip import still works.':
-    'Le backend ne répond pas. Les connecteurs en ont besoin. L’import du zip Strava ou Garmin reste disponible.',
   'Garmin could not be reached.': 'Impossible de joindre Garmin.',
   'Full history loaded.': 'Historique complet chargé.',
   'Loaded back to {day}. Sync again to continue older history.': 'Chargé jusqu’au {day}. Synchronisez à nouveau pour récupérer l’historique plus ancien.',
@@ -116,7 +170,6 @@ export const frShell = {
   'Garmin Personal API': 'l’API personnelle Garmin',
   '. Days already covered by your zip are kept as they are.':
     '. Les jours déjà couverts par votre zip sont conservés tels quels.',
-  'Create invite code': 'Créer un code d’invitation',
   'Invite code ready': 'Code d’invitation prêt',
   'Share this code with a friend so they can create an account. It works once.':
     'Partagez ce code avec un ami pour qu’il crée un compte. Il ne sert qu’une fois.',

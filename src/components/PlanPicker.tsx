@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { GOAL_MAX, NAME_MAX, OBJECTIVE_MAX, activePlan, raceDaysLabel, raceText, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
 import { fmtDate, plural, t, useT } from '../lib/i18n'
 import { parseDay } from '../lib/period'
+import { useSync } from '../lib/server/SyncProvider'
 import { Modal } from './Modal'
 
 type Props = {
@@ -189,7 +190,9 @@ function PlanForm({
   const t = useT()
   const ids = { name: useId(), createdBy: useId(), goal: useId(), objective: useId(), date: useId() }
   const [name, setName] = useState(plan?.name ?? '')
-  const [createdBy, setCreatedBy] = useState(plan?.createdBy ?? '')
+  const sync = useSync()
+  // A coach acting for an athlete is the author of the plans they create ("By <coach>").
+  const [createdBy, setCreatedBy] = useState(plan?.createdBy || (sync.actingAs ? sync.user?.username ?? '' : ''))
   const [goal, setGoal] = useState(plan?.goal ?? '')
   const [objective, setObjective] = useState(plan?.objective ?? '')
   const [raceDate, setRaceDate] = useState(plan?.raceDate ?? '')

@@ -4,14 +4,68 @@ const TOKEN_KEY = 'asphaltburner.server.token'
 const USER_KEY = 'asphaltburner.server.user'
 const WATERMARK_KEY = 'asphaltburner.server.activitiesWatermark'
 const PROFILE_VERSION_KEY = 'asphaltburner.server.profileVersion'
+/** Set by a fresh sign-up, read once the app opens: shows the archive welcome. Per tab, survives a reload. */
+const ONBOARDING_KEY = 'asphaltburner.onboarding'
+/** Set while this device acts as an athlete (a coach's view). Cleared when the coach leaves. */
+const ACTING_KEY = 'asphaltburner.server.actingAs'
 
 export type ServerUser = { id: string; username: string }
+
+export function loadActingAs(): ServerUser | null {
+  try {
+    const raw = localStorage.getItem(ACTING_KEY)
+    if (!raw) return null
+    const row = JSON.parse(raw) as ServerUser
+    if (typeof row.id !== 'string' || typeof row.username !== 'string') return null
+    return row
+  } catch {
+    return null
+  }
+}
+
+export function saveActingAs(athlete: ServerUser) {
+  localStorage.setItem(ACTING_KEY, JSON.stringify(athlete))
+}
+
+/** Athlete mode ends: the device goes back to its own account. */
+export function clearActingAs() {
+  localStorage.removeItem(ACTING_KEY)
+}
+
+/** The account whose data this device syncs: the athlete while acting, else the signed-in user. */
+export function syncOwner(): ServerUser | null {
+  return loadActingAs() ?? loadUser()
+}
 
 export function loadToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_KEY)
   } catch {
     return null
+  }
+}
+
+export function markOnboarding() {
+  try {
+    sessionStorage.setItem(ONBOARDING_KEY, '1')
+  } catch {
+    /* storage unavailable: the welcome is skipped */
+  }
+}
+
+export function loadOnboarding(): boolean {
+  try {
+    return sessionStorage.getItem(ONBOARDING_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function clearOnboarding() {
+  try {
+    sessionStorage.removeItem(ONBOARDING_KEY)
+  } catch {
+    /* nothing to clear */
   }
 }
 
@@ -65,11 +119,14 @@ function profileVersionKey(userId: string) {
  */
 export function clearSession() {
   const user = loadUser()
+  const athlete = loadActingAs()
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
-  if (user) {
-    localStorage.removeItem(watermarkKey(user.id))
-    localStorage.removeItem(profileVersionKey(user.id))
+  clearActingAs()
+  for (const row of [user, athlete]) {
+    if (!row) continue
+    localStorage.removeItem(watermarkKey(row.id))
+    localStorage.removeItem(profileVersionKey(row.id))
   }
   // Legacy keys from before cursors were per-user.
   localStorage.removeItem(WATERMARK_KEY)
@@ -78,32 +135,32 @@ export function clearSession() {
 
 export function loadActivitiesWatermark(): string {
   try {
-    const user = loadUser()
-    if (!user) return ''
-    return localStorage.getItem(watermarkKey(user.id)) || ''
+    const owner = syncOwner()
+    if (!owner) return ''
+    return localStorage.getItem(watermarkKey(owner.id)) || ''
   } catch {
     return ''
   }
 }
 
 export function saveActivitiesWatermark(value: string) {
-  const user = loadUser()
-  if (!user) return
-  localStorage.setItem(watermarkKey(user.id), value)
+  const owner = syncOwner()
+  if (!owner) return
+  localStorage.setItem(watermarkKey(owner.id), value)
 }
 
 export function loadProfileVersion(): number {
   try {
-    const user = loadUser()
-    if (!user) return 0
-    return Number(localStorage.getItem(profileVersionKey(user.id)) || 0) || 0
+    const owner = syncOwner()
+    if (!owner) return 0
+    return Number(localStorage.getItem(profileVersionKey(owner.id)) || 0) || 0
   } catch {
     return 0
   }
 }
 
 export function saveProfileVersion(value: number) {
-  const user = loadUser()
-  if (!user) return
-  localStorage.setItem(profileVersionKey(user.id), String(value))
+  const owner = syncOwner()
+  if (!owner) return
+  localStorage.setItem(profileVersionKey(owner.id), String(value))
 }

@@ -20,7 +20,7 @@ function secretKey() {
   return key
 }
 
-function credentialsPath(userId) {
+export function credentialsPath(userId) {
   return path.join(userDir(userId), 'credentials.enc')
 }
 

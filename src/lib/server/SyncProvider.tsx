@@ -1,17 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useActivities } from '../activities'
 import { applySettings, activeProfile, renameProfile, type ProfileBook } from '../profiles'
-import { buildDoc } from '../drive/profileDoc'
 import { useT } from '../i18n'
 import { backendOnline } from '../backend'
 import * as api from './api'
-import { clearSession, loadToken, loadUser, localOwner, rememberOwner, saveSession, saveProfileVersion, type ServerUser } from './session'
+import { clearActingAs, clearOnboarding, clearSession, loadActingAs, loadOnboarding, loadToken, loadUser, localOwner, markOnboarding, rememberOwner, saveActingAs, saveActivitiesWatermark, saveSession, saveProfileVersion, syncOwner, type ServerUser } from './session'
 import { CHANGE_EVENT } from '../profileData'
-import { PENDING_WIPE_KEY, lockLocalWrites, ownedByOther } from '../localWipe'
+import { PENDING_WIPE_KEY, lockLocalWrites, ownedByOther, saveOwner } from '../localWipe'
 import { wipeDevice } from '../store'
 import { BUNDLE_CHANGED } from './events'
 import { runLogout, type LogoutResult } from './logoutFlow'
-import { migrateLocalArchive, saveAllActivities, syncWithServer } from './sync'
+import { applyDoc } from '../drive/profileDoc'
+import { mergeProfile, migrateLocalArchive, saveAllActivities, syncWithServer } from './sync'
 
 /** Wait for Garmin/COROS batches to finish landing locally, then push activities once. */
 const PUSH_DELAY_MS = 2_000
@@ -33,6 +33,13 @@ type SyncValue = {
   message: string | null
   user: ServerUser | null
   signedIn: boolean
+  /** The athlete this device acts for (a coach's view), or null on the signed-in account. */
+  actingAs: ServerUser | null
+  /**
+   * Switches the device to `athlete` (acting) or back to the signed-in account (null). Saves the current
+   * copy first, then wipes and reloads. Resolves with an error message, or null when it started.
+   */
+  switchAccount: (athlete: ServerUser | null) => Promise<string | null>
   lastSyncAt: string | null
   register: (invite: string, username: string, password: string) => Promise<void>
   login: (username: string, password: string) => Promise<void>
@@ -43,11 +50,45 @@ type SyncValue = {
   logout: (opts?: { force?: boolean }) => Promise<LogoutResult>
   /** Account sync. Watch connectors are refreshed only when `connectors` is true (login / Sync now). */
   syncNow: (opts?: { connectors?: boolean }) => Promise<void>
-  migrateArchive: () => Promise<void>
+  /**
+   * Uploads the zip history of this device to the account. With `replace` the history already on the
+   * server is removed first. Resolves with an error message, or null when it worked.
+   */
+  migrateArchive: (opts?: { replace?: boolean }) => Promise<string | null>
+  /** Erases everything the account stored on the server: activities, profile and connector logins. Throws on failure. */
+  eraseAccountData: () => Promise<void>
+  /** Whether the server holds imported-zip history. Null until known, or on a server that does not say. */
+  archiveOnServer: boolean | null
+  /** Set while the history of the account is loaded onto an empty device. */
+  restoring: { done: number; total: number } | null
   createInvite: () => Promise<string>
+  /** Probes the backend again (the auth gate's Retry). */
+  checkOnline: () => Promise<void>
+  /** True right after a sign-up, until the welcome is dismissed. */
+  onboarding: boolean
+  dismissOnboarding: () => void
 }
 
 const SyncContext = createContext<SyncValue | null>(null)
+
+/**
+ * Wipes this device and reloads it on `athlete` (acting) or on the signed-in account (null). The login
+ * is kept: the wipe removes it, so it is written back first. Callers stop the background pushes beforehand.
+ */
+async function reloadOnAccount(athlete: ServerUser | null): Promise<void> {
+  const token = loadToken()
+  const account = loadUser()
+  lockLocalWrites()
+  await wipeDevice()
+  if (token && account) saveSession(token, account)
+  if (athlete) {
+    saveActingAs(athlete)
+    saveOwner(localStorage, athlete.id)
+  } else {
+    clearActingAs()
+  }
+  window.location.reload()
+}
 
 export function useSync(): SyncValue {
   const value = useContext(SyncContext)
@@ -67,22 +108,26 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
   const { snapshot, loadArchive, ready, hydrateConnectors, saveConnectors } = useActivities()
   const [online, setOnline] = useState<boolean | null>(null)
   const [user, setUser] = useState<ServerUser | null>(() => loadUser())
+  const [onboarding, setOnboarding] = useState<boolean>(() => loadOnboarding())
   const [status, setStatus] = useState<SyncStatus>(() => (loadToken() ? 'signin' : 'off'))
   const [message, setMessage] = useState<string | null>(null)
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null)
+  const [archiveOnServer, setArchiveOnServer] = useState<boolean | null>(null)
+  const [restoring, setRestoring] = useState<{ done: number; total: number } | null>(null)
   const busy = useRef(false)
   const bookRef = useRef(book)
   bookRef.current = book
+  const onBookRef = useRef(onBook)
+  onBookRef.current = onBook
+
+  const checkOnline = useCallback(async () => {
+    setOnline(null)
+    setOnline(await backendOnline())
+  }, [])
 
   useEffect(() => {
-    let cancelled = false
-    void backendOnline().then((ok) => {
-      if (!cancelled) setOnline(ok)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    void checkOnline()
+  }, [checkOnline])
 
   const pendingPush = useRef(false)
   /** Set while a logout saves and wipes: background pushes must not start or write anymore. */
@@ -102,6 +147,11 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
+  /** Remembers whether the server holds zip history, from the counters it just answered with. */
+  const noteServerMeta = useCallback((meta: api.ServerMeta) => {
+    setArchiveOnServer(typeof meta.archiveCount === 'number' ? meta.archiveCount > 0 : null)
+  }, [])
+
   /** Pull then push activities and profile. Throws on failure; callers own `busy` and the status. */
   const runSync = useCallback(async () => {
     const profile = activeProfile(bookRef.current)
@@ -113,14 +163,17 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
         await loadArchive({ schema: 1, updatedAt: new Date().toISOString(), source: 'strava', activities, report }, 'replace')
       },
       onBookSettings: (settings) => {
-        const account = loadUser()
+        const account = syncOwner()
         const next = applySettings(bookRef.current, profile.id, settings, settings.settingsAt || new Date().toISOString())
         // Signed in: display name is always the account username.
         onBook(account ? renameProfile(next, profile.id, account.username) : next, true)
       },
-      accountUsername: loadUser()?.username ?? null,
+      accountUsername: syncOwner()?.username ?? null,
+      onRestore: setRestoring,
+      readOnlyActivities: Boolean(loadActingAs()),
     })
-    const account = loadUser()
+    noteServerMeta(outcome.meta)
+    const account = syncOwner()
     if (account) {
       const active = activeProfile(bookRef.current)
       if (active.name !== account.username) {
@@ -128,7 +181,7 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
       }
     }
     return outcome
-  }, [loadArchive, onBook, snapshot])
+  }, [loadArchive, noteServerMeta, onBook, snapshot])
 
   const syncNow = useCallback(async (opts?: { connectors?: boolean }) => {
     if (!loadToken() || closing.current) return
@@ -142,8 +195,8 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     setMessage(null)
     try {
       const outcome = await runSync()
-      // Background activity pushes must not re-hydrate / re-start Garmin or COROS.
-      if (withConnectors) {
+      // Background activity pushes must not re-hydrate / re-start Garmin or COROS. An athlete's view never has connectors.
+      if (withConnectors && !loadActingAs()) {
         try {
           const credentials = await api.fetchCredentials()
           await hydrateConnectors(credentials)
@@ -163,6 +216,12 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     } catch (cause) {
       const raw = cause instanceof Error ? cause.message : t('Sync failed')
       const text = isNetworkError(raw) ? t('Could not reach the server. Check your connection and try Sync again.') : raw
+      // The athlete took the access back: this device's copy of the athlete goes, the own account comes back.
+      if (/share revoked/i.test(raw)) {
+        closing.current = true
+        await reloadOnAccount(null)
+        return
+      }
       if (/unauthorized|credentials/i.test(raw)) {
         clearSession()
         setUser(null)
@@ -173,6 +232,7 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
       setMessage(text)
     } finally {
       busy.current = false
+      setRestoring(null)
       if (pendingPush.current) {
         pendingPush.current = false
         void syncNow({ connectors: false })
@@ -184,9 +244,11 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     if (!user) return
     // Sessions saved before the owner was kept: record it now, so an expired session still knows whose data this is.
     rememberOwner(user.id)
+    // While acting, the profile carries the athlete's name, not the coach's.
+    const name = (syncOwner() ?? user).username
     const active = activeProfile(bookRef.current)
-    if (active.name !== user.username) {
-      onBook(renameProfile(bookRef.current, active.id, user.username, { touchSettings: false }), true)
+    if (active.name !== name) {
+      onBook(renameProfile(bookRef.current, active.id, name, { touchSettings: false }), true)
     }
   }, [user?.id, user?.username, onBook])
 
@@ -202,7 +264,8 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     if (!user || !loadToken()) return
     const onBundleChanged = () => {
       window.clearTimeout(bundleTimer.current)
-      if (closing.current) return
+      // An athlete's activities are never pushed from a coach's device.
+      if (closing.current || loadActingAs()) return
       bundleTimer.current = setTimeout(() => {
         void syncNow({ connectors: false })
       }, PUSH_DELAY_MS)
@@ -222,11 +285,16 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
       if (!loadToken() || pushing || closing.current) return
       pushing = true
       try {
+        // Merge before the put: the account copy may hold the other side's planner or HR edits.
         const profile = activeProfile(bookRef.current)
-        const doc = buildDoc(profile.id, profile, new Date().toISOString())
-        if (user.username) doc.settings.name = user.username
-        const saved = await api.putProfile(doc)
-        saveProfileVersion(saved.meta.profileVersion)
+        const result = await mergeProfile({ profileId: profile.id, profile, accountUsername: syncOwner()?.username ?? null, freshSession: false })
+        if (result.doc && result.changed) {
+          applyDoc(profile.id, result.doc)
+          const account = syncOwner()
+          const next = applySettings(bookRef.current, profile.id, result.doc.settings, result.doc.settings.settingsAt || new Date().toISOString())
+          onBookRef.current(account ? renameProfile(next, profile.id, account.username) : next, true)
+          onPulled()
+        }
       } catch {
         /* next edit or Sync now retries */
       } finally {
@@ -246,6 +314,16 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
       window.removeEventListener(CHANGE_EVENT, onProfileChanged)
     }
   }, [user])
+
+  // Coach and athlete both edit the planner: pull the other side's changes when the tab is shown again.
+  useEffect(() => {
+    if (!user) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && loadToken()) void syncNow({ connectors: false })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [user, syncNow])
 
   const applyAccountName = (username: string) => {
     const active = activeProfile(bookRef.current)
@@ -277,8 +355,11 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     setMessage(null)
     try {
       const session = await api.register(invite, username, password)
+      // Set before adoptSession: it can reload the page, and the welcome must still show after that.
+      markOnboarding()
       if (!(await adoptSession(session))) return
       setUser(session.user)
+      setOnboarding(true)
       applyAccountName(session.user.username)
       setMessage(t('Account created'))
       // syncNow runs from the user?.id effect; keep status as syncing until then.
@@ -323,14 +404,44 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     setMessage(t('Saving your data before logging out…'))
     try {
       await runSync()
-      await saveAllActivities(snapshot())
-      await saveConnectors()
+      // Acting as an athlete: only the profile is saved. Their activities and connector logins stay theirs.
+      if (!loadActingAs()) {
+        await saveAllActivities(snapshot())
+        await saveConnectors()
+      }
     } finally {
       busy.current = false
     }
   }
 
+  /** Same save as a logout (the athlete's copy is only pulled and profile-saved), then the other copy is loaded. */
+  const switchAccount = async (athlete: ServerUser | null): Promise<string | null> => {
+    if (!loadToken() || closing.current) return t('You are not signed in.')
+    closing.current = true
+    window.clearTimeout(bundleTimer.current)
+    window.clearTimeout(profileTimer.current)
+    try {
+      await saveEverything()
+    } catch (cause) {
+      closing.current = false
+      const raw = cause instanceof Error ? cause.message : t('Sync failed')
+      const text = isNetworkError(raw) ? t('Could not reach the server. Check your connection and try Sync again.') : raw
+      setStatus('error')
+      setMessage(text)
+      return text
+    }
+    await reloadOnAccount(athlete)
+    return null
+  }
+
+  const dismissOnboarding = () => {
+    clearOnboarding()
+    setOnboarding(false)
+  }
+
   const logout = async (opts?: { force?: boolean }): Promise<LogoutResult> => {
+    clearOnboarding()
+    setOnboarding(false)
     const result = await runLogout(
       {
         pause: () => {
@@ -361,24 +472,54 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     return { ...result, error }
   }
 
-  const migrateArchive = async () => {
-    if (!loadToken() || busy.current || closing.current) return
+  const migrateArchive = async (opts?: { replace?: boolean }): Promise<string | null> => {
+    if (loadActingAs()) return t('Not available while acting as an athlete.')
+    if (!loadToken() || closing.current) return t('You are not signed in.')
+    if (busy.current) return t('A sync is still running. Try again in a moment.')
     busy.current = true
     setStatus('syncing')
     setMessage(null)
     try {
+      // Replacing: the old history leaves the server first, so the new one is all that stays.
+      if (opts?.replace) noteServerMeta((await api.deleteArchive()).meta)
       const result = await migrateLocalArchive(snapshot())
+      noteServerMeta(result.meta)
       setMessage(t('Imported {count} activities to the server', { count: result.written }))
       busy.current = false
       await syncNow()
+      return null
+    } catch (cause) {
+      const text = cause instanceof Error ? cause.message : t('Import failed')
+      setStatus('error')
+      setMessage(text)
+      busy.current = false
+      return text
+    }
+  }
+
+  const eraseAccountData = async () => {
+    if (loadActingAs()) throw new Error(t('Not available while acting as an athlete.'))
+    if (!loadToken() || closing.current) throw new Error(t('You are not signed in.'))
+    await waitIdle()
+    busy.current = true
+    setStatus('syncing')
+    setMessage(null)
+    try {
+      noteServerMeta((await api.deleteAllData()).meta)
+      // The server starts from zero again: the next sync must not wait for the old cursors.
+      saveActivitiesWatermark('')
+      saveProfileVersion(0)
+      setStatus('saved')
     } catch (cause) {
       setStatus('error')
-      setMessage(cause instanceof Error ? cause.message : t('Import failed'))
+      throw cause
+    } finally {
       busy.current = false
     }
   }
 
   const createInvite = async () => {
+    if (loadActingAs()) throw new Error(t('Not available while acting as an athlete.'))
     const result = await api.createInvite()
     return result.code
   }
@@ -390,13 +531,21 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     message,
     user,
     signedIn: Boolean(user && loadToken()),
+    actingAs: loadActingAs(),
+    switchAccount,
     lastSyncAt,
     register,
     login,
     logout,
     syncNow,
     migrateArchive,
+    eraseAccountData,
+    archiveOnServer,
+    restoring,
     createInvite,
+    checkOnline,
+    onboarding,
+    dismissOnboarding,
   }
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>

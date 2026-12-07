@@ -17,6 +17,44 @@ export type SyncOutcome = {
   meta: api.ServerMeta
 }
 
+/**
+ * Merges the local profile with the account copy and writes the result back when the account copy
+ * differs. `doc` is null when the account had no profile yet (the local one was pushed then).
+ * `changed` tells whether the local profile differs from what it was before the merge.
+ */
+export async function mergeProfile(opts: {
+  profileId: string
+  profile: Profile
+  accountUsername?: string | null
+  /** A device with no profile version yet takes the account's HR/settings over a local default. */
+  freshSession: boolean
+}): Promise<{ doc: ProfileDoc | null; changed: boolean }> {
+  const now = new Date().toISOString()
+  const withAccountName = (doc: ProfileDoc): ProfileDoc =>
+    opts.accountUsername ? { ...doc, settings: { ...doc.settings, name: opts.accountUsername } } : doc
+  const localDoc = withAccountName(buildDoc(opts.profileId, opts.profile, now))
+
+  // Always read the server profile when it exists. Blind put on equal versions used to overwrite
+  // saved HR with a local default after login renamed the profile and bumped settingsAt.
+  const remote = await api.fetchProfile()
+  if (!remote.doc) {
+    const saved = await api.putProfile(localDoc)
+    saveProfileVersion(saved.meta.profileVersion)
+    return { doc: null, changed: true }
+  }
+  let merged = withAccountName(mergeDocs(localDoc, remote.doc, now))
+  // After logout the sync cursor is cleared. Prefer the account's saved HR/settings so a
+  // stale local default cannot win just because login touched the display name.
+  if (opts.freshSession) merged = withAccountName({ ...merged, settings: { ...remote.doc.settings } })
+  if (!sameDoc(merged, withAccountName(remote.doc))) {
+    const saved = await api.putProfile(merged)
+    saveProfileVersion(saved.meta.profileVersion)
+  } else {
+    saveProfileVersion(remote.meta.profileVersion)
+  }
+  return { doc: merged, changed: !sameDoc(buildDoc(opts.profileId, opts.profile, now), merged) }
+}
+
 /** Pull remote profile/activities into local storage, then push local changes. */
 export async function syncWithServer(opts: {
   profileId: string
@@ -26,40 +64,27 @@ export async function syncWithServer(opts: {
   onBookSettings: (settings: ProfileDoc['settings']) => void
   /** When set, profile display name is forced to this account username. */
   accountUsername?: string | null
+  /** Called while the account's history is loaded onto an empty device: what is done out of how many. */
+  onRestore?: (progress: { done: number; total: number }) => void
+  /** Athlete mode: activities are only pulled, never pushed or seeded. The profile still syncs. */
+  readOnlyActivities?: boolean
 }): Promise<SyncOutcome> {
   const meta = await api.fetchMeta()
-  let profileChanged = false
+  // No cache on this device yet (first open, new device, after a wipe): the account is loaded with a waiting screen.
+  const cold = !loadActivitiesWatermark() || opts.bundle.activities.length === 0
+  if (cold && (meta.activitiesCount > 0 || meta.profileVersion > 0)) opts.onRestore?.({ done: 0, total: meta.activitiesCount })
   const now = new Date().toISOString()
-  const withAccountName = (doc: ProfileDoc): ProfileDoc =>
-    opts.accountUsername ? { ...doc, settings: { ...doc.settings, name: opts.accountUsername } } : doc
-  let localDoc = withAccountName(buildDoc(opts.profileId, opts.profile, now))
-
-  // Always read the server profile when it exists. Blind put on equal versions used to overwrite
-  // saved HR with a local default after login renamed the profile and bumped settingsAt.
-  const freshSession = loadProfileVersion() === 0
-  const remote = await api.fetchProfile()
-  if (remote.doc) {
-    let merged = withAccountName(mergeDocs(localDoc, remote.doc, now))
-    // After logout the sync cursor is cleared. Prefer the account's saved HR/settings so a
-    // stale local default cannot win just because login touched the display name.
-    if (freshSession) {
-      merged = withAccountName({ ...merged, settings: { ...remote.doc.settings } })
-    }
-    applyDoc(opts.profileId, merged)
-    opts.onBookSettings(merged.settings)
-    localDoc = merged
-    profileChanged = !sameDoc(buildDoc(opts.profileId, opts.profile, now), merged)
-    if (!sameDoc(merged, withAccountName(remote.doc))) {
-      const saved = await api.putProfile(merged)
-      saveProfileVersion(saved.meta.profileVersion)
-    } else {
-      saveProfileVersion(remote.meta.profileVersion)
-    }
-  } else {
-    const saved = await api.putProfile(localDoc)
-    saveProfileVersion(saved.meta.profileVersion)
-    profileChanged = true
+  const merge = await mergeProfile({
+    profileId: opts.profileId,
+    profile: opts.profile,
+    accountUsername: opts.accountUsername,
+    freshSession: loadProfileVersion() === 0,
+  })
+  if (merge.doc) {
+    applyDoc(opts.profileId, merge.doc)
+    opts.onBookSettings(merge.doc.settings)
   }
+  const profileChanged = merge.changed
 
   let activitiesPulled = 0
   const watermark = loadActivitiesWatermark()
@@ -68,6 +93,7 @@ export async function syncWithServer(opts: {
   const firstSync = !watermark || opts.bundle.activities.length === 0
   let offset = 0
   const pulled: Activity[] = []
+  const restoreTotal = firstSync ? meta.activitiesCount : 0
   for (;;) {
     const page = await api.fetchActivities({
       full: true,
@@ -79,6 +105,7 @@ export async function syncWithServer(opts: {
     pulled.push(...page.items)
     activitiesPulled += page.items.length
     offset += page.items.length
+    if (cold && restoreTotal > 0) opts.onRestore?.({ done: Math.min(activitiesPulled, restoreTotal), total: restoreTotal })
     if (page.items.length < BATCH) break
     if (!firstSync && offset > 10_000) break
   }
@@ -98,13 +125,16 @@ export async function syncWithServer(opts: {
 
   // Seed empty server from this device once. Later: only rows stamped newer than the watermark
   // (Garmin/COROS set updatedAt). Never re-upload the whole history just because ids were missing from the pull.
-  const seedServer = meta.activitiesCount === 0 && opts.bundle.activities.length > 0
-  const pushSource = seedServer
-    ? opts.bundle.activities
-    : opts.bundle.activities.filter((activity) => {
-        const updated = (activity as Activity & { updatedAt?: string }).updatedAt
-        return Boolean(updated && updated > watermark)
-      })
+  // An athlete's history is never pushed: a coach only reads it.
+  const seedServer = !opts.readOnlyActivities && meta.activitiesCount === 0 && opts.bundle.activities.length > 0
+  const pushSource = opts.readOnlyActivities
+    ? []
+    : seedServer
+      ? opts.bundle.activities
+      : opts.bundle.activities.filter((activity) => {
+          const updated = (activity as Activity & { updatedAt?: string }).updatedAt
+          return Boolean(updated && updated > watermark)
+        })
 
   const pushRows = pushSource.map((activity) => ({
     ...activity,
