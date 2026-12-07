@@ -1,6 +1,7 @@
 import { normalizePlan, loadPlan, storePlan, type PlannedSession } from '../plan'
 import { normalizeBook as normalizePlanBook, loadBook, storeBook, type PlanInfo } from '../plans'
 import { normalizeBlocks, loadBlocks, storeBlocks, type BlockBook } from '../blocks'
+import { localWritesLocked } from '../localWipe'
 import { cleanProfile, type HrSettings, type Profile } from '../profiles'
 import { loadTombstones, NO_TOMBSTONES, readTombstones, stableJson, storeTombstones, type Tombstones } from '../stamp'
 
@@ -128,6 +129,7 @@ export function mergeDocs(local: ProfileDoc, remote: ProfileDoc, now: string): P
 
 /** Writes a document into the local storage of a profile, keeping the local active plan. */
 export function applyDoc(profileId: string, doc: ProfileDoc): void {
+  if (localWritesLocked()) return
   storeBook(profileId, { plans: doc.plans, activeId: loadBook(profileId).activeId })
   storePlan(profileId, doc.sessions)
   storeBlocks(profileId, doc.blocks)

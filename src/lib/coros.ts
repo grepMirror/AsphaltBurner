@@ -491,6 +491,7 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
       date: hit.day.length === 10 ? new Date(`${hit.day}T12:00:00`).toISOString() : base.date,
       track: parsed.track,
       stream: parsed.stream,
+      ...parsed.detail,
       movingSec: parsed.stream.length ? Math.round(parsed.stream[parsed.stream.length - 1]?.t ?? hit.movingSec) : hit.movingSec,
       distanceM: parsed.stream.length ? parsed.stream[parsed.stream.length - 1]?.d ?? hit.distanceM : hit.distanceM,
     }

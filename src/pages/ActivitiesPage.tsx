@@ -25,6 +25,8 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [sessionOpen, setSessionOpen] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
+  // An import or a sync changes the list; laps read again for one activity keep the page where it is.
+  const idsKey = useMemo(() => activities.map((activity) => activity.id).join('\n'), [activities])
 
   useEffect(() => {
     setSelectedId(null)
@@ -32,7 +34,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
     setDetailId(null)
     setFocusWeek(null)
     setRange('12m')
-  }, [activities])
+  }, [idsKey])
 
   const sportFiltered = useMemo(
     () => activities.filter((activity) => sports.has(activity.sport)),

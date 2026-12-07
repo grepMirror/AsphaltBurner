@@ -28,6 +28,18 @@ body,
   min-height: 100%;
 }
 
+/* Nothing may push the page sideways. `clip`, unlike `hidden`, makes no scroll container, so the sticky top bar still sticks. */
+html,
+body {
+  overflow-x: clip;
+}
+
+@supports not (overflow-x: clip) {
+  html {
+    overflow-x: hidden;
+  }
+}
+
 body {
   margin: 0;
   background:

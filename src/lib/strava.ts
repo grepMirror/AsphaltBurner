@@ -1,7 +1,7 @@
-import FitParser from 'fit-file-parser'
+import FitParser, { type FitData, type FitLap, type FitLength } from 'fit-file-parser'
 import JSZip from 'jszip'
 import { t } from './i18n'
-import type { Activity, ImportReport, ImportedUser, Sport, StreamPoint } from '../types'
+import type { Activity, ImportReport, ImportedUser, Lap, Sport, StreamPoint, SwimStroke } from '../types'
 
 const RUN = new Set(['run', 'virtualrun', 'trailrun', 'snowshoe', 'trail'])
 const SWIM = new Set(['swim', 'swimming', 'openwaterswim', 'poolswim'])
@@ -17,11 +17,16 @@ export type ImportProgress = {
 
 type Draft = Activity & { file: string }
 
+/** What a FIT file adds to an activity besides the map and the stream. */
+export type FitDetail = Pick<Activity, 'laps' | 'poolLengthM' | 'poolUnit' | 'subSport' | 'maxHr' | 'avgCadence' | 'sessionPace100'>
+
 export type TrackFile = {
   track: [number, number][]
   stream: StreamPoint[]
   /** When the file says the activity started, in ms since epoch. Null when it does not say. */
   startedAt: number | null
+  /** Empty for a GPX file. */
+  detail: FitDetail
 }
 
 export function parseCsv(text: string): Record<string, string>[] {
@@ -224,7 +229,7 @@ export function parseGpx(xml: string): TrackFile {
     return { t: seconds, d: distance, alt: point.alt, hr: point.hr, cad: point.cad, speed }
   })
 
-  return { track: downsample(track, 180), stream: thin(stream, 360), startedAt: origin }
+  return { track: downsample(track, 180), stream: thin(stream, 360), startedAt: origin, detail: {} }
 }
 
 /** Column names per field, English first, then the French export. Compared accent- and case-insensitively. */
@@ -292,6 +297,85 @@ function optionalNumber(value: number | undefined, acceptZero = true): number | 
   return value
 }
 
+/** FIT `swim_stroke` enum, by number. The parser usually gives the name already. */
+const SWIM_STROKES: SwimStroke[] = ['freestyle', 'backstroke', 'breaststroke', 'butterfly', 'drill', 'mixed', 'im']
+
+function swimStroke(value: string | number | undefined): SwimStroke | null {
+  if (typeof value === 'number') return SWIM_STROKES[value] ?? null
+  return SWIM_STROKES.find((stroke) => stroke === value) ?? null
+}
+
+function timeOf(value: Date | string | undefined): number | null {
+  if (value === undefined) return null
+  const ms = new Date(value).getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
+/** FIT stores cadence as a whole number plus a fraction in a second field. */
+function cadenceOf(whole: number | undefined, fraction: number | undefined): number | null {
+  const base = optionalNumber(whole, false)
+  if (base === null) return null
+  return base + (optionalNumber(fraction) ?? 0)
+}
+
+/** Active lengths and strokes of one swim lap, from the length messages when the file has them. */
+function swimCounts(lap: FitLap, lengths: FitLength[]): { lengths: number | null; strokes: number | null } {
+  const first = lap.first_length_index
+  const count = lap.num_lengths
+  if (typeof first === 'number' && typeof count === 'number' && count > 0 && first + count <= lengths.length) {
+    const active = lengths.slice(first, first + count).filter((length) => length.length_type === 'active' || length.length_type === 1)
+    if (active.length > 0) return { lengths: active.length, strokes: active.reduce((sum, length) => sum + (optionalNumber(length.total_strokes) ?? 0), 0) }
+  }
+  return {
+    lengths: optionalNumber(lap.num_active_lengths),
+    strokes: optionalNumber(lap.total_cycles ?? lap.total_strokes),
+  }
+}
+
+/** Laps, pool length and session figures of a parsed FIT file. Pure, so it can be checked without a file. */
+export function fitDetail(data: FitData): FitDetail {
+  const session = data.sessions?.[0]
+  const sport = session?.sport ?? data.laps?.[0]?.sport
+  const swim = sport === 'swimming'
+  const lengths = data.lengths ?? []
+  const origin = timeOf(session?.start_time) ?? timeOf(data.laps?.[0]?.start_time)
+  const laps: Lap[] = (data.laps ?? []).map((lap) => {
+    const started = timeOf(lap.start_time)
+    const timerSec = optionalNumber(lap.total_timer_time) ?? 0
+    const distanceM = optionalNumber(lap.total_distance) ?? 0
+    const counts = swim ? swimCounts(lap, lengths) : { lengths: null, strokes: null }
+    const rest = lap.intensity === 'rest' || lap.intensity === 1 || (swim && (distanceM <= 0 || counts.lengths === 0))
+    return {
+      kind: rest ? 'rest' : 'active',
+      startSec: started !== null && origin !== null ? Math.max(0, (started - origin) / 1000) : 0,
+      timerSec,
+      elapsedSec: optionalNumber(lap.total_elapsed_time) ?? timerSec,
+      distanceM: rest && swim ? 0 : distanceM,
+      avgHr: optionalNumber(lap.avg_heart_rate, false),
+      maxHr: optionalNumber(lap.max_heart_rate, false),
+      avgSpeed: optionalNumber(lap.enhanced_avg_speed ?? lap.avg_speed, false),
+      avgCadence: cadenceOf(lap.avg_cadence, lap.avg_fractional_cadence),
+      ascentM: optionalNumber(lap.total_ascent),
+      stroke: swim && !rest ? swimStroke(lap.swim_stroke) : null,
+      lengths: rest ? null : counts.lengths,
+      strokes: rest ? null : counts.strokes,
+    }
+  })
+  const pool = optionalNumber(session?.pool_length, false)
+  const statute = session?.pool_length_unit === 'statute' || session?.pool_length_unit === 1
+  // The watch's own average pace, used before anything computed from the laps. It leaves rests and drill intervals out.
+  const speed = optionalNumber(session?.enhanced_avg_speed ?? session?.avg_speed, false)
+  return {
+    laps,
+    poolLengthM: swim && pool !== null ? pool : null,
+    ...(swim && pool !== null ? { poolUnit: statute ? ('yd' as const) : ('m' as const) } : {}),
+    subSport: session?.sub_sport ?? null,
+    maxHr: optionalNumber(session?.max_heart_rate, false),
+    avgCadence: cadenceOf(session?.avg_cadence, session?.avg_fractional_cadence),
+    sessionPace100: swim && speed !== null ? 100 / speed : null,
+  }
+}
+
 export function parseFit(buffer: ArrayBuffer): Promise<TrackFile> {
   return new Promise((resolve, reject) => {
     const parser = new FitParser({
@@ -331,7 +415,7 @@ export function parseFit(buffer: ArrayBuffer): Promise<TrackFile> {
       }
       const started = data.sessions?.[0]?.start_time
       const startedAt = started ? new Date(started).getTime() : Number.NaN
-      resolve({ track: downsample(track, 180), stream: thin(stream, 360), startedAt: Number.isNaN(startedAt) ? null : startedAt })
+      resolve({ track: downsample(track, 180), stream: thin(stream, 360), startedAt: Number.isNaN(startedAt) ? null : startedAt, detail: fitDetail(data) })
     })
   })
 }
@@ -342,7 +426,7 @@ async function readTrack(bytes: ArrayBuffer, filename: string): Promise<TrackFil
   const name = lower.replace(/\.gz$/, '')
   if (name.endsWith('.gpx')) return parseGpx(new TextDecoder().decode(payload))
   if (name.endsWith('.fit')) return parseFit(payload)
-  return { track: [], stream: [], startedAt: null }
+  return { track: [], stream: [], startedAt: null, detail: {} }
 }
 
 function findZipEntry(files: Record<string, JSZip.JSZipObject>, filename: string): JSZip.JSZipObject | null {
@@ -407,6 +491,7 @@ export async function readStravaZip(
       const parsed = await readTrack(await entry.async('arraybuffer'), filename)
       activity.track = parsed.track
       activity.stream = parsed.stream
+      Object.assign(activity, parsed.detail)
       if (activity.track.length >= 2) tracks += 1
     } catch {
       unreadable += 1

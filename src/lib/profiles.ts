@@ -1,4 +1,5 @@
 import { DEFAULT_MAX_HR, DEFAULT_REST_HR, DEFAULT_ZONES, clampMaxHr, clampRestHr, clampZones, loadMaxHr, loadRestHr, loadZones, type HrMethod, type ZoneEdges } from './intensity'
+import { localWritesLocked } from './localWipe'
 
 /** Heart-rate settings of the profile. */
 export type HrSettings = {
@@ -153,6 +154,7 @@ export function loadProfiles(): ProfileBook {
 }
 
 export function saveProfiles(book: ProfileBook): ProfileBook {
+  if (localWritesLocked()) return book
   try {
     localStorage.setItem(KEY, JSON.stringify(book))
   } catch {

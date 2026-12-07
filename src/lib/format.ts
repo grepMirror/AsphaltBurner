@@ -1,5 +1,6 @@
 import type { Activity, Sport } from '../types'
 import { fmtDate, num, type Key } from './i18n'
+import { swimTotals } from './laps'
 
 export const SPORTS: Sport[] = ['run', 'swim', 'ride', 'other']
 
@@ -57,8 +58,11 @@ export function formatPaceOrSpeed(activity: Activity): string {
     const kmh = activity.distanceM / 1000 / (activity.movingSec / 3600)
     return `${num(kmh, 1)} km/h`
   }
-  const secPerKm = activity.movingSec / (activity.distanceM / 1000)
-  const minutes = Math.floor(secPerKm / 60)
-  const seconds = Math.round(secPerKm % 60)
-  return `${minutes}:${String(seconds).padStart(2, '0')} /km`
+  const swim = activity.sport === 'swim'
+  // A swim shows Garmin's own pace, then the laps' (drill intervals left out), as the session page does.
+  const swimPace = swim ? (activity.sessionPace100 ?? swimTotals(activity)?.pace100 ?? null) : null
+  const total = Math.round(swimPace ?? activity.movingSec / (activity.distanceM / (swim ? 100 : 1000)))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')} ${swim ? '/100 m' : '/km'}`
 }

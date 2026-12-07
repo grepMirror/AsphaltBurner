@@ -14,13 +14,55 @@ declare module 'fit-file-parser' {
     cadence?: number
   }
 
+  export type FitLap = {
+    start_time?: Date | string
+    total_elapsed_time?: number
+    total_timer_time?: number
+    total_distance?: number
+    total_cycles?: number
+    total_strokes?: number
+    avg_speed?: number
+    enhanced_avg_speed?: number
+    avg_heart_rate?: number
+    max_heart_rate?: number
+    avg_cadence?: number
+    avg_fractional_cadence?: number
+    total_ascent?: number
+    intensity?: string | number
+    swim_stroke?: string | number
+    num_lengths?: number
+    num_active_lengths?: number
+    first_length_index?: number
+    sport?: string
+    sub_sport?: string
+  }
+
+  export type FitLength = {
+    start_time?: Date | string
+    total_timer_time?: number
+    total_strokes?: number
+    swim_stroke?: string | number
+    length_type?: string | number
+  }
+
   export type FitSession = {
     start_time?: Date | string
+    sport?: string
+    sub_sport?: string
+    max_heart_rate?: number
+    avg_cadence?: number
+    avg_fractional_cadence?: number
+    pool_length?: number
+    pool_length_unit?: string | number
+    avg_speed?: number
+    enhanced_avg_speed?: number
   }
 
   export type FitData = {
     records?: FitRecord[]
     sessions?: FitSession[]
+    laps?: FitLap[]
+    lengths?: FitLength[]
   }
 
   export default class FitParser {

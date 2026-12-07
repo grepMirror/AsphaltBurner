@@ -40,6 +40,10 @@ export const CRITICAL_LABEL = 'rgba(71, 85, 105, 0.85)'
 export const DOT_STROKE = '#FFFFFF'
 export const DOT_INK = '#0F172A'
 
+/** Swim session charts: the tint behind an interval and behind a rest, so the two read apart. */
+export const BAND_ACTIVE = 'rgba(14, 165, 233, 0.09)'
+export const BAND_REST = 'rgba(100, 116, 139, 0.22)'
+
 export const SERIES = {
   profile: '#64748b',
   pace: '#334155',

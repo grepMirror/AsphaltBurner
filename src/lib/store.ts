@@ -1,6 +1,7 @@
 import { normalizeSport } from './format'
 import { DEFAULT_PROFILE_ID, corosKeyOf, garminKeyOf, type Profile } from './profiles'
 import { sportFromType } from './strava'
+import { localWritesLocked, wipeLocalData } from './localWipe'
 import type { Activity, CorosState, GarminState, ImportReport } from '../types'
 
 export type SavedBundle = {
@@ -31,6 +32,7 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 function request<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  if (mode === 'readwrite' && localWritesLocked()) return Promise.reject(new Error('Local data is being deleted.'))
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
@@ -65,6 +67,26 @@ export async function clearBundle(key: string = SHARED_KEY): Promise<void> {
 /** Earlier versions kept the imported Strava zip here. It is no longer written; this only removes what they left. */
 export async function clearZip(key: string = SHARED_KEY): Promise<void> {
   await request('readwrite', (store) => store.delete(`zip:${key}`))
+}
+
+/**
+ * Empties the whole store: every bundle and every Garmin / COROS login. Runs even while writes are locked.
+ * Clearing instead of deleting the database: open connections would block a delete.
+ */
+export async function clearStore(): Promise<void> {
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite')
+    tx.objectStore(STORE).clear()
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
+/** Removes every account data this browser keeps: IndexedDB, local and session storage. */
+export function wipeDevice(): Promise<void> {
+  return wipeLocalData({ local: localStorage, session: sessionStorage, clearDatabase: clearStore })
 }
 
 /** Garmin key and sync progress live under their own key per connector owner, apart from the activity bundle. */

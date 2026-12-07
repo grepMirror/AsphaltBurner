@@ -3,6 +3,7 @@ import { useSync, type SyncStatus } from '../lib/server/SyncProvider'
 import { fmtDate, useT, type Key } from '../lib/i18n'
 import { RefreshIcon, ShareIcon } from './icons'
 import { Modal } from './Modal'
+import { BTN_DANGER, BTN_SECONDARY } from './ui'
 
 export const SYNC_LABEL: Record<SyncStatus, Key> = {
   off: 'Not synced',
@@ -42,6 +43,17 @@ export function SyncCard() {
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  /** Resolves only when the logout stopped: success and wipe errors reload the page. */
+  const leave = async (force: boolean) => {
+    setLeaving(true)
+    const result = await sync.logout({ force })
+    if (result.ok || result.stage !== 'save') return
+    setSaveError(result.error)
+    setLeaving(false)
+  }
 
   const submit = async () => {
     try {
@@ -150,8 +162,8 @@ export function SyncCard() {
             <button type="button" disabled={busy} onClick={() => void sync.migrateArchive()} className={QUIET}>
               {t('Upload local archive')}
             </button>
-            <button type="button" onClick={() => void sync.logout()} className={QUIET}>
-              {t('Log out')}
+            <button type="button" disabled={leaving} onClick={() => void leave(false)} className={QUIET}>
+              {leaving ? t('Logging out…') : t('Log out')}
             </button>
           </div>
           {inviteError ? <p className="text-xs text-rose-600">{inviteError}</p> : null}
@@ -185,6 +197,31 @@ export function SyncCard() {
               className={QUIET}
             >
               OK
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {saveError !== null ? (
+        <Modal
+          title={t('Could not save your data to the server')}
+          onClose={() => {
+            if (!leaving) setSaveError(null)
+          }}
+        >
+          <p className="mb-2 text-sm leading-relaxed text-slate-600">
+            {t('Log out and delete local data anyway?')}
+          </p>
+          <p className="mb-4 text-sm leading-relaxed text-slate-600">
+            {t('What is not on the server yet is lost. Cancel keeps you signed in with your data on this device.')}
+          </p>
+          {saveError ? <p className="mb-4 break-words text-xs text-rose-600">{saveError}</p> : null}
+          <div className="flex flex-col gap-2.5">
+            <button type="button" disabled={leaving} onClick={() => void leave(true)} className={`${BTN_DANGER} disabled:opacity-50`}>
+              {t('Log out and delete local data')}
+            </button>
+            <button type="button" autoFocus disabled={leaving} onClick={() => setSaveError(null)} className={`${BTN_SECONDARY} disabled:opacity-50`}>
+              {t('Cancel')}
             </button>
           </div>
         </Modal>

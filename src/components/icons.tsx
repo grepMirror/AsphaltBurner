@@ -59,6 +59,16 @@ export function ShareIcon({ size = 18, className }: IconProps) {
   )
 }
 
+/** Two stacked sheets: "copy". */
+export function CopyIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+    </svg>
+  )
+}
+
 /** A square with an arrow leaving it: "open in a new page". */
 export function OpenIcon({ size = 18, className }: IconProps) {
   return (

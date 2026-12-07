@@ -13,14 +13,17 @@ export function svgLocalPoint(el: HTMLElement, clientX: number, clientY: number)
   return { x: local.x, y: local.y }
 }
 
-/** On phones, a button opens the chart fullscreen, rotated to landscape while the phone stays portrait. */
+/**
+ * On phones, a button opens the chart fullscreen, rotated to landscape while the phone stays portrait.
+ * A sideways finger on the chart reads it; only an up-down swipe scrolls the page.
+ */
 export function ChartFrame({ label, children }: { label: string; children: (full: boolean) => ReactNode }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   return (
     <>
       <div className="relative">
-        <div className={open ? 'invisible' : undefined}>{children(false)}</div>
+        <div className={open ? 'invisible touch-pan-y' : 'touch-pan-y'}>{children(false)}</div>
         <button
           type="button"
           onClick={() => setOpen(true)}
