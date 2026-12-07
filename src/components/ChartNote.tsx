@@ -9,6 +9,13 @@ export function ChartNote({ label, align = 'left', children }: { label: string; 
         if (!panel || !event.currentTarget.open) return
         const room = window.innerHeight - panel.getBoundingClientRect().top - 80
         panel.style.maxHeight = `${Math.max(96, room)}px`
+        // Slide the panel back on screen when the button sits near an edge.
+        panel.style.transform = ''
+        const box = panel.getBoundingClientRect()
+        const edge = 12
+        const width = document.documentElement.clientWidth
+        const shift = box.right > width - edge ? width - edge - box.right : box.left < edge ? edge - box.left : 0
+        if (shift) panel.style.transform = `translateX(${Math.round(shift)}px)`
       }}
     >
       <summary

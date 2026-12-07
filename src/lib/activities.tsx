@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { localDayKey } from './calendar'
 import { beginCorosConnect, finishCorosConnect, syncCoros as runCorosSync } from './coros'
 import { isWatchRow, mergeActivities, type AppArchive } from './drive/appArchive'
-import { clearGarminSession, connectGarmin as createGarminState, syncGarmin as runGarminSync } from './garmin'
+import { clearGarminSession, connectGarmin as createGarminState, refreshGarminActivity, syncGarmin as runGarminSync } from './garmin'
 import { isGarminZip, readGarminZip } from './garminArchive'
 import { t } from './i18n'
 import { clearBundle, clearCoros, clearGarmin, clearZip, loadBundle, loadCoros, loadGarmin, saveBundle, saveCoros, saveGarmin, type SavedBundle } from './store'
@@ -100,6 +100,8 @@ type ActivitiesContextValue = {
   connectGarmin: (apiKey: string) => Promise<void>
   syncGarmin: () => Promise<void>
   disconnectGarmin: () => Promise<void>
+  /** Reads again the Garmin FIT of an activity saved before laps were kept. Resolves false when Garmin had no readable file. */
+  refreshFromGarmin: (id: string) => Promise<boolean>
   coros: CorosState | null
   corosSyncing: boolean
   corosBusy: boolean
@@ -113,6 +115,8 @@ type ActivitiesContextValue = {
    * keep a local cache, and upload this device's login if the server had none.
    */
   hydrateConnectors: (remote: { garmin: GarminState | null; coros: CorosState | null }) => Promise<void>
+  /** Uploads this device's Garmin / COROS logins and progress to the account store when it is ahead. Throws on failure. */
+  saveConnectors: () => Promise<void>
 }
 
 const ActivitiesContext = createContext<ActivitiesContextValue | null>(null)
@@ -491,6 +495,21 @@ export function ActivitiesProvider({
     await mirrorGarmin(null)
   }, [])
 
+  const refreshFromGarmin = useCallback(
+    async (id: string) => {
+      const state = garminRef.current
+      const activity = bundleRef.current.activities.find((item) => item.id === id)
+      if (!state || !activity) return false
+      const next = await refreshGarminActivity(state, ownerRef.current, activity)
+      if (!next) return false
+      const [stamped] = withUpdatedAt([next])
+      await persist({ activities: bundleRef.current.activities.map((item) => (item.id === id ? stamped : item)), report: bundleRef.current.report })
+      notifyBundleChanged()
+      return true
+    },
+    [persist],
+  )
+
   const connectCoros = useCallback(async () => {
     setCorosError(null)
     await beginCorosConnect()
@@ -575,6 +594,15 @@ export function ActivitiesProvider({
     [],
   )
 
+  const saveConnectors = useCallback(async () => {
+    if (!loadToken()) return
+    const remote = await api.fetchCredentials()
+    const garminState = mergeGarminState(garminRef.current, remote.garmin)
+    if (garminState && JSON.stringify(garminState) !== JSON.stringify(remote.garmin)) await mirrorGarmin(garminState)
+    const corosState = mergeCorosState(corosRef.current, remote.coros)
+    if (corosState && JSON.stringify(corosState) !== JSON.stringify(remote.coros)) await mirrorCoros(corosState)
+  }, [])
+
   const busy = syncingId !== null
 
   return (
@@ -597,6 +625,7 @@ export function ActivitiesProvider({
         connectGarmin,
         syncGarmin: runGarmin,
         disconnectGarmin,
+        refreshFromGarmin,
         coros,
         corosSyncing: syncingId === connectorOwner && syncKind === 'coros',
         corosBusy: busy,
@@ -606,6 +635,7 @@ export function ActivitiesProvider({
         syncCoros: runCoros,
         disconnectCoros,
         hydrateConnectors,
+        saveConnectors,
       }}
     >
       {children}

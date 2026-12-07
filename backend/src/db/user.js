@@ -61,11 +61,36 @@ function openUserDb(userId) {
     CREATE TABLE IF NOT EXISTS activity_detail (
       activity_id TEXT PRIMARY KEY,
       track_json TEXT NOT NULL,
-      stream_json TEXT NOT NULL
+      stream_json TEXT NOT NULL,
+      extra_json TEXT
     );
   `)
+  const detailColumns = db.prepare('PRAGMA table_info(activity_detail)').all().map((column) => column.name)
+  if (!detailColumns.includes('extra_json')) db.exec('ALTER TABLE activity_detail ADD COLUMN extra_json TEXT')
   openDbs.set(userId, db)
   return db
+}
+
+/** FIT figures kept beside the track and the stream: laps (with swim intervals and rests), pool length, sub sport. */
+const EXTRA_KEYS = ['laps', 'poolLengthM', 'poolUnit', 'subSport', 'maxHr', 'avgCadence', 'sessionPace100', 'sessionSwolf', 'sessionStrokesPerLength']
+
+function extraOf(activity) {
+  const extra = {}
+  for (const key of EXTRA_KEYS) {
+    if (activity[key] === undefined) continue
+    if (key === 'laps' && !Array.isArray(activity.laps)) continue
+    extra[key] = activity[key]
+  }
+  return Object.keys(extra).length ? JSON.stringify(extra) : null
+}
+
+function withExtra(activity, json) {
+  if (!json) return activity
+  try {
+    return { ...activity, ...JSON.parse(json) }
+  } catch {
+    return activity
+  }
 }
 
 export function readMeta(userId) {
@@ -188,8 +213,8 @@ export function upsertActivities(userId, activities) {
       import_report_json = COALESCE(excluded.import_report_json, activities.import_report_json)
   `)
   const detail = db.prepare(`
-    INSERT INTO activity_detail (activity_id, track_json, stream_json) VALUES (?, ?, ?)
-    ON CONFLICT(activity_id) DO UPDATE SET track_json = excluded.track_json, stream_json = excluded.stream_json
+    INSERT INTO activity_detail (activity_id, track_json, stream_json, extra_json) VALUES (?, ?, ?, ?)
+    ON CONFLICT(activity_id) DO UPDATE SET track_json = excluded.track_json, stream_json = excluded.stream_json, extra_json = excluded.extra_json
   `)
   const getExisting = db.prepare('SELECT updated_at FROM activities WHERE id = ?')
 
@@ -217,8 +242,8 @@ export function upsertActivities(userId, activities) {
       )
       const track = Array.isArray(raw.track) ? raw.track : []
       const stream = Array.isArray(raw.stream) ? raw.stream : []
-      if (raw.track !== undefined || raw.stream !== undefined) {
-        detail.run(summary.id, JSON.stringify(track), JSON.stringify(stream))
+      if (raw.track !== undefined || raw.stream !== undefined || raw.laps !== undefined) {
+        detail.run(summary.id, JSON.stringify(track), JSON.stringify(stream), extraOf(raw))
         replaceSplitLaps(db, summary, stream)
       }
       written += 1
@@ -286,9 +311,10 @@ export function getActivity(userId, id, { includeLaps = false, includeStream = f
       .map((lap) => ({ ...lap, partial: Boolean(lap.partial) }))
   }
   if (includeStream) {
-    const detail = db.prepare('SELECT track_json, stream_json FROM activity_detail WHERE activity_id = ?').get(id)
+    const detail = db.prepare('SELECT track_json, stream_json, extra_json FROM activity_detail WHERE activity_id = ?').get(id)
     out.track = detail ? JSON.parse(detail.track_json) : []
     out.stream = detail ? JSON.parse(detail.stream_json) : []
+    return withExtra(out, detail?.extra_json)
   }
   return out
 }
@@ -324,13 +350,16 @@ export function importArchive(userId, archive) {
 export function exportActivitiesBatch(userId, { limit = 20, offset = 0, updatedSince } = {}) {
   const summaries = listActivities(userId, { limit, offset, updatedSince })
   const db = openUserDb(userId)
-  const detail = db.prepare('SELECT track_json, stream_json FROM activity_detail WHERE activity_id = ?')
+  const detail = db.prepare('SELECT track_json, stream_json, extra_json FROM activity_detail WHERE activity_id = ?')
   return summaries.map((summary) => {
     const row = detail.get(summary.id)
-    return {
-      ...summary,
-      track: row ? JSON.parse(row.track_json) : [],
-      stream: row ? JSON.parse(row.stream_json) : [],
-    }
+    return withExtra(
+      {
+        ...summary,
+        track: row ? JSON.parse(row.track_json) : [],
+        stream: row ? JSON.parse(row.stream_json) : [],
+      },
+      row?.extra_json,
+    )
   })
 }

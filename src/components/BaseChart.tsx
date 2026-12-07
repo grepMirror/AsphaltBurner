@@ -118,7 +118,7 @@ function Plot<R extends Record<string, unknown>>({
                 const row = tip.payload?.[0]?.payload as R | undefined
                 if (!tip.active || !row) return null
                 return (
-                  <div className="min-w-[11rem] rounded-xl border border-sky-100 bg-white/95 px-3 py-2.5 text-xs text-slate-700 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)] backdrop-blur-md">
+                  <div className="min-w-[11rem] max-w-[14rem] rounded-xl border border-sky-100 bg-white/95 px-3 py-2.5 text-xs text-slate-700 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1),0_4px_6px_-4px_rgba(0,0,0,0.1)] backdrop-blur-md">
                     {tooltip(row)}
                   </div>
                 )

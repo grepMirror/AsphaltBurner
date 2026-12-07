@@ -1,4 +1,4 @@
-import type { Activity, DateWindow } from '../types'
+import type { Activity, DateWindow, Sport } from '../types'
 import { fmtDate, t, weekdayName, type Key } from './i18n'
 import { heartRateZone, intensityFromHeartRate, INTENSITY_COLOR, type HrBasis, type ZoneEdges, DEFAULT_ZONES } from './intensity'
 import { formatDayInput, formatWindow, parseDay, startOfWeek, windowBounds } from './period'
@@ -59,6 +59,16 @@ export type ZoneShare = {
 }
 
 const GAP_CAP_SEC = 180
+
+/**
+ * Sports the training load counts. Swim metres would swell the km bars (and rides the hours), so only runs
+ * count for now; add a sport here to count it again.
+ */
+export const LOAD_SPORTS: readonly Sport[] = ['run']
+
+export function loadActivities(activities: Activity[], sports: readonly Sport[] = LOAD_SPORTS): Activity[] {
+  return activities.filter((activity) => sports.includes(activity.sport))
+}
 
 export function loadBounds(range: LoadRange, custom: DateWindow | null, now = new Date()): { start: number; end: number } {
   if (range === 'custom' && custom) return windowBounds(custom)

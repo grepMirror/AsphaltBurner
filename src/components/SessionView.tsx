@@ -1,22 +1,34 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { memo, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
 import { fmtDate, num, t as tr, useT } from '../lib/i18n'
-import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, intensityFromHeartRate, type HrMethod, type ZoneEdges } from '../lib/intensity'
+import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, heartRateZone, intensityFromHeartRate, zoneCutBpm, type HrMethod, type ZoneEdges } from '../lib/intensity'
+import { STROKE_LABEL, isSwim, lapAt, pacePer100, poolLabel, swimBands, swimTotals, swolf, type SwimBand } from '../lib/laps'
+import { ZONE_BANDS } from '../lib/load'
 import { deriveSamples, distanceSplits, formatPace, median, smooth, type DistanceSplit } from '../lib/series'
-import type { Activity } from '../types'
-import { CURSOR, GRID, SERIES, TICK } from './chartChrome'
+import { clock } from '../lib/sessionText'
+import type { Activity, Lap } from '../types'
+import { BAND_ACTIVE, BAND_REST, CROSSHAIR, GRID, SERIES, TICK } from './chartChrome'
 import { ChartFrame } from './ChartFrame'
+import { LapsBoard } from './LapsBoard'
 
 type Axis = 'time' | 'distance'
 
+
 type StreamRow = {
+  /** Time or distance, as the chart's axis shows it. */
   x: number
+  t: number
+  d: number
   alt: number | null
   pace: number | null
   gap: number | null
   hr: number | null
+  cad: number | null
+  /** Heart-rate zone 1–5 of this sample, when the profile has a max heart rate. */
+  zone: number | null
+  zonePrev: number | null
 }
 
 export function SessionView({
@@ -43,22 +55,34 @@ export function SessionView({
   const gap = useMemo(() => smooth(samples, (sample) => sample.gap), [samples])
   const [axis, setAxis] = useState<Axis>('time')
   const [splitM, setSplitM] = useState(1000)
-  const [hover, setHover] = useState<number | null>(null)
   const heart = samples.map((sample) => sample.hr).filter((value): value is number => value !== null)
   const splits = useMemo(() => distanceSplits(samples, splitM), [samples, splitM])
-  const rows = useMemo<StreamRow[]>(
-    () =>
-      samples.map((sample, index) => ({
-        x: axis === 'time' ? sample.t : sample.d,
-        alt: sample.alt,
-        pace: pace[index] ?? null,
-        gap: gap[index] ?? null,
-        hr: sample.hr,
-      })),
-    [samples, pace, gap, axis],
-  )
-  const current = hover === null ? null : samples[hover]
+  const swim = isSwim(activity)
+  const laps = activity.laps ?? []
+  const rows = useMemo<StreamRow[]>(() => {
+    // Zone of each sample and of the one before it: a line drawn per zone then meets its neighbour at the boundary.
+    const zoneOf = (hr: number | null) => (hr !== null && hr > 0 && maxHr ? heartRateZone(hr, maxHr, split, { restHr, method }) : null)
+    return samples.map((sample, index) => ({
+      x: axis === 'time' ? sample.t : sample.d,
+      t: sample.t,
+      d: sample.d,
+      alt: sample.alt,
+      pace: swim ? swimPaceAt(laps, sample.t) : (pace[index] ?? null),
+      gap: swim ? null : (gap[index] ?? null),
+      hr: sample.hr,
+      cad: sample.cad,
+      zone: zoneOf(sample.hr),
+      zonePrev: index > 0 ? zoneOf(samples[index - 1].hr) : null,
+    }))
+  }, [samples, pace, gap, axis, swim, activity.laps, maxHr, split, restHr, method])
+  const bands = useMemo(() => swimBands(laps, samples.length ? samples[samples.length - 1].t : 0), [activity.laps, samples])
   const when = new Date(activity.date)
+  const swimTip = useMemo(
+    () => <SwimTip laps={activity.laps ?? []} maxHr={maxHr} split={split} restHr={restHr} method={method} />,
+    [activity.laps, maxHr, split, restHr, method],
+  )
+  const runTip = useMemo(() => <RunTip />, [])
+  const pool = poolLabel(activity, '\u00a0')
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -72,17 +96,63 @@ export function SessionView({
       <header>
         <h1 className="font-display text-2xl font-semibold">{activity.name}</h1>
         <p className="mt-1 text-sm text-slate-400">
-          {activity.type} · {formatDistance(activity.distanceM)} ·{' '}
+          {activity.type} · {pool ? `${t('{length} pool', { length: pool })} · ` : ''}
+          {swim ? `${num(Math.round(activity.distanceM))}\u00a0m` : formatDistance(activity.distanceM)} ·{' '}
           {Number.isNaN(when.getTime())
             ? activity.date
             : fmtDate(when, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
         </p>
       </header>
 
-      {samples.length < 2 ? (
-        <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-sm text-slate-900/60">
-          {t('This session has no pace or heart-rate stream yet. Drop the Strava zip again so the FIT file can be read.')}
-        </p>
+      {swim ? (
+        <>
+          <SwimSummary activity={activity} />
+          {heart.length > 1 ? (
+            <section className="space-y-1 rounded-xl border border-slate-200 bg-white p-4">
+              {bands.length ? <BandLegend /> : null}
+              {/* The card sits on the top chart; the two charts share one cursor, so it follows the pointer on both. */}
+              {bands.length ? (
+                <StreamLayer
+                  rows={rows}
+                  axis="time"
+                  title={t('Pace')}
+                  detail="/100 m"
+                  color={SERIES.pace}
+                  dataKey="pace"
+                  height={140}
+                  reversed
+                  formatTick={formatPace}
+                  showAxis={false}
+                  bands={bands}
+                  tip={swimTip}
+                />
+              ) : null}
+              {maxHr ? <ZoneLegend maxHr={maxHr} split={split} restHr={restHr} method={method} /> : null}
+              <StreamLayer
+                rows={rows}
+                axis="time"
+                title={t('Heart rate')}
+                detail="bpm"
+                color={SERIES.hr}
+                dataKey="hr"
+                height={140}
+                fill
+                showAxis
+                bands={bands}
+                zoned={!!maxHr}
+                tip={bands.length ? undefined : swimTip}
+              />
+            </section>
+          ) : null}
+          <LapsBoard activity={activity} />
+        </>
+      ) : samples.length < 2 ? (
+        <>
+          <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-sm text-slate-900/60">
+            {t('This session has no pace or heart-rate stream yet. Drop the Strava zip again so the FIT file can be read.')}
+          </p>
+          <LapsBoard activity={activity} />
+        </>
       ) : (
         <>
           <section className="rounded-xl border border-slate-200 bg-white p-4">
@@ -109,19 +179,9 @@ export function SessionView({
               <Stat swatch={SERIES.profile} label={t('Elevation gain')} value={`${Math.round(activity.elevationM)} m`} />
             </dl>
 
-            <div className="space-y-1" onMouseLeave={() => setHover(null)}>
-              <StreamLayer
-                rows={rows}
-                axis={axis}
-                title={t('Profile')}
-                detail={t('altitude, m')}
-                color={SERIES.profile}
-                dataKey="alt"
-                height={96}
-                fill
-                showAxis={false}
-                onHover={setHover}
-              />
+            <div className="space-y-1">
+              <StreamLayer rows={rows} axis={axis} title={t('Profile')} detail={t('altitude, m')} color={SERIES.profile} dataKey="alt" height={96} fill showAxis={false} />
+              {/* The card sits on the pace chart; the charts share one cursor, so it follows the pointer on all three. */}
               <StreamLayer
                 rows={rows}
                 axis={axis}
@@ -134,55 +194,50 @@ export function SessionView({
                 reversed
                 formatTick={formatPace}
                 showAxis={false}
-                onHover={setHover}
+                tip={runTip}
               />
-              <StreamLayer
-                rows={rows}
-                axis={axis}
-                title={t('Heart rate')}
-                detail="bpm"
-                color={SERIES.hr}
-                dataKey="hr"
-                height={112}
-                fill
-                showAxis
-                onHover={setHover}
-              />
+              {maxHr ? <ZoneLegend maxHr={maxHr} split={split} restHr={restHr} method={method} /> : null}
+              <StreamLayer rows={rows} axis={axis} title={t('Heart rate')} detail="bpm" color={SERIES.hr} dataKey="hr" height={112} fill showAxis zoned={!!maxHr} />
             </div>
-            <p className="mt-2 flex items-baseline justify-between gap-3 text-xs">
-              <span className="text-slate-500">
-                {current ? (
-                  <>
-                    {t('{time} · {distance} · {altitude} · pace {pace} · GAP {gap} · {hr}', {
-                      time: formatDuration(current.t),
-                      distance: formatDistance(current.d),
-                      altitude: current.alt === null ? '—' : `${Math.round(current.alt)} m`,
-                      pace: formatPace(pace[hover ?? 0]),
-                      gap: formatPace(gap[hover ?? 0]),
-                      hr: current.hr === null ? '—' : `${Math.round(current.hr)} bpm`,
-                    })}
-                    {current.cad === null ? '' : ` · ${Math.round(current.cad)} spm`}
-                  </>
-                ) : (
-                  <span className="text-slate-400">{t('Slide across the charts to read altitude, pace and heart rate together.')}</span>
-                )}
-              </span>
-              <span className="shrink-0 text-[11px] text-slate-900/35">{axis === 'time' ? t('time (h:mm)') : t('distance (km)')}</span>
-            </p>
           </section>
 
           <PaceBySplit splitM={splitM} onSplit={setSplitM} splits={splits} distanceM={activity.distanceM} maxHr={maxHr} split={split} restHr={restHr} method={method} />
+          <LapsBoard activity={activity} />
         </>
       )}
     </div>
   )
 }
 
-function Stat({ swatch, label, value }: { swatch: string; label: string; value: string }) {
+/** The figures a swimmer reads first. Pace, SWOLF and strokes come from the swimming intervals only. */
+function SwimSummary({ activity }: { activity: Activity }) {
+  const t = useT()
+  const totals = swimTotals(activity)
+  const pace = totals?.pace100 ?? pacePer100(activity.distanceM, activity.movingSec)
+  const heart = (activity.stream ?? []).map((point) => point.hr).filter((value): value is number => value !== null && value > 0)
+  const maxHr = activity.maxHr ?? (heart.length ? Math.max(...heart) : null)
+  const avgHr = activity.avgHr ?? (heart.length ? heart.reduce((sum, value) => sum + value, 0) / heart.length : null)
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <Stat label={t('Pool')} value={poolLabel(activity, '\u00a0') ?? '—'} />
+        <Stat label={t('Distance')} value={`${num(Math.round(activity.distanceM || totals?.distanceM || 0))}\u00a0m`} />
+        <Stat label={t('Active time')} value={clock(totals?.activeSec ?? activity.movingSec)} />
+        <Stat label={t('Elapsed')} value={clock(activity.elapsedSec || activity.movingSec)} />
+        <Stat swatch={SERIES.pace} label={t('Pace /100 m')} value={pace === null ? '—' : clock(pace)} />
+        <Stat swatch={SERIES.hr} label={t('Avg / max HR')} value={avgHr ? `${Math.round(avgHr)}${maxHr ? ` / ${Math.round(maxHr)}` : ''} bpm` : '—'} />
+        <Stat label={t('Avg SWOLF')} value={totals?.swolf == null ? '—' : String(totals.swolf)} />
+        <Stat label={t('Strokes/length')} value={totals?.strokesPerLength == null ? '—' : num(totals.strokesPerLength, 1)} />
+      </dl>
+    </section>
+  )
+}
+
+function Stat({ swatch, label, value }: { swatch?: string; label: string; value: string }) {
   return (
     <div>
       <dt className="flex items-center gap-2 text-[11px] text-slate-400">
-        <span className="h-0.5 w-3.5 rounded-full" style={{ background: swatch }} />
+        {swatch ? <span className="h-0.5 w-3.5 rounded-full" style={{ background: swatch }} /> : null}
         {label}
       </dt>
       <dd className="mt-1 text-lg font-semibold tabular-nums">{value}</dd>
@@ -200,14 +255,105 @@ function SeriesLabel({ color, title, detail }: { color: string; title: string; d
   )
 }
 
-function hoverIndex(index: number | string | null | undefined, length: number): number | null {
-  if (index == null || index === '') return null
-  const parsed = typeof index === 'number' ? index : Number(index)
-  if (!Number.isInteger(parsed) || parsed < 0 || parsed >= length) return null
-  return parsed
+// Recharts re-registers its axes and series when a prop changes identity, so these stay constant.
+const X_DOMAIN: [string, string] = ['dataMin', 'dataMax']
+const Y_DOMAIN: [string, string] = ['auto', 'auto']
+const MARGIN_AXIS = { top: 8, right: 8, left: 0, bottom: 4 }
+const MARGIN_PLAIN = { top: 8, right: 8, left: 0, bottom: 0 }
+const NO_TOOLTIP = () => null
+
+/** Tooltip card of the swim heart-rate chart: time, heart rate and the interval (or rest) under the pointer. */
+function SwimTip({ active, payload, laps, maxHr, split, restHr, method }: Partial<TooltipContentProps> & { laps: Lap[]; maxHr: number | null; split: ZoneEdges; restHr: number; method: HrMethod }) {
+  const t = useT()
+  const row = payload?.[0]?.payload as StreamRow | undefined
+  if (!active || !row) return null
+  const found = lapAt(laps, row.x)
+  const lap = found?.lap
+  const rest = lap?.kind === 'rest'
+  const pace = lap && !rest ? pacePer100(lap.distanceM, lap.timerSec) : null
+  const score = lap && !rest ? swolf(lap) : null
+  const zone = row.hr !== null && row.hr > 0 && maxHr ? heartRateZone(row.hr, maxHr, split, { restHr, method }) : null
+  const detail = [
+    lap && !rest && lap.stroke ? t(STROKE_LABEL[lap.stroke]) : null,
+    pace === null ? null : `${clock(pace)} /100 m`,
+    score === null ? null : `SWOLF ${score}`,
+  ].filter((part): part is string => part !== null)
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur-md">
+      <p className="text-slate-400">
+        {clock(row.x)}
+        {found ? ` · ${rest ? `${t('Rest')} ${found.number}` : t('Interval {n}', { n: found.number })}` : ''}
+      </p>
+      <p className="mt-1 font-medium text-slate-900">{row.hr === null ? '—' : `${Math.round(row.hr)} bpm`}
+        {zone === null ? null : <span className="ml-2 font-normal text-slate-500">Z{zone}</span>}
+      </p>
+      {detail.length ? <p className="mt-0.5 text-slate-500">{detail.join(' · ')}</p> : null}
+    </div>
+  )
 }
 
-function StreamLayer({
+/** Pace per 100 m of the interval a second falls in. Rests and gaps have none, so the line breaks there. */
+function swimPaceAt(laps: Lap[], seconds: number): number | null {
+  const found = lapAt(laps, seconds)
+  if (!found || found.lap.kind === 'rest') return null
+  return pacePer100(found.lap.distanceM, found.lap.timerSec)
+}
+
+/** Key to the tint behind the swim charts. */
+function BandLegend() {
+  const t = useT()
+  const item = (color: string, label: string) => (
+    <span className="flex items-center gap-1.5">
+      <span className="h-3 w-4 rounded-sm border border-slate-200" style={{ background: color }} />
+      {label}
+    </span>
+  )
+  return (
+    <p className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-900/75">
+      {item(BAND_ACTIVE, t('Interval'))}
+      {item(BAND_REST, t('Rest'))}
+    </p>
+  )
+}
+
+/** Key to the heart-rate zone tint: each zone with the bpm it covers. */
+function ZoneLegend({ maxHr, split, restHr, method }: { maxHr: number; split: ZoneEdges; restHr: number; method: HrMethod }) {
+  const cuts = zoneCutBpm(maxHr, split, { restHr, method }).map((value) => Math.round(value))
+  const range = (index: number) => (index === 0 ? `< ${cuts[0]}` : index === 4 ? `≥ ${cuts[3]}` : `${cuts[index - 1]}–${cuts[index] - 1}`)
+  return (
+    <p className="mb-1 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-900/75">
+      {ZONE_BANDS['5'].map((band, index) => (
+        <span key={band.key} className="flex items-center gap-1.5">
+          <span className="h-3 w-4 rounded-sm" style={{ background: band.color }} />
+          {band.label} <span className="text-slate-400">{range(index)}</span>
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** Tooltip card of the running charts: time and distance, pace and grade-adjusted pace, then heart rate, altitude and cadence. */
+function RunTip({ active, payload }: Partial<TooltipContentProps>) {
+  const t = useT()
+  const row = payload?.[0]?.payload as StreamRow | undefined
+  if (!active || !row) return null
+  const hr = row.hr === null ? null : `${Math.round(row.hr)} bpm`
+  const altitude = row.alt === null ? null : `${Math.round(row.alt)} m`
+  const cadence = row.cad === null ? null : `${Math.round(row.cad)} spm`
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur-md">
+      <p className="text-slate-400">
+        {formatDuration(row.t)} · {formatDistance(row.d)}
+      </p>
+      <p className="mt-1 font-medium text-slate-900">
+        {t('Pace')} {formatPace(row.pace)} · GAP {formatPace(row.gap)}
+      </p>
+      <p className="mt-0.5 text-slate-500">{[hr, altitude, cadence].filter((part): part is string => part !== null).join(' · ') || '—'}</p>
+    </div>
+  )
+}
+
+function StreamLayerChart({
   rows,
   axis,
   title,
@@ -220,7 +366,9 @@ function StreamLayer({
   reversed,
   formatTick,
   showAxis,
-  onHover,
+  bands,
+  zoned,
+  tip,
 }: {
   rows: StreamRow[]
   axis: Axis
@@ -234,8 +382,15 @@ function StreamLayer({
   reversed?: boolean
   formatTick?: (value: number) => string
   showAxis: boolean
-  onHover: (index: number | null) => void
+  /** Swim intervals and rests, tinted behind the lines. */
+  bands?: SwimBand[]
+  /** Colour the heart-rate line by zone, the way the time-in-zone chart does. Rows need their zone. */
+  zoned?: boolean
+  /** Tooltip card drawn over the chart. Without it the chart shows only its crosshair. */
+  tip?: ReactElement
 }) {
+  const formatX = useCallback((value: number) => (axis === 'time' ? formatClock(value) : formatAxisKm(value)), [axis])
+  const formatY = useCallback((value: number) => (formatTick ? formatTick(value) : `${Math.round(value)}`), [formatTick])
   return (
     <div>
       <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1">
@@ -250,34 +405,52 @@ function StreamLayer({
             data={rows}
             syncId="session"
             syncMethod="index"
-            margin={{ top: 8, right: 8, left: 0, bottom: showAxis ? 4 : 0 }}
-            onMouseMove={(state) => onHover(hoverIndex(state.activeTooltipIndex, rows.length))}
-            onTouchMove={(state) => onHover(hoverIndex(state.activeTooltipIndex, rows.length))}
+            margin={showAxis ? MARGIN_AXIS : MARGIN_PLAIN}
           >
             <CartesianGrid vertical={false} stroke={GRID} />
+            {bands?.map((band) => (
+              <ReferenceArea key={band.key} x1={band.from} x2={band.to} fill={band.kind === 'rest' ? BAND_REST : BAND_ACTIVE} fillOpacity={1} stroke="none" />
+            ))}
             <XAxis
               dataKey="x"
               type="number"
-              domain={['dataMin', 'dataMax']}
+              domain={X_DOMAIN}
               hide={!showAxis}
               tick={TICK}
               tickLine={false}
               axisLine={false}
-              tickFormatter={(value: number) => (axis === 'time' ? formatClock(value) : formatAxisKm(value))}
+              tickFormatter={formatX}
               minTickGap={28}
             />
             <YAxis
               width={46}
               reversed={reversed}
-              domain={['auto', 'auto']}
+              domain={Y_DOMAIN}
               tick={TICK}
               tickLine={false}
               axisLine={false}
-              tickFormatter={(value: number) => (formatTick ? formatTick(value) : `${Math.round(value)}`)}
+              tickFormatter={formatY}
               allowDecimals={false}
             />
-            <Tooltip content={() => null} cursor={CURSOR} />
-            {fill ? (
+            <Tooltip content={tip ?? NO_TOOLTIP} cursor={CROSSHAIR} filterNull={false} />
+            {zoned
+              ? ZONE_BANDS['5'].map((band, index) => (
+                  <Area
+                    key={band.key}
+                    type="monotone"
+                    dataKey={(row: StreamRow) => (row.zone === index + 1 || row.zonePrev === index + 1 ? row.hr : null)}
+                    stroke={band.color}
+                    fill={band.color}
+                    fillOpacity={0.22}
+                    strokeWidth={1.6}
+                    connectNulls={false}
+                    isAnimationActive={false}
+                    dot={false}
+                    activeDot={false}
+                  />
+                ))
+              : null}
+            {!zoned && fill ? (
               <Area
                 type="monotone"
                 dataKey={dataKey}
@@ -289,16 +462,18 @@ function StreamLayer({
                 activeDot={false}
               />
             ) : null}
-            <Line
-              type="monotone"
-              dataKey={dataKey}
-              stroke={color}
-              strokeWidth={1.6}
-              dot={false}
-              activeDot={false}
-              connectNulls={false}
-              isAnimationActive={false}
-            />
+            {!zoned ? (
+              <Line
+                type="monotone"
+                dataKey={dataKey}
+                stroke={color}
+                strokeWidth={1.6}
+                dot={false}
+                activeDot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            ) : null}
             {extra ? (
               <Line
                 type="monotone"
@@ -319,6 +494,9 @@ function StreamLayer({
     </div>
   )
 }
+
+/** Memoised: the page re-renders for other reasons (sync, language) and the charts are the costly part. */
+const StreamLayer = memo(StreamLayerChart)
 
 function formatClock(seconds: number): string {
   const total = Math.max(0, Math.round(seconds))

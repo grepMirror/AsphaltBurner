@@ -5,10 +5,12 @@ import { BaseChart } from '../components/BaseChart'
 import { BAR_TOP_RADIUS } from '../components/chartChrome'
 import { Segment } from '../components/Segment'
 import { BOARD_PAD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
-import { formatDuration } from '../lib/format'
+import { SPORT_LABEL, formatDuration } from '../lib/format'
 import { getLang, num, useT, type Key } from '../lib/i18n'
 import {
   buildLoadWeeks,
+  loadActivities,
+  LOAD_SPORTS,
   loadWindowLabel,
   parseCustomDraft,
   periodZoneShares,
@@ -39,7 +41,8 @@ const METRICS: { id: LoadMetric; label: Key; unit: string }[] = [
 export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
   const t = useT()
   const lang = getLang()
-  const { ready, activities } = useActivities()
+  const { ready, activities: all } = useActivities()
+  const activities = useMemo(() => loadActivities(all), [all])
   const [range, setRange] = useState<LoadRange>('8w')
   const [custom, setCustom] = useState<DateWindow | null>(null)
   const [draftStart, setDraftStart] = useState('')
@@ -90,7 +93,9 @@ export function LoadPage({ maxHr, restHr, method, split }: { maxHr: number; rest
               </span>
               {t('Training load')}
             </h1>
-            <p className={`mt-1 text-sm ${MUTED}`}>{windowLabel}</p>
+            <p className={`mt-1 text-sm ${MUTED}`}>
+              {windowLabel} · {LOAD_SPORTS.map((sport) => t(SPORT_LABEL[sport])).join(', ')}
+            </p>
           </div>
           {ready ? (
             <div className="flex flex-col items-end gap-2">

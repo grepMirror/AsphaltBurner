@@ -133,7 +133,8 @@ export function distanceSplits(samples: Sample[], splitM = 1000): DistanceSplit[
   return splits
 }
 
-function timeAtDistance(samples: Sample[], distance: number): number {
+/** Elapsed seconds when the stream reached `distance`, interpolated between the two nearest points. */
+export function timeAtDistance(samples: Pick<StreamPoint, 't' | 'd'>[], distance: number): number {
   if (distance <= samples[0].d) return samples[0].t
   const last = samples[samples.length - 1]
   if (distance >= last.d) return last.t

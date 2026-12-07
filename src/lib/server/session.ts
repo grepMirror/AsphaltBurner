@@ -1,3 +1,5 @@
+import { loadOwner, saveOwner } from '../localWipe'
+
 const TOKEN_KEY = 'asphaltburner.server.token'
 const USER_KEY = 'asphaltburner.server.user'
 const WATERMARK_KEY = 'asphaltburner.server.activitiesWatermark'
@@ -28,6 +30,25 @@ export function loadUser(): ServerUser | null {
 export function saveSession(token: string, user: ServerUser) {
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, JSON.stringify(user))
+  saveOwner(localStorage, user.id)
+}
+
+/** Records the owner for a session saved before the owner was kept. */
+export function rememberOwner(userId: string) {
+  try {
+    if (loadOwner(localStorage) === null) saveOwner(localStorage, userId)
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** The account the local data belongs to. Sessions saved before the owner was kept count their user. */
+export function localOwner(): string | null {
+  try {
+    return loadOwner(localStorage) ?? loadUser()?.id ?? null
+  } catch {
+    return null
+  }
 }
 
 function watermarkKey(userId: string) {
@@ -38,7 +59,10 @@ function profileVersionKey(userId: string) {
   return `${PROFILE_VERSION_KEY}:${userId}`
 }
 
-/** Drops the auth session and the sync cursors for that account so the next login does a full pull. */
+/**
+ * Drops the auth session and the sync cursors for that account so the next login does a full pull.
+ * The owner stays: the local data still belongs to that account until it is wiped.
+ */
 export function clearSession() {
   const user = loadUser()
   localStorage.removeItem(TOKEN_KEY)

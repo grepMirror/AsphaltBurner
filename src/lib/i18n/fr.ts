@@ -92,6 +92,16 @@ export const frShell = {
   'Save in a folder': 'Enregistrer dans un dossier',
   'Back up archive': 'Sauvegarder l’archive',
   'Log out': 'Se déconnecter',
+  'Logging out…': 'Déconnexion…',
+  'Saving your data before logging out…': 'Sauvegarde de vos données avant la déconnexion…',
+  'Could not save your data to the server': 'Impossible de sauvegarder vos données sur le serveur',
+  'Log out and delete local data anyway?': 'Se déconnecter et effacer quand même les données locales\u00a0?',
+  'What is not on the server yet is lost. Cancel keeps you signed in with your data on this device.':
+    'Ce qui n’est pas encore sur le serveur sera perdu. Annuler vous garde connecté avec vos données sur cet appareil.',
+  'Log out and delete local data': 'Se déconnecter et effacer les données locales',
+  'A sync is still running. Try again in a moment.': 'Une synchronisation est en cours. Réessayez dans un instant.',
+  'You are not signed in.': 'Vous n’êtes pas connecté.',
+  '{count} activities are not on the server yet.': '{count} activités ne sont pas encore sur le serveur.',
   'Backend is not running. Connectors need it. Strava and Garmin zip import still works.':
     'Le backend ne répond pas. Les connecteurs en ont besoin. L’import du zip Strava ou Garmin reste disponible.',
   'Garmin could not be reached.': 'Impossible de joindre Garmin.',

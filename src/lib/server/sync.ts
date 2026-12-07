@@ -1,6 +1,7 @@
 import type { Activity } from '../../types'
 import { encodeArchive } from '../drive/appArchive'
 import { applyDoc, buildDoc, mergeDocs, sameDoc, type ProfileDoc } from '../drive/profileDoc'
+import { t } from '../i18n'
 import type { Profile } from '../profiles'
 import type { SavedBundle } from '../store'
 import * as api from './api'
@@ -123,6 +124,35 @@ export async function syncWithServer(opts: {
   const finalMeta = await api.fetchMeta()
   if (finalMeta.activitiesWatermark) saveActivitiesWatermark(finalMeta.activitiesWatermark)
   return { profileChanged, activitiesPulled, activitiesPushed, meta: finalMeta }
+}
+
+type Stamped = { id: string; updatedAt?: string }
+
+/** Local activities the server misses, or holds an older copy of. */
+export function unsavedActivities<T extends Stamped>(local: T[], remote: Stamped[]): T[] {
+  const onServer = new Map(remote.map((row) => [row.id, row.updatedAt ?? '']))
+  return local.filter((activity) => {
+    const at = onServer.get(activity.id)
+    return at === undefined || Boolean(activity.updatedAt && activity.updatedAt > at)
+  })
+}
+
+/**
+ * Before a logout wipe: uploads every local activity the server does not hold yet, including zip
+ * imports kept only in this browser, then checks the server has them all. Throws when it does not.
+ */
+export async function saveAllActivities(bundle: SavedBundle): Promise<number> {
+  const local = bundle.activities as (Activity & { updatedAt?: string })[]
+  const missing = unsavedActivities(local, (await api.fetchActivityIds()).items)
+  const now = new Date().toISOString()
+  for (let i = 0; i < missing.length; i += BATCH) {
+    const chunk = missing.slice(i, i + BATCH).map((activity) => ({ ...activity, updatedAt: activity.updatedAt || now }))
+    await api.putActivities(chunk)
+  }
+  const saved = new Set((await api.fetchActivityIds()).items.map((row) => row.id))
+  const lost = local.filter((activity) => !saved.has(activity.id)).length
+  if (lost) throw new Error(t('{count} activities are not on the server yet.', { count: lost }))
+  return missing.length
 }
 
 export async function migrateLocalArchive(bundle: SavedBundle) {

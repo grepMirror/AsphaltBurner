@@ -93,6 +93,11 @@ export function fetchActivities(params: { full?: boolean; limit?: number; offset
   return json<{ items: Activity[]; meta: ServerMeta }>(`/api/me/activities${suffix}`)
 }
 
+/** Every activity id the account holds, with when it last changed. */
+export function fetchActivityIds() {
+  return json<{ items: { id: string; updatedAt: string }[] }>('/api/me/activities?ids=1')
+}
+
 export function createInvite() {
   return json<{ code: string }>('/api/me/invites', { method: 'POST', body: '{}' })
 }

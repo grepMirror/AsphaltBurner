@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import { t } from './i18n'
-import { GARMIN_TYPE } from './garmin'
+import { GARMIN_TYPE, summaryPoolLength, swimSummaryFigures, withFit } from './garmin'
 import { parseFit, sportFromType, type ImportProgress } from './strava'
 import type { Activity, ImportedUser, ImportReport } from '../types'
 
@@ -26,6 +26,14 @@ type Row = {
   distance?: number
   elevationGain?: number
   avgHr?: number
+  maxHr?: number
+  poolLength?: number
+  unitOfPoolLength?: { unitKey?: string; factor?: number }
+  /** Centimetres per millisecond: 10 times the metres per second. */
+  avgSpeed?: number
+  avgSwolf?: number
+  /** Average strokes per length, drill lengths left out. */
+  avgStrokes?: number
 }
 
 type Draft = { activity: Activity; gmtSec: number }
@@ -49,19 +57,23 @@ export function activityOf(row: Row): Draft | null {
   const key = row.activityType ?? 'other'
   const type = GARMIN_TYPE[key] ?? key
   const moving = (row.movingDuration ?? row.duration ?? 0) / 1000
+  const sport = sportFromType(type)
   return {
     gmtSec: Math.round(gmt / 1000),
     activity: {
       id: `garmin:${row.activityId}`,
       name: row.name || t('Session'),
       type,
-      sport: sportFromType(type),
+      sport,
       date: new Date(ms).toISOString(),
       movingSec: moving,
       elapsedSec: (row.elapsedDuration ?? row.duration ?? 0) / 1000 || moving,
       distanceM: (row.distance ?? 0) / 100,
       elevationM: (row.elevationGain ?? 0) / 100,
       avgHr: row.avgHr && row.avgHr > 0 ? row.avgHr : null,
+      maxHr: row.maxHr && row.maxHr > 0 ? row.maxHr : null,
+      poolLengthM: summaryPoolLength(row.poolLength, row.unitOfPoolLength),
+      ...swimSummaryFigures(sport, { speedMps: row.avgSpeed === undefined ? undefined : row.avgSpeed * 10, swolf: row.avgSwolf, strokesPerLength: row.avgStrokes }),
       track: [],
       stream: [],
       source: 'garmin-export',
@@ -155,8 +167,7 @@ export async function readGarminZip(
           for (let slack = 0; slack <= MATCH_SECONDS && !draft; slack += 1) draft = bySecond.get(second + slack) ?? bySecond.get(second - slack)
           if (!draft) skipped += 1
           else if (draft.activity.stream.length === 0) {
-            draft.activity.track = parsed.track
-            draft.activity.stream = parsed.stream
+            draft.activity = withFit(draft.activity, parsed)
             if (parsed.track.length >= 2) tracks += 1
           }
         }

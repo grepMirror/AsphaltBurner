@@ -2,7 +2,8 @@ import JSZip from 'jszip'
 import type { Activity, GarminState } from '../types'
 import { BACKEND_URL, backendOnline } from './backend'
 import { t } from './i18n'
-import { parseFit, sportFromType } from './strava'
+import { localWritesLocked } from './localWipe'
+import { parseFit, sportFromType, type TrackFile } from './strava'
 
 // The page talks to the backend, which calls Garmin. The browser cannot (CORS).
 const API = `${BACKEND_URL}/connectors/garmin`
@@ -30,6 +31,7 @@ function readSessionToken(ownerId: string): SessionToken | null {
 }
 
 function writeSessionToken(ownerId: string, token: string, expiresAt: number): void {
+  if (localWritesLocked()) return
   try {
     sessionStorage.setItem(sessionKey(ownerId), JSON.stringify({ token, expiresAt }))
   } catch {
@@ -84,7 +86,44 @@ type Summary = {
   movingDuration?: number
   elapsedDuration?: number
   averageHR?: number
+  maxHR?: number
   elevationGain?: number
+  poolLength?: number
+  unitOfPoolLength?: { unitKey?: string; factor?: number }
+  /** m/s. For a swim it leaves rests and drill intervals out. */
+  averageSpeed?: number
+  averageSwolf?: number
+  /** Average strokes per length, drill lengths left out. */
+  avgStrokes?: number
+}
+
+/**
+ * Garmin's own session averages of a swim, as its summaries give them (the export and the live sync use the same
+ * names apart from the units). A missing or zero value stays null, so the figure computed from the laps is used.
+ */
+export function swimSummaryFigures(
+  sport: Activity['sport'],
+  figures: { speedMps?: number; swolf?: number; strokesPerLength?: number },
+): Pick<Activity, 'sessionPace100' | 'sessionSwolf' | 'sessionStrokesPerLength'> | Record<string, never> {
+  if (sport !== 'swim') return {}
+  const positive = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
+  const speed = positive(figures.speedMps)
+  return {
+    sessionPace100: speed === null ? null : 100 / speed,
+    sessionSwolf: positive(figures.swolf),
+    sessionStrokesPerLength: positive(figures.strokesPerLength),
+  }
+}
+
+/**
+ * Garmin summaries give the pool length in centimetres (`factor` 100). Only metre pools are read here;
+ * a yard pool waits for the FIT file, which says it plainly.
+ */
+export function summaryPoolLength(value: number | undefined, unit?: { unitKey?: string; factor?: number }): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null
+  if (unit?.unitKey && unit.unitKey !== 'meter') return null
+  const meters = unit?.factor && unit.factor > 0 ? value / unit.factor : value > 100 ? value / 100 : value
+  return meters >= 10 && meters <= 100 ? meters : null
 }
 
 export const GARMIN_TYPE: Record<string, string> = {
@@ -189,37 +228,74 @@ function summaryActivity(summary: Summary, iso: string): Activity {
   const key = summary.activityType?.typeKey ?? 'other'
   const type = GARMIN_TYPE[key] ?? key
   const moving = summary.movingDuration ?? summary.duration ?? 0
+  const sport = sportFromType(type)
   return {
     id: `garmin:${summary.activityId}`,
     name: summary.activityName || t('Session'),
     type,
-    sport: sportFromType(type),
+    sport,
     date: iso,
     movingSec: moving,
     elapsedSec: summary.elapsedDuration ?? summary.duration ?? moving,
     distanceM: summary.distance ?? 0,
     elevationM: summary.elevationGain ?? 0,
     avgHr: summary.averageHR ?? null,
+    maxHr: summary.maxHR ?? null,
+    poolLengthM: summaryPoolLength(summary.poolLength, summary.unitOfPoolLength),
+    ...swimSummaryFigures(sport, { speedMps: summary.averageSpeed, swolf: summary.averageSwolf, strokesPerLength: summary.avgStrokes }),
     track: [],
     stream: [],
     source: 'garmin',
   }
 }
 
-/** Summary first; the FIT adds the map, pace and heart-rate stream when it can be read. */
-async function toActivity(token: string, summary: Summary, iso: string): Promise<Activity> {
-  const base = summaryActivity(summary, iso)
-  const response = await garminGet(`/download-service/files/activity/${summary.activityId}`, token)
+/** The FIT file of one Garmin activity, parsed. Null when the download holds no readable FIT. */
+async function downloadFit(token: string, activityId: number | string): Promise<TrackFile | null> {
+  const response = await garminGet(`/download-service/files/activity/${activityId}`, token)
   try {
     const zip = await JSZip.loadAsync(await response.arrayBuffer())
     const entry = Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase().endsWith('.fit'))
-    if (!entry) return base
-    const parsed = await parseFit(await entry.async('arraybuffer'))
-    return { ...base, track: parsed.track, stream: parsed.stream }
+    if (!entry) return null
+    return await parseFit(await entry.async('arraybuffer'))
   } catch {
-    // Unreadable FIT: keep the summary so this activity is not fetched again.
-    return base
+    return null
   }
+}
+
+/**
+ * What a FIT file adds to an activity. The FIT pool length wins over the summary's; a missing one keeps it.
+ * The summary's session pace is kept when it has one (the FIT gives the same figure).
+ */
+export function withFit(activity: Activity, parsed: TrackFile): Activity {
+  const { poolLengthM, sessionPace100, ...detail } = parsed.detail
+  return {
+    ...activity,
+    track: parsed.track,
+    stream: parsed.stream,
+    ...detail,
+    poolLengthM: poolLengthM ?? activity.poolLengthM ?? null,
+    sessionPace100: activity.sessionPace100 ?? sessionPace100 ?? null,
+  }
+}
+
+/** Summary first; the FIT adds the map, the stream and the laps when it can be read. */
+async function toActivity(token: string, summary: Summary, iso: string): Promise<Activity> {
+  const base = summaryActivity(summary, iso)
+  // Unreadable FIT: keep the summary so this activity is not fetched again.
+  const parsed = await downloadFit(token, summary.activityId)
+  return parsed ? withFit(base, parsed) : base
+}
+
+/**
+ * Reads the FIT file of an activity synced before laps were kept, and returns it with its laps.
+ * Null when Garmin has no readable file for it.
+ */
+export async function refreshGarminActivity(state: GarminState, profileId: string, activity: Activity): Promise<Activity | null> {
+  const garminId = activity.id.startsWith('garmin:') ? activity.id.slice('garmin:'.length) : null
+  if (!garminId) return null
+  const { token } = await resolveBearer(state, profileId)
+  const parsed = await downloadFit(token, garminId)
+  return parsed ? withFit(activity, parsed) : null
 }
 
 async function listPage(token: string, start: number, range: { startDate?: string; endDate?: string }): Promise<Summary[]> {
