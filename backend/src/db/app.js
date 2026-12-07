@@ -43,6 +43,12 @@ export function openAppDb() {
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS shares (
+      owner_id TEXT NOT NULL,
+      grantee_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (owner_id, grantee_id)
+    );
   `)
   return db
 }
@@ -133,6 +139,50 @@ export function userFromAuth(header) {
     return null
   }
   return { id: row.id, username: row.username }
+}
+
+/** Grants `granteeUsername` the right to act as `ownerId` (the grantee must already have an account). */
+export function addShare(ownerId, granteeUsername) {
+  const database = openAppDb()
+  const name = String(granteeUsername || '')
+    .trim()
+    .toLowerCase()
+  const grantee = database.prepare('SELECT id, username FROM users WHERE username = ?').get(name)
+  if (!grantee) throw Object.assign(new Error('No account with that username'), { status: 404 })
+  if (grantee.id === ownerId) throw Object.assign(new Error('You cannot share with yourself'), { status: 400 })
+  database
+    .prepare('INSERT OR IGNORE INTO shares (owner_id, grantee_id, created_at) VALUES (?, ?, ?)')
+    .run(ownerId, grantee.id, new Date().toISOString())
+  return { id: grantee.id, username: grantee.username }
+}
+
+/** Removes the grant from `ownerId` to `granteeId`. Either side may call it. */
+export function removeShare(ownerId, granteeId) {
+  openAppDb().prepare('DELETE FROM shares WHERE owner_id = ? AND grantee_id = ?').run(ownerId, granteeId)
+}
+
+/** Who has access to whom, for the sharing panel: `givenTo` are the grantees of `userId`, `receivedFrom` the owners. */
+export function listShares(userId) {
+  const database = openAppDb()
+  const givenTo = database
+    .prepare('SELECT u.id AS id, u.username AS username FROM shares s JOIN users u ON u.id = s.grantee_id WHERE s.owner_id = ? ORDER BY u.username')
+    .all(userId)
+  const receivedFrom = database
+    .prepare('SELECT u.id AS id, u.username AS username FROM shares s JOIN users u ON u.id = s.owner_id WHERE s.grantee_id = ? ORDER BY u.username')
+    .all(userId)
+  return { givenTo, receivedFrom }
+}
+
+/** The athlete `granteeId` may act as, or null when `ownerId` never shared with them. */
+export function sharedAthlete(granteeId, ownerId) {
+  return (
+    openAppDb()
+      .prepare(
+        `SELECT u.id AS id, u.username AS username FROM shares s JOIN users u ON u.id = s.owner_id
+         WHERE s.owner_id = ? AND s.grantee_id = ?`,
+      )
+      .get(ownerId, granteeId) ?? null
+  )
 }
 
 export function logoutToken(header) {

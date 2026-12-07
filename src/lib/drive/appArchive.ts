@@ -25,6 +25,10 @@ export const isGarminRow = (activity: Activity): boolean => activity.source === 
 export const isCorosRow = (activity: Activity): boolean => activity.source === 'coros'
 /** Live watch rows (and Garmin export rows) are not zip days. */
 export const isWatchRow = (activity: Activity): boolean => isGarminRow(activity) || isCorosRow(activity)
+/** Rows the live Garmin / COROS sync wrote. Everything else came from an imported zip. */
+export const isLiveRow = (activity: Activity): boolean => activity.source === 'garmin' || activity.source === 'coros'
+/** Rows of the imported history (Strava zip, Garmin export). The server counts them the same way. */
+export const isArchiveRow = (activity: Activity): boolean => !isLiveRow(activity)
 
 export function sourceOf(activities: Activity[]): ArchiveSource {
   if (activities.length === 0) return 'strava'

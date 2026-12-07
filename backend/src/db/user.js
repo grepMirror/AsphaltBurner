@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { distanceSplits } from '../splits.js'
 import { ensureUserDir, metaPath, profilePath, userDbPath } from '../paths.js'
+import { credentialsPath } from './credentials.js'
 
 const openDbs = new Map()
 
@@ -93,22 +94,39 @@ function withExtra(activity, json) {
   }
 }
 
-export function readMeta(userId) {
+const EMPTY_META = { profileVersion: 0, profileUpdatedAt: '', activitiesWatermark: '', activitiesCount: 0 }
+
+/**
+ * Activities that came from an imported zip (Strava, Garmin export) or from before connectors existed.
+ * Rows from the live Garmin / COROS sync are not the archive.
+ */
+const ARCHIVE_WHERE = `(source IS NULL OR source NOT IN ('garmin', 'coros'))`
+
+function countArchiveActivities(userId) {
+  return openUserDb(userId).prepare(`SELECT COUNT(*) AS n FROM activities WHERE ${ARCHIVE_WHERE}`).get().n || 0
+}
+
+function readStoredMeta(userId) {
   ensureUserDir(userId)
   const file = metaPath(userId)
-  if (!fs.existsSync(file)) {
-    return { profileVersion: 0, profileUpdatedAt: '', activitiesWatermark: '', activitiesCount: 0 }
-  }
+  if (!fs.existsSync(file)) return { ...EMPTY_META }
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch {
-    return { profileVersion: 0, profileUpdatedAt: '', activitiesWatermark: '', activitiesCount: 0 }
+    return { ...EMPTY_META }
   }
+}
+
+/** The stored counters, plus `archiveCount` read live from the activities. */
+export function readMeta(userId) {
+  return { ...readStoredMeta(userId), archiveCount: countArchiveActivities(userId) }
 }
 
 function writeMeta(userId, meta) {
   ensureUserDir(userId)
-  fs.writeFileSync(metaPath(userId), JSON.stringify(meta, null, 2))
+  // `archiveCount` is derived on every read, so it is never stored.
+  const { archiveCount: _derived, ...stored } = meta
+  fs.writeFileSync(metaPath(userId), JSON.stringify(stored, null, 2))
 }
 
 function refreshActivityMeta(userId) {
@@ -332,6 +350,33 @@ export function deleteActivity(userId, id) {
     throw error
   }
   return refreshActivityMeta(userId)
+}
+
+function deleteActivitiesWhere(db, where) {
+  db.exec('BEGIN')
+  try {
+    db.exec(`DELETE FROM activity_laps WHERE activity_id IN (SELECT id FROM activities WHERE ${where})`)
+    db.exec(`DELETE FROM activity_detail WHERE activity_id IN (SELECT id FROM activities WHERE ${where})`)
+    db.exec(`DELETE FROM activities WHERE ${where}`)
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+/** Removes the imported-zip history. Live Garmin / COROS activities stay. */
+export function deleteArchiveActivities(userId) {
+  deleteActivitiesWhere(openUserDb(userId), ARCHIVE_WHERE)
+  return refreshActivityMeta(userId)
+}
+
+/** Removes everything the account stored: activities, profile, connector logins and counters. The login itself stays. */
+export function deleteAllUserData(userId) {
+  deleteActivitiesWhere(openUserDb(userId), '1 = 1')
+  for (const file of [profilePath(userId), credentialsPath(userId)]) fs.rmSync(file, { force: true })
+  writeMeta(userId, { ...EMPTY_META })
+  return readMeta(userId)
 }
 
 export function importArchive(userId, archive) {

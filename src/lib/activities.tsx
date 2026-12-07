@@ -2,25 +2,28 @@ import JSZip from 'jszip'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { localDayKey } from './calendar'
 import { beginCorosConnect, finishCorosConnect, syncCoros as runCorosSync } from './coros'
-import { isWatchRow, mergeActivities, type AppArchive } from './drive/appArchive'
+import { isLiveRow, isWatchRow, mergeActivities, type AppArchive } from './drive/appArchive'
 import { clearGarminSession, connectGarmin as createGarminState, refreshGarminActivity, syncGarmin as runGarminSync } from './garmin'
 import { isGarminZip, readGarminZip } from './garminArchive'
 import { t } from './i18n'
 import { clearBundle, clearCoros, clearGarmin, clearZip, loadBundle, loadCoros, loadGarmin, saveBundle, saveCoros, saveGarmin, type SavedBundle } from './store'
 import * as api from './server/api'
 import { notifyBundleChanged } from './server/events'
-import { loadToken } from './server/session'
+import { loadActingAs, loadToken } from './server/session'
 import { readStravaZip, type ImportProgress } from './strava'
 import type { Activity, CorosState, GarminState, ImportedUser, ImportReport } from '../types'
 
+/** Connector logins belong to the athlete's own device: a coach acting for them never sends or runs them. */
+const connectorsOff = () => !loadToken() || loadActingAs() !== null
+
 async function mirrorGarmin(state: GarminState | null): Promise<void> {
-  if (!loadToken()) return
+  if (connectorsOff()) return
   if (state) await api.putGarminCredentials(state)
   else await api.deleteGarminCredentials()
 }
 
 async function mirrorCoros(state: CorosState | null): Promise<void> {
-  if (!loadToken()) return
+  if (connectorsOff()) return
   if (state) await api.putCorosCredentials(state)
   else await api.deleteCorosCredentials()
 }
@@ -77,8 +80,11 @@ type ActivitiesContextValue = {
   report: ImportReport | null
   progress: ImportProgress | null
   error: string | null
-  /** Reads a Strava or Garmin export zip into the activities of the active profile. Resolves true when it was imported. */
-  importFile: (file: File | undefined) => Promise<boolean>
+  /**
+   * Reads a Strava or Garmin export zip into the activities of the active profile. Resolves true when it was imported.
+   * With `replace` the history of earlier zips is dropped first; live Garmin / COROS rows stay.
+   */
+  importFile: (file: File | undefined, opts?: { replace?: boolean }) => Promise<boolean>
   /**
    * Loads the activities of a Drive archive into the active profile.
    * `replace` (default) reloads them all. `merge` only adds the activities that are not here yet.
@@ -227,7 +233,7 @@ export function ActivitiesProvider({
   const runGarmin = useCallback(async () => {
     const id = ownerRef.current
     const state = garminRef.current
-    if (!state || syncingRef.current !== null) return
+    if (!state || syncingRef.current !== null || connectorsOff()) return
     syncingRef.current = id
     setSyncingId(id)
     setSyncKind('garmin')
@@ -267,7 +273,7 @@ export function ActivitiesProvider({
   const runCoros = useCallback(async () => {
     const id = ownerRef.current
     const state = corosRef.current
-    if (!state || syncingRef.current !== null) return
+    if (!state || syncingRef.current !== null || connectorsOff()) return
     syncingRef.current = id
     setSyncingId(id)
     setSyncKind('coros')
@@ -382,11 +388,13 @@ export function ActivitiesProvider({
   }, [connectorOwner, ready])
 
   /** Rows of the bundle that a set of incoming rows does not replace: watch rows on days the incoming zip rows do not cover. */
-  const keptWatch = (incoming: Activity[]) => {
+  const keptWatch = (incoming: Activity[], replaceHistory = false) => {
     const zipDays = zipDaysOf(incoming)
     const ids = new Set(incoming.map((activity) => activity.id))
+    // Replacing the history also drops the rows of an earlier Garmin export; only the live sync survives.
+    const keeps = replaceHistory ? isLiveRow : isWatchRow
     return bundleRef.current.activities.filter((activity) => {
-      if (!isWatchRow(activity) || ids.has(activity.id)) return false
+      if (!keeps(activity) || ids.has(activity.id)) return false
       const day = localDayKey(activity.date)
       return day !== null && !zipDays.has(day)
     })
@@ -405,9 +413,9 @@ export function ActivitiesProvider({
 
   /** A Strava zip replaces the activities of the active profile. Watch rows survive only on days the zip does not cover. */
   const importStrava = useCallback(
-    async (file: File) => {
+    async (file: File, replaceHistory: boolean) => {
       const result = await readStravaZip(file, setProgress, 'zip')
-      await persist({ activities: [...result.activities, ...keptWatch(result.activities)], report: result.report })
+      await persist({ activities: [...result.activities, ...keptWatch(result.activities, replaceHistory)], report: result.report })
       onUserRef.current?.(result.user)
     },
     [persist],
@@ -415,14 +423,16 @@ export function ActivitiesProvider({
 
   /** A Garmin export adds its sessions to the ones here. Days a Strava zip covers are skipped, like in the live sync. */
   const importGarmin = useCallback(
-    async (zip: JSZip) => {
+    async (zip: JSZip, replaceHistory: boolean) => {
       const result = await readGarminZip(zip, setProgress)
-      const zipDays = zipDaysOf(bundleRef.current.activities)
+      // Replacing starts from the live rows only, so the old history cannot block the days of the new one.
+      const base = replaceHistory ? bundleRef.current.activities.filter(isLiveRow) : bundleRef.current.activities
+      const zipDays = zipDaysOf(base)
       const added = result.activities.filter((activity) => {
         const day = localDayKey(activity.date)
         return day === null || !zipDays.has(day)
       })
-      await persist({ activities: mergeActivities(bundleRef.current.activities, added), report: bundleRef.current.report ?? result.report })
+      await persist({ activities: mergeActivities(base, added), report: replaceHistory ? result.report : bundleRef.current.report ?? result.report })
       onUserRef.current?.(result.user)
     },
     [persist],
@@ -430,8 +440,9 @@ export function ActivitiesProvider({
 
   /** Resolves true when the zip was imported, false when it was refused (the reason is in `error`). */
   const importFile = useCallback(
-    async (file: File | undefined): Promise<boolean> => {
+    async (file: File | undefined, opts?: { replace?: boolean }): Promise<boolean> => {
       if (!file) return false
+      const replaceHistory = opts?.replace === true
       if (!file.name.toLowerCase().endsWith('.zip')) {
         setError(t('Choose a Strava or Garmin export .zip file.'))
         return false
@@ -440,7 +451,7 @@ export function ActivitiesProvider({
       setProgress({ done: 0, total: 1, label: t('Opening zip') })
       try {
         const zip = await JSZip.loadAsync(file)
-        await (isGarminZip(zip) ? importGarmin(zip) : importStrava(file))
+        await (isGarminZip(zip) ? importGarmin(zip, replaceHistory) : importStrava(file, replaceHistory))
         return true
       } catch (cause: unknown) {
         setError(cause instanceof Error ? cause.message : t('The zip could not be read.'))
@@ -595,7 +606,7 @@ export function ActivitiesProvider({
   )
 
   const saveConnectors = useCallback(async () => {
-    if (!loadToken()) return
+    if (connectorsOff()) return
     const remote = await api.fetchCredentials()
     const garminState = mergeGarminState(garminRef.current, remote.garmin)
     if (garminState && JSON.stringify(garminState) !== JSON.stringify(remote.garmin)) await mirrorGarmin(garminState)

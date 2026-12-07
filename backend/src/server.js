@@ -2,10 +2,24 @@ import http from 'node:http'
 import { gunzipSync } from 'node:zlib'
 import { coros } from './connectors/coros.js'
 import { garmin } from './connectors/garmin.js'
-import { ensureBootstrapInvite, loginUser, logoutToken, mintInvite, openAppDb, registerUser, userFromAuth } from './db/app.js'
+import {
+  addShare,
+  ensureBootstrapInvite,
+  listShares,
+  loginUser,
+  logoutToken,
+  mintInvite,
+  openAppDb,
+  registerUser,
+  removeShare,
+  sharedAthlete,
+  userFromAuth,
+} from './db/app.js'
 import { deleteCredential, putCredential, readCredentials } from './db/credentials.js'
 import {
   deleteActivity,
+  deleteAllUserData,
+  deleteArchiveActivities,
   exportActivitiesBatch,
   getActivity,
   importArchive,
@@ -27,7 +41,7 @@ const allowedOrigin = (process.env.CORS_ORIGIN || '*').trim()
 const CORS = {
   'access-control-allow-origin': allowedOrigin,
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-upstream-host',
+  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-upstream-host, x-act-as',
   'access-control-expose-headers': 'mcp-session-id, www-authenticate, content-type',
   'access-control-max-age': '86400',
 }
@@ -80,13 +94,91 @@ async function handleAuth(req, res, url) {
   return false
 }
 
+/** Routes a coach may call while acting as an athlete: reads, and the profile write (planner + HR only). */
+function isActingRoute(method, pathname) {
+  if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities'].includes(pathname)) return true
+  if (method === 'GET' && /^\/api\/me\/activities\/[^/]+$/.test(pathname)) return true
+  return method === 'PUT' && pathname === '/api/me/profile'
+}
+
+const HR_KEYS = ['maxHr', 'restHr', 'method', 'zones']
+
+/**
+ * Profile written by a coach: the planner data and the heart-rate settings come from the coach, the
+ * name stays the athlete's. `settingsAt` moves only when a heart-rate value changed, so the athlete's
+ * device takes the coach's HR through the newest-settings merge.
+ */
+function coachedDoc(athlete, body) {
+  const stored = readProfile(athlete.id)
+  const current = stored?.settings ?? {}
+  const incoming = body.settings ?? {}
+  const hrChanged = HR_KEYS.some((key) => JSON.stringify(incoming[key]) !== JSON.stringify(current[key]))
+  const settings = { ...current, name: athlete.username, settingsAt: current.settingsAt ?? '' }
+  for (const key of HR_KEYS) if (incoming[key] !== undefined) settings[key] = incoming[key]
+  if (hrChanged) settings.settingsAt = new Date().toISOString()
+  return {
+    schema: 1,
+    settings,
+    plans: body.plans ?? stored?.plans ?? [],
+    sessions: body.sessions ?? stored?.sessions ?? [],
+    blocks: body.blocks ?? stored?.blocks ?? { custom: [], tags: {} },
+    tombstones: body.tombstones ?? stored?.tombstones ?? { plans: {}, sessions: {} },
+  }
+}
+
+/** Sharing routes always act as the signed-in account itself, never as an athlete. */
+async function handleShares(req, res, url, actor) {
+  if (url.pathname !== '/api/me/shares' && !url.pathname.startsWith('/api/me/shares/')) return false
+  try {
+    if (req.method === 'GET' && url.pathname === '/api/me/shares') {
+      sendJson(res, 200, listShares(actor.id), CORS)
+      return true
+    }
+    if (req.method === 'POST' && url.pathname === '/api/me/shares') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      addShare(actor.id, body.username)
+      sendJson(res, 201, listShares(actor.id), CORS)
+      return true
+    }
+    const match = url.pathname.match(/^\/api\/me\/shares\/(from\/)?([^/]+)$/)
+    if (req.method === 'DELETE' && match) {
+      const other = decodeURIComponent(match[2])
+      // `from/<id>`: the signed-in account leaves an athlete. Otherwise it revokes a grantee.
+      if (match[1]) removeShare(other, actor.id)
+      else removeShare(actor.id, other)
+      sendJson(res, 200, listShares(actor.id), CORS)
+      return true
+    }
+  } catch (error) {
+    sendJson(res, error.status || 500, { error: error.message || 'Share failed' }, CORS)
+    return true
+  }
+  sendJson(res, 404, { error: 'Unknown shares route' }, CORS)
+  return true
+}
+
 async function handleMe(req, res, url) {
   if (!url.pathname.startsWith('/api/me')) return false
-  const user = requireUser(req, res)
-  if (!user) return true
+  const actor = requireUser(req, res)
+  if (!actor) return true
+
+  if (await handleShares(req, res, url, actor)) return true
+
+  // Acting as an athlete (`x-act-as: <athlete id>`): every data route below runs on the athlete's data.
+  const askedAthlete = req.headers['x-act-as']
+  const owner = askedAthlete ? sharedAthlete(actor.id, String(askedAthlete)) : null
+  if (askedAthlete && !owner) {
+    sendJson(res, 403, { error: 'Share revoked' }, CORS)
+    return true
+  }
+  if (owner && !isActingRoute(req.method, url.pathname)) {
+    sendJson(res, 403, { error: 'Read-only athlete account' }, CORS)
+    return true
+  }
+  const user = owner ?? actor
 
   if (req.method === 'GET' && url.pathname === '/api/me') {
-    sendJson(res, 200, { user }, CORS)
+    sendJson(res, 200, { user: actor, actingAs: owner ?? null }, CORS)
     return true
   }
 
@@ -143,7 +235,7 @@ async function handleMe(req, res, url) {
         sendJson(res, 400, { error: 'Invalid profile document' }, CORS)
         return true
       }
-      sendJson(res, 200, writeProfile(user.id, body), CORS)
+      sendJson(res, 200, writeProfile(user.id, owner ? coachedDoc(owner, body) : body), CORS)
       return true
     }
   }
@@ -171,6 +263,21 @@ async function handleMe(req, res, url) {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
     const activities = Array.isArray(body.activities) ? body.activities : Array.isArray(body) ? body : []
     sendJson(res, 200, upsertActivities(user.id, activities), CORS)
+    return true
+  }
+
+  if (req.method === 'DELETE' && url.pathname === '/api/me/activities') {
+    if (url.searchParams.get('scope') !== 'archive') {
+      sendJson(res, 400, { error: 'Only scope=archive can be deleted in bulk' }, CORS)
+      return true
+    }
+    sendJson(res, 200, { meta: deleteArchiveActivities(user.id) }, CORS)
+    return true
+  }
+
+  // Everything the account stored (activities, profile, connector logins). The login stays.
+  if (req.method === 'DELETE' && url.pathname === '/api/me/data') {
+    sendJson(res, 200, { meta: deleteAllUserData(user.id) }, CORS)
     return true
   }
 

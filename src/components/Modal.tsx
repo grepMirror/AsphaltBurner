@@ -47,7 +47,8 @@ export function Modal({ title, onClose, wide = false, icon, children }: { title:
       const overlay = overlayRef.current
       if (!overlay) return
       const viewport = window.visualViewport
-      const height = viewport?.height ?? window.innerHeight
+      // Never shorter than the window: a visual viewport reported small would cut the dialog and the backdrop.
+      const height = Math.max(viewport?.height ?? 0, window.innerHeight)
       const width = viewport?.width ?? window.innerWidth
       overlay.style.position = 'absolute'
       overlay.style.top = `${scrollY + (viewport?.offsetTop ?? 0)}px`
@@ -56,11 +57,13 @@ export function Modal({ title, onClose, wide = false, icon, children }: { title:
       overlay.style.height = `${height}px`
     }
     pin()
+    window.addEventListener('resize', pin)
     window.visualViewport?.addEventListener('resize', pin)
     window.visualViewport?.addEventListener('scroll', pin)
 
     return () => {
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', pin)
       window.visualViewport?.removeEventListener('resize', pin)
       window.visualViewport?.removeEventListener('scroll', pin)
       body.style.overflow = previous.overflow
