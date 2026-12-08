@@ -121,6 +121,19 @@ export function loginUser({ username, password }) {
   return { token, user: { id: user.id, username: user.username }, expiresAt: expires.toISOString() }
 }
 
+export function changePassword(userId, { currentPassword, newPassword }) {
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    throw Object.assign(new Error('Password too short'), { status: 400 })
+  }
+  const database = openAppDb()
+  const user = database.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(userId)
+  if (!user || typeof currentPassword !== 'string' || !verifyPassword(currentPassword, user.password_hash)) {
+    throw Object.assign(new Error('Current password is incorrect'), { status: 401 })
+  }
+  database.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), userId)
+  return { ok: true }
+}
+
 export function userFromAuth(header) {
   if (!header || typeof header !== 'string' || !header.toLowerCase().startsWith('bearer ')) return null
   const token = header.slice(7).trim()
