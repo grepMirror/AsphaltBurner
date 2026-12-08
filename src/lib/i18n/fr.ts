@@ -317,5 +317,12 @@ export const frShell = {
   'Resting heart rate changes over time, so comparing a long period is unreliable.':
     'La FC au repos évolue avec le temps\u00a0: comparer une longue période n’est donc pas fiable.',
 
+  // ---- Swim copy menu
+  'Copy by interval / lap': 'Copier par intervalle / tour',
+  'Copy by {length} length': 'Copier par longueur ({length})',
+  'Load {length} lengths from Garmin': 'Charger les longueurs ({length}) depuis Garmin',
+  'Re-import the FIT file to get per-length splits.': 'Réimportez le fichier FIT pour obtenir les temps par longueur.',
+  'No per-length data in this FIT file.': 'Aucune donnée par longueur dans ce fichier FIT.',
+
   // @@ more
 } as const

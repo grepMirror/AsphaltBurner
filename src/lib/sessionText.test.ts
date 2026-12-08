@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Activity, Lap } from '../types'
-import { clock, sessionText, stamp } from './sessionText'
+import { clock, hasSwimLengths, sessionText, stamp } from './sessionText'
 
 const lap = (patch: Partial<Lap>): Lap => ({
   kind: 'active',
@@ -107,6 +107,37 @@ describe('sessionText for a pool swim', () => {
 
   it('infers lap swimming from the pool length when the sub sport is missing', () => {
     expect(sessionText({ ...swim, subSport: null })).toContain('**Sport:** Swimming (`lap_swimming`)')
+  })
+
+  it('lists every 25 m / 50 m length individually when mode is lengths', () => {
+    const withLengths: Activity = {
+      ...swim,
+      laps: [
+        lap({
+          timerSec: 45,
+          elapsedSec: 45,
+          distanceM: 50,
+          lengths: 2,
+          strokes: 23,
+          stroke: 'freestyle',
+          lengthItems: [
+            { timerSec: 22, strokes: 11, stroke: 'freestyle' },
+            { timerSec: 23, strokes: 12, stroke: null },
+          ],
+        }),
+        lap({ kind: 'rest', timerSec: 20, elapsedSec: 20 }),
+        lap({ timerSec: 60, elapsedSec: 60, distanceM: 50, lengths: 2, strokes: 0, stroke: 'drill' }),
+      ],
+    }
+    expect(hasSwimLengths(swim)).toBe(false)
+    expect(hasSwimLengths(withLengths)).toBe(true)
+    const lines = sessionText(withLengths, 1, 'lengths').split('\n').slice(3)
+    expect(lines).toEqual([
+      '- #1 [Length 1 · Int 1] 25 m in 0:22 | 1:28/100m | Freestyle | SWOLF 33 | 11 strk',
+      '- #2 [Length 2 · Int 1] 25 m in 0:23 | 1:32/100m | Freestyle | SWOLF 35 | 12 strk',
+      '- [Rest] 0:20',
+      '- #3 [Interval 3] 50 m in 1:00 | 2:00/100m | Drill | SWOLF 30 | 0.0 strk/L',
+    ])
   })
 })
 

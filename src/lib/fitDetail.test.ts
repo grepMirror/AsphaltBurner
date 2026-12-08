@@ -35,10 +35,26 @@ describe('fitDetail', () => {
     expect(detail.laps?.map((lap) => lap.kind)).toEqual(['active', 'rest', 'active'])
     const [first, rest, drill] = detail.laps ?? []
     // Strokes come from the length messages when the lap points at them.
-    expect(first).toMatchObject({ distanceM: 100, timerSec: 90, lengths: 4, strokes: 47, stroke: 'freestyle', avgHr: 128, startSec: 0 })
+    expect(first).toMatchObject({
+      distanceM: 100,
+      timerSec: 90,
+      lengths: 4,
+      strokes: 47,
+      stroke: 'freestyle',
+      avgHr: 128,
+      startSec: 0,
+      lengthItems: [
+        { timerSec: 22, strokes: 12, stroke: null },
+        { timerSec: 22, strokes: 11, stroke: null },
+        { timerSec: 23, strokes: 12, stroke: null },
+        { timerSec: 23, strokes: 12, stroke: null },
+      ],
+    })
     expect(rest).toMatchObject({ distanceM: 0, timerSec: 30, lengths: null, strokes: null, stroke: null, startSec: 90 })
+    expect(rest?.lengthItems).toBeUndefined()
     // Without length messages the lap's own counters are used; the stroke can come as the enum number.
     expect(drill).toMatchObject({ distanceM: 50, lengths: 2, strokes: 0, stroke: 'drill', startSec: 120 })
+    expect(drill?.lengthItems).toBeUndefined()
   })
 
   it('reads a yard pool and leaves land activities without a pool', () => {

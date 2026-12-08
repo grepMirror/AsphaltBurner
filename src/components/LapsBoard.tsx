@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useActivities } from '../lib/activities'
 import { copyText } from '../lib/clipboard'
 import { num, plural, useT } from '../lib/i18n'
-import { STROKE_LABEL, isSwim, lapsOrSplits, pacePer100, pacePerKm, stepsPerMinute, strokesPerLength, swolf } from '../lib/laps'
+import { STROKE_LABEL, isSwim, lapsOrSplits, pacePer100, pacePerKm, poolLabel, stepsPerMinute, strokesPerLength, swolf } from '../lib/laps'
 import { formatPace } from '../lib/series'
-import { clock, sessionText } from '../lib/sessionText'
+import { clock, hasSwimLengths, sessionText, type SessionTextMode } from '../lib/sessionText'
 import type { Activity, Lap } from '../types'
 import { CopyIcon } from './icons'
 import { CheckIcon } from './PlanSession'
@@ -41,22 +41,70 @@ export function LapsBoard({ activity }: { activity: Activity }) {
 
 function CopySession({ activity }: { activity: Activity }) {
   const t = useT()
+  const swim = isSwim(activity)
+  const { garmin, garminBusy, refreshFromGarmin } = useActivities()
   const [state, setState] = useState<'idle' | 'done' | 'failed'>('idle')
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     if (state === 'idle') return
     const timer = window.setTimeout(() => setState('idle'), 2000)
     return () => window.clearTimeout(timer)
   }, [state])
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (boxRef.current && !boxRef.current.contains(event.target as Node)) setOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  const copy = async (mode: SessionTextMode = 'laps') => {
+    setOpen(false)
+    setState((await copyText(sessionText(activity, 1, mode))) ? 'done' : 'failed')
+  }
+
   const label = t('Copy the session as text')
+  const lengthLabel = poolLabel(activity) ?? '25/50 m'
+  const hasLengths = hasSwimLengths(activity)
+  const canLoadFromGarmin = !hasLengths && activity.source === 'garmin' && Boolean(garmin)
+
+  const handleLoadLengths = async () => {
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const ok = await refreshFromGarmin(activity.id)
+      if (!ok) setLoadError(t('Garmin has no readable file for this session.'))
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : t('Garmin has no readable file for this session.'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div ref={boxRef} className="relative flex shrink-0 items-center gap-1">
       <span aria-live="polite" className={`text-xs font-medium ${state === 'failed' ? 'text-rose-600' : 'text-emerald-600'}`}>
         {state === 'done' ? t('Copied') : state === 'failed' ? t('Copy failed') : ''}
       </span>
       <button
         type="button"
-        onClick={async () => setState((await copyText(sessionText(activity))) ? 'done' : 'failed')}
+        onClick={() => (swim ? setOpen((v) => !v) : void copy('laps'))}
         aria-label={label}
+        aria-expanded={swim ? open : undefined}
+        aria-haspopup={swim ? 'menu' : undefined}
         title={label}
         className={`${ROUND_ICON} -my-1.5 -mr-1.5`}
       >
@@ -68,6 +116,47 @@ function CopySession({ activity }: { activity: Activity }) {
           <CopyIcon />
         )}
       </button>
+      {swim && open ? (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-20 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => void copy('laps')}
+            className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
+          >
+            {t('Copy by interval / lap')}
+          </button>
+          {hasLengths ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void copy('lengths')}
+              className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              {t('Copy by {length} length', { length: lengthLabel })}
+            </button>
+          ) : canLoadFromGarmin ? (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={loading || garminBusy}
+              onClick={() => void handleLoadLengths()}
+              className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-xs font-medium text-sky-600 hover:bg-sky-50 disabled:opacity-50"
+            >
+              {loading ? t('Reading…') : t('Load {length} lengths from Garmin', { length: lengthLabel })}
+            </button>
+          ) : (
+            <div className="px-2.5 py-2">
+              <p className="text-xs font-medium text-slate-400">{t('Copy by {length} length', { length: lengthLabel })}</p>
+              <p className="mt-0.5 text-[11px] text-slate-400">{t('Re-import the FIT file to get per-length splits.')}</p>
+            </div>
+          )}
+          {loadError ? <p className="px-2.5 py-1 text-[11px] text-rose-600">{loadError}</p> : null}
+        </div>
+      ) : null}
     </div>
   )
 }
