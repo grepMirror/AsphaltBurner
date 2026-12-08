@@ -65,24 +65,41 @@ function ChartStage({ label, onClose, children }: { label: string; onClose: () =
       if (event.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey)
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const { body, documentElement: html } = document
+    const prevBodyOverflow = body.style.overflow
+    const prevHtmlOverflow = html.style.overflow
+    const prevBodyOverscroll = body.style.overscrollBehavior
+    const prevHtmlOverscroll = html.style.overscrollBehavior
+    body.style.overflow = 'hidden'
+    html.style.overflow = 'hidden'
+    body.style.overscrollBehavior = 'none'
+    html.style.overscrollBehavior = 'none'
+    const el = frameRef.current
+    const blockScroll = (event: TouchEvent) => {
+      if ((event.target as Element | null)?.closest?.('button')) return
+      event.preventDefault()
+    }
+    el?.addEventListener('touchmove', blockScroll, { passive: false })
     return () => {
       query.removeEventListener('change', sync)
       window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = previous
+      el?.removeEventListener('touchmove', blockScroll)
+      body.style.overflow = prevBodyOverflow
+      html.style.overflow = prevHtmlOverflow
+      body.style.overscrollBehavior = prevBodyOverscroll
+      html.style.overscrollBehavior = prevHtmlOverscroll
     }
   }, [onClose])
 
   const body = (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 touch-none flex-col">
       <p className="shrink-0 truncate pr-14 text-xs text-slate-400">{label}</p>
-      <div className="min-h-0 flex-1">{children()}</div>
+      <div className="min-h-0 flex-1 touch-none">{children()}</div>
     </div>
   )
 
   return (
-    <div ref={frameRef} role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 bg-canvas">
+    <div ref={frameRef} role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 touch-none select-none overflow-hidden overscroll-none bg-canvas">
       <button
         type="button"
         onClick={onClose}
@@ -162,7 +179,7 @@ function RotatedChart({ width, height, children }: { width: number; height: numb
     }
   }, [width, height])
   return (
-    <div ref={ref} className="absolute left-1/2 top-1/2 p-2" style={{ width, height, transform: 'translate(-50%, -50%) rotate(90deg)' }}>
+    <div ref={ref} className="absolute left-1/2 top-1/2 touch-none p-2" style={{ width, height, transform: 'translate(-50%, -50%) rotate(90deg)' }}>
       {children}
     </div>
   )
