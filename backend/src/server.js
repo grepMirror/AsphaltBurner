@@ -4,6 +4,7 @@ import { coros } from './connectors/coros.js'
 import { garmin } from './connectors/garmin.js'
 import {
   addShare,
+  changePassword,
   ensureBootstrapInvite,
   listShares,
   loginUser,
@@ -89,6 +90,17 @@ async function handleAuth(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/auth/logout') {
     logoutToken(req.headers.authorization)
     sendJson(res, 200, { ok: true }, CORS)
+    return true
+  }
+  if (req.method === 'POST' && url.pathname === '/auth/password') {
+    const user = requireUser(req, res)
+    if (!user) return true
+    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    try {
+      sendJson(res, 200, changePassword(user.id, body), CORS)
+    } catch (error) {
+      sendJson(res, error.status || 500, { error: error.message || 'Password update failed' }, CORS)
+    }
     return true
   }
   return false

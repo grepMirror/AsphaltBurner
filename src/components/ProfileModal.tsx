@@ -7,6 +7,7 @@ import { ConnectorsPanel } from './Connectors'
 import { HeartRatePanel } from './HeartRatePanel'
 import { ImportZip, IMPORT_ZONE_ID } from './ImportZip'
 import { LanguageSwitch } from './LanguageSwitch'
+import { PasswordPanel } from './PasswordPanel'
 import { SharingPanel } from './SharingPanel'
 import { Modal } from './Modal'
 import { INPUT, LABEL, SECTION_TITLE } from './ui'
@@ -66,6 +67,12 @@ export function ProfileModal({ profile, revision, focusImport = false, onRename,
           </Section>
         ) : null}
 
+        {sync.signedIn && !sync.actingAs ? (
+          <Section title={t('Password')}>
+            <PasswordPanel />
+          </Section>
+        ) : null}
+
         <LanguageSwitch />
 
         <div className="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-5">
@@ -117,7 +124,6 @@ function NameField({ value, onCommit, locked = false }: { value: string; onCommi
         }}
         className={`${INPUT}${locked ? ' cursor-not-allowed bg-slate-50 text-slate-600' : ''}`}
       />
-      {locked ? <p className="mt-1 text-xs text-slate-400">{t('Account username. Sign out to choose a local display name.')}</p> : null}
     </div>
   )
 }

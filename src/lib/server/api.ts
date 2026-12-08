@@ -55,6 +55,13 @@ export function logout() {
   return json<{ ok: boolean }>('/auth/logout', { method: 'POST', body: '{}' }).catch(() => ({ ok: true }))
 }
 
+export function changePassword(currentPassword: string, newPassword: string) {
+  return json<{ ok: boolean }>('/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+}
+
 export function fetchMeta() {
   return json<ServerMeta>('/api/me/meta')
 }

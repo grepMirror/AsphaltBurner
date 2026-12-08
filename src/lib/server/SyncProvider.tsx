@@ -332,10 +332,14 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
 
   /**
    * Local data left by another account (its session expired without a logout) is wiped before this
-   * account is used, then the page reloads and does a full pull. Resolves false in that case.
+   * account is used, then the page reloads and does a full pull. Pass `forceWipe` on sign-up so a
+   * brand-new account always starts with a clean device. Resolves false when a wipe + reload runs.
    */
-  const adoptSession = async (session: api.AuthResult): Promise<boolean> => {
-    if (!ownedByOther(localOwner(), session.user.id)) {
+  const adoptSession = async (
+    session: api.AuthResult,
+    opts?: { forceWipe?: boolean; onBeforeReload?: () => void },
+  ): Promise<boolean> => {
+    if (!opts?.forceWipe && !ownedByOther(localOwner(), session.user.id)) {
       saveSession(session.token, session.user)
       return true
     }
@@ -345,6 +349,7 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     lockLocalWrites()
     await wipeDevice()
     saveSession(session.token, session.user)
+    opts?.onBeforeReload?.()
     window.location.reload()
     return false
   }
@@ -354,9 +359,8 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     setMessage(null)
     try {
       const session = await api.register(invite, username, password)
-      // Set before adoptSession: it can reload the page, and the welcome must still show after that.
-      markOnboarding()
-      if (!(await adoptSession(session))) return
+      // A new account always starts clean: wipe all local data, keep the new session + welcome flag, and reload.
+      if (!(await adoptSession(session, { forceWipe: true, onBeforeReload: markOnboarding }))) return
       setUser(session.user)
       setOnboarding(true)
       applyAccountName(session.user.username)

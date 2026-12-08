@@ -60,10 +60,6 @@ export function SharingPanel() {
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-xs leading-relaxed text-slate-500">
-        {t('The person must already have an account. They can edit your planner and heart rate and see all your data. They never sync or import activities or connectors.')}
-      </p>
-
       <form onSubmit={add} className="flex gap-2">
         <label htmlFor={inputId} className="sr-only">
           {t('Username')}
