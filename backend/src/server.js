@@ -331,6 +331,19 @@ async function handleMe(req, res, url) {
   return true
 }
 
+function redactTokens(text) {
+  return text.replace(/"(access_token|refresh_token|id_token)"\s*:\s*"[^"]*"/gi, '"$1":"[redacted]"')
+}
+
+function previewBody(bytes, contentType, limit = 1500) {
+  if (!bytes.length) return '(empty)'
+  if (contentType && !/json|text|xml|event-stream|javascript/i.test(contentType)) {
+    return `<binary ${bytes.length} bytes>`
+  }
+  const text = redactTokens(bytes.toString('utf8'))
+  return text.length > limit ? `${text.slice(0, limit)}… (${bytes.length} bytes total)` : text
+}
+
 async function handleConnector(req, res, url) {
   const match = url.pathname.match(/^\/connectors\/([^/]+)(\/.*)?$/)
   const connector = match ? byName.get(match[1]) : undefined
@@ -347,12 +360,15 @@ async function handleConnector(req, res, url) {
       }
       const upstream = await fetch(fileUrl)
       const bytes = Buffer.from(await upstream.arrayBuffer())
+      const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
+      console.log(`[coros] _download ${upstream.status} ${contentType} (${bytes.length} bytes)`)
       res.writeHead(upstream.status, {
         ...CORS,
-        'content-type': upstream.headers.get('content-type') || 'application/octet-stream',
+        'content-type': contentType,
       })
       res.end(bytes)
-    } catch {
+    } catch (error) {
+      console.error(`[coros] _download failed:`, error instanceof Error ? error.message : error)
       sendJson(res, 502, { error: 'Download failed' }, CORS)
     }
     return true
@@ -363,8 +379,9 @@ async function handleConnector(req, res, url) {
     if (req.headers[name]) headers[name] = req.headers[name]
   }
 
+  const target = upstreamHost(connector, req) + (match[2] || '/')
   try {
-    const upstream = await fetch(upstreamHost(connector, req) + (match[2] || '/') + url.search, {
+    const upstream = await fetch(target + url.search, {
       method: req.method,
       headers,
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
@@ -373,6 +390,9 @@ async function handleConnector(req, res, url) {
     let response = upstream
     const location = upstream.headers.get('location')
     if ((upstream.status === 301 || upstream.status === 302 || upstream.status === 307 || upstream.status === 308) && location) {
+      if (connector.name === 'coros') {
+        console.log(`[coros] ${req.method} ${target} -> ${upstream.status} redirect to ${location.split('?')[0]}`)
+      }
       response = await fetch(location, {
         method: req.method,
         headers,
@@ -386,9 +406,13 @@ async function handleConnector(req, res, url) {
       if (value) out[name] = value
     }
     if (!out['content-type']) out['content-type'] = 'application/octet-stream'
+    if (connector.name === 'coros') {
+      console.log(`[coros] ${req.method} ${target} -> ${response.status} (${out['content-type']}) ${previewBody(bytes, out['content-type'])}`)
+    }
     res.writeHead(response.status, out)
     res.end(bytes)
-  } catch {
+  } catch (error) {
+    console.error(`[${connector.name}] ${req.method} ${target} failed:`, error instanceof Error ? error.message : error)
     sendJson(res, 502, { error: 'Connector upstream failed' }, CORS)
   }
   return true
@@ -405,7 +429,12 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  const started = Date.now()
   const url = new URL(req.url ?? '/', 'http://localhost')
+  res.on('finish', () => {
+    console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`)
+  })
+
   if (req.method === 'GET' && url.pathname === '/health') {
     sendJson(res, 200, { ok: true, connectors: connectors.map((connector) => connector.name), invite: invite ? 'bootstrap' : undefined }, CORS)
     return
@@ -417,6 +446,7 @@ const server = http.createServer(async (req, res) => {
     if (await handleConnector(req, res, url)) return
     sendJson(res, 404, { error: 'Not found' }, CORS)
   } catch (error) {
+    console.error(`${new Date().toISOString()} ${req.method} ${url.pathname} 500:`, error instanceof Error ? error.stack || error.message : error)
     sendJson(res, 500, { error: error.message || 'Server error' }, CORS)
   }
 })
