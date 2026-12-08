@@ -195,8 +195,8 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     setMessage(null)
     try {
       const outcome = await runSync()
-      // Background activity pushes must not re-hydrate / re-start Garmin or COROS. An athlete's view never has connectors.
-      if (withConnectors && !loadActingAs()) {
+      // Background activity pushes must not re-hydrate / re-start Garmin or COROS.
+      if (withConnectors) {
         try {
           const credentials = await api.fetchCredentials()
           await hydrateConnectors(credentials)
@@ -264,8 +264,7 @@ export function SyncProvider({ book, onBook, onPulled, children }: Props) {
     if (!user || !loadToken()) return
     const onBundleChanged = () => {
       window.clearTimeout(bundleTimer.current)
-      // An athlete's activities are never pushed from a coach's device.
-      if (closing.current || loadActingAs()) return
+      if (closing.current) return
       bundleTimer.current = setTimeout(() => {
         void syncNow({ connectors: false })
       }, PUSH_DELAY_MS)

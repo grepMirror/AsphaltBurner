@@ -94,11 +94,11 @@ async function handleAuth(req, res, url) {
   return false
 }
 
-/** Routes a coach may call while acting as an athlete: reads, and the profile write (planner + HR only). */
+/** Routes a coach may call while acting as an athlete: reads (including credentials for watch sync), profile write (planner + HR only), and live watch activity pushes. */
 function isActingRoute(method, pathname) {
-  if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities'].includes(pathname)) return true
+  if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities', '/api/me/credentials'].includes(pathname)) return true
   if (method === 'GET' && /^\/api\/me\/activities\/[^/]+$/.test(pathname)) return true
-  return method === 'PUT' && pathname === '/api/me/profile'
+  return method === 'PUT' && (pathname === '/api/me/profile' || pathname === '/api/me/activities')
 }
 
 const HR_KEYS = ['maxHr', 'restHr', 'method', 'zones']
@@ -261,7 +261,9 @@ async function handleMe(req, res, url) {
 
   if (req.method === 'PUT' && url.pathname === '/api/me/activities') {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
-    const activities = Array.isArray(body.activities) ? body.activities : Array.isArray(body) ? body : []
+    const raw = Array.isArray(body.activities) ? body.activities : Array.isArray(body) ? body : []
+    // While acting as an athlete, only live watch rows (Garmin/COROS) may be pushed; archive/local rows stay blocked.
+    const activities = owner ? raw.filter((item) => item && (item.source === 'garmin' || item.source === 'coros')) : raw
     sendJson(res, 200, upsertActivities(user.id, activities), CORS)
     return true
   }

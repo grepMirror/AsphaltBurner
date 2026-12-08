@@ -13,17 +13,17 @@ import { loadActingAs, loadToken } from './server/session'
 import { readStravaZip, type ImportProgress } from './strava'
 import type { Activity, CorosState, GarminState, ImportedUser, ImportReport } from '../types'
 
-/** Connector logins belong to the athlete's own device: a coach acting for them never sends or runs them. */
-const connectorsOff = () => !loadToken() || loadActingAs() !== null
+/** Connector logins can be read and synced while acting as an athlete, but never added, overwritten or deleted. */
+const connectorWritesOff = () => !loadToken() || loadActingAs() !== null
 
 async function mirrorGarmin(state: GarminState | null): Promise<void> {
-  if (connectorsOff()) return
+  if (connectorWritesOff()) return
   if (state) await api.putGarminCredentials(state)
   else await api.deleteGarminCredentials()
 }
 
 async function mirrorCoros(state: CorosState | null): Promise<void> {
-  if (connectorsOff()) return
+  if (connectorWritesOff()) return
   if (state) await api.putCorosCredentials(state)
   else await api.deleteCorosCredentials()
 }
@@ -233,7 +233,7 @@ export function ActivitiesProvider({
   const runGarmin = useCallback(async () => {
     const id = ownerRef.current
     const state = garminRef.current
-    if (!state || syncingRef.current !== null || connectorsOff()) return
+    if (!state || syncingRef.current !== null) return
     syncingRef.current = id
     setSyncingId(id)
     setSyncKind('garmin')
@@ -273,7 +273,7 @@ export function ActivitiesProvider({
   const runCoros = useCallback(async () => {
     const id = ownerRef.current
     const state = corosRef.current
-    if (!state || syncingRef.current !== null || connectorsOff()) return
+    if (!state || syncingRef.current !== null) return
     syncingRef.current = id
     setSyncingId(id)
     setSyncKind('coros')
@@ -480,6 +480,7 @@ export function ActivitiesProvider({
 
   const connectGarmin = useCallback(
     async (apiKey: string) => {
+      if (loadActingAs()) return
       const trimmed = apiKey.trim()
       if (!trimmed) throw new Error(t('Paste the Personal API key from Garmin Connect.'))
       const id = ownerRef.current
@@ -496,6 +497,7 @@ export function ActivitiesProvider({
   )
 
   const disconnectGarmin = useCallback(async () => {
+    if (loadActingAs()) return
     const id = ownerRef.current
     droppedRef.current.add(id)
     garminRef.current = null
@@ -522,6 +524,7 @@ export function ActivitiesProvider({
   )
 
   const connectCoros = useCallback(async () => {
+    if (loadActingAs()) return
     setCorosError(null)
     await beginCorosConnect()
   }, [])
@@ -540,6 +543,7 @@ export function ActivitiesProvider({
   )
 
   const disconnectCoros = useCallback(async () => {
+    if (loadActingAs()) return
     const id = ownerRef.current
     droppedCorosRef.current.add(id)
     corosRef.current = null
@@ -565,8 +569,8 @@ export function ActivitiesProvider({
           setGarmin(mergedGarmin)
           // Keep a prior sync error visible only when we did not just restore a login.
           if (!hadGarmin) setGarminError(null)
-          // Catch-up on restore only if the account never finished a live pass.
-          if (!hadGarmin && !mergedGarmin.historyComplete) startGarmin = true
+          // Catch-up on restore if history was incomplete, or when coaching an athlete (to fetch her latest runs).
+          if (!hadGarmin && (!mergedGarmin.historyComplete || loadActingAs())) startGarmin = true
         }
         if (!remote.garmin || remote.garmin.apiKey !== mergedGarmin.apiKey || (mergedGarmin.lastSync || '') > (remote.garmin.lastSync || '')) {
           try {
@@ -586,7 +590,7 @@ export function ActivitiesProvider({
           corosRef.current = mergedCoros
           setCoros(mergedCoros)
           if (!hadCoros) setCorosError(null)
-          if (!hadCoros && !mergedCoros.historyComplete) startCoros = true
+          if (!hadCoros && (!mergedCoros.historyComplete || loadActingAs())) startCoros = true
         }
         if (!remote.coros || (mergedCoros.lastSync || '') > (remote.coros.lastSync || '')) {
           try {
@@ -606,7 +610,7 @@ export function ActivitiesProvider({
   )
 
   const saveConnectors = useCallback(async () => {
-    if (connectorsOff()) return
+    if (connectorWritesOff()) return
     const remote = await api.fetchCredentials()
     const garminState = mergeGarminState(garminRef.current, remote.garmin)
     if (garminState && JSON.stringify(garminState) !== JSON.stringify(remote.garmin)) await mirrorGarmin(garminState)
