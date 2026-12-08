@@ -172,7 +172,7 @@ function LastRunCard({
         <div className="mt-3">
           <TrackPreview activity={activity} maxHr={maxHr} restHr={restHr} method={method} split={split} />
         </div>
-        <dl className="mt-4 grid grid-cols-3 gap-2">
+        <dl className="mt-4 grid grid-cols-3 justify-items-center gap-2 text-center">
           <Stat label={t('Km')} value={formatDistance(activity.distanceM)} />
           <Stat label={t('Hours')} value={formatDuration(activity.movingSec)} />
           <Stat label={t('Pace')} value={formatPaceOrSpeed(activity)} />

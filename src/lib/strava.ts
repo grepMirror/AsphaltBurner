@@ -20,6 +20,15 @@ type Draft = Activity & { file: string }
 /** What a FIT file adds to an activity besides the map and the stream. */
 export type FitDetail = Pick<Activity, 'laps' | 'poolLengthM' | 'poolUnit' | 'subSport' | 'maxHr' | 'avgCadence' | 'sessionPace100'>
 
+/** Session-level totals from a FIT file (used by live connectors that do not have a Strava CSV). */
+export type FitSummary = {
+  movingSec: number | null
+  elapsedSec: number | null
+  distanceM: number | null
+  elevationM: number | null
+  avgHr: number | null
+}
+
 export type TrackFile = {
   track: [number, number][]
   stream: StreamPoint[]
@@ -27,6 +36,8 @@ export type TrackFile = {
   startedAt: number | null
   /** Empty for a GPX file. */
   detail: FitDetail
+  /** Session-level totals from FIT session/laps. Undefined for GPX files. */
+  summary?: FitSummary
 }
 
 export function parseCsv(text: string): Record<string, string>[] {
@@ -387,6 +398,21 @@ export function fitDetail(data: FitData): FitDetail {
   }
 }
 
+/** Session totals from a parsed FIT file. Falls back to lap ascent totals when session ascent is missing. */
+export function fitSummary(data: FitData): FitSummary {
+  const session = data.sessions?.[0]
+  const sessionAscent = optionalNumber(session?.total_ascent)
+  const lapAscents = (data.laps ?? []).map((lap) => optionalNumber(lap.total_ascent)).filter((value): value is number => value !== null)
+  const elevationM = sessionAscent ?? (lapAscents.length > 0 ? lapAscents.reduce((sum, value) => sum + value, 0) : null)
+  return {
+    movingSec: optionalNumber(session?.total_timer_time, false),
+    elapsedSec: optionalNumber(session?.total_elapsed_time, false),
+    distanceM: optionalNumber(session?.total_distance, false),
+    elevationM,
+    avgHr: optionalNumber(session?.avg_heart_rate, false),
+  }
+}
+
 export function parseFit(buffer: ArrayBuffer): Promise<TrackFile> {
   return new Promise((resolve, reject) => {
     const parser = new FitParser({
@@ -426,7 +452,7 @@ export function parseFit(buffer: ArrayBuffer): Promise<TrackFile> {
       }
       const started = data.sessions?.[0]?.start_time
       const startedAt = started ? new Date(started).getTime() : Number.NaN
-      resolve({ track: downsample(track, 180), stream: thin(stream, 360), startedAt: Number.isNaN(startedAt) ? null : startedAt, detail: fitDetail(data) })
+      resolve({ track: downsample(track, 180), stream: thin(stream, 360), startedAt: Number.isNaN(startedAt) ? null : startedAt, detail: fitDetail(data), summary: fitSummary(data) })
     })
   })
 }

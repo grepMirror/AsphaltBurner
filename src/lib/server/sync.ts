@@ -7,8 +7,11 @@ import type { SavedBundle } from '../store'
 import * as api from './api'
 import { loadActivitiesWatermark, loadProfileVersion, saveActivitiesWatermark, saveProfileVersion } from './session'
 
-/** Small batches: real Garmin streams make 25 full activities too heavy for a 1 GB box / browser fetch. */
-const BATCH = 5
+/** Larger gzipped pull batches + bounded concurrency keep blocking cold restores fast without starving the 1 GB box. */
+const PULL_BATCH = 25
+const PULL_CONCURRENCY = 3
+/** Small push batches keep write payloads light on the 1 GB box. */
+const PUSH_BATCH = 5
 
 export type SyncOutcome = {
   profileChanged: boolean
@@ -91,23 +94,53 @@ export async function syncWithServer(opts: {
   // Full pull when there is no cursor yet, or the local cache is empty (logout wipe / new device
   // with a leftover cursor would otherwise pull 0 rows and stay blank).
   const firstSync = !watermark || opts.bundle.activities.length === 0
-  let offset = 0
   const pulled: Activity[] = []
   const restoreTotal = firstSync ? meta.activitiesCount : 0
-  for (;;) {
-    const page = await api.fetchActivities({
-      full: true,
-      limit: BATCH,
-      offset,
-      updatedSince: firstSync ? undefined : watermark || undefined,
-    })
-    if (page.items.length === 0) break
-    pulled.push(...page.items)
-    activitiesPulled += page.items.length
-    offset += page.items.length
-    if (cold && restoreTotal > 0) opts.onRestore?.({ done: Math.min(activitiesPulled, restoreTotal), total: restoreTotal })
-    if (page.items.length < BATCH) break
-    if (!firstSync && offset > 10_000) break
+  if (firstSync && meta.activitiesCount > 0) {
+    const offsets: number[] = []
+    for (let off = 0; off < meta.activitiesCount; off += PULL_BATCH) offsets.push(off)
+    let cursor = 0
+    const workerCount = Math.min(PULL_CONCURRENCY, offsets.length)
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < offsets.length) {
+          const offset = offsets[cursor++]
+          const page = await api.fetchActivities({ full: true, limit: PULL_BATCH, offset })
+          if (page.items.length === 0) continue
+          pulled.push(...page.items)
+          activitiesPulled += page.items.length
+          if (cold && restoreTotal > 0) opts.onRestore?.({ done: Math.min(activitiesPulled, restoreTotal), total: restoreTotal })
+        }
+      }),
+    )
+    // If activities were added after meta.activitiesCount was read, pull any trailing pages.
+    let tailOffset = offsets.length * PULL_BATCH
+    while (activitiesPulled >= tailOffset) {
+      const page = await api.fetchActivities({ full: true, limit: PULL_BATCH, offset: tailOffset })
+      if (page.items.length === 0) break
+      pulled.push(...page.items)
+      activitiesPulled += page.items.length
+      tailOffset += page.items.length
+      if (cold && restoreTotal > 0) opts.onRestore?.({ done: Math.min(activitiesPulled, restoreTotal), total: restoreTotal })
+      if (page.items.length < PULL_BATCH) break
+    }
+  } else {
+    let offset = 0
+    for (;;) {
+      const page = await api.fetchActivities({
+        full: true,
+        limit: PULL_BATCH,
+        offset,
+        updatedSince: firstSync ? undefined : watermark || undefined,
+      })
+      if (page.items.length === 0) break
+      pulled.push(...page.items)
+      activitiesPulled += page.items.length
+      offset += page.items.length
+      if (cold && restoreTotal > 0) opts.onRestore?.({ done: Math.min(activitiesPulled, restoreTotal), total: restoreTotal })
+      if (page.items.length < PULL_BATCH) break
+      if (!firstSync && offset > 10_000) break
+    }
   }
 
   if (pulled.length) {
@@ -142,8 +175,8 @@ export async function syncWithServer(opts: {
   }))
 
   let activitiesPushed = 0
-  for (let i = 0; i < pushRows.length; i += BATCH) {
-    const chunk = pushRows.slice(i, i + BATCH)
+  for (let i = 0; i < pushRows.length; i += PUSH_BATCH) {
+    const chunk = pushRows.slice(i, i + PUSH_BATCH)
     if (!chunk.length) continue
     const result = await api.putActivities(chunk as Activity[])
     activitiesPushed += result.written
@@ -174,8 +207,8 @@ export async function saveAllActivities(bundle: SavedBundle): Promise<number> {
   const local = bundle.activities as (Activity & { updatedAt?: string })[]
   const missing = unsavedActivities(local, (await api.fetchActivityIds()).items)
   const now = new Date().toISOString()
-  for (let i = 0; i < missing.length; i += BATCH) {
-    const chunk = missing.slice(i, i + BATCH).map((activity) => ({ ...activity, updatedAt: activity.updatedAt || now }))
+  for (let i = 0; i < missing.length; i += PUSH_BATCH) {
+    const chunk = missing.slice(i, i + PUSH_BATCH).map((activity) => ({ ...activity, updatedAt: activity.updatedAt || now }))
     await api.putActivities(chunk)
   }
   const saved = new Set((await api.fetchActivityIds()).items.map((row) => row.id))

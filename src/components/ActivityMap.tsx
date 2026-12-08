@@ -114,7 +114,7 @@ export function ActivityMap({
           : 'relative h-full min-h-[320px] overflow-hidden rounded-xl border border-slate-200 lg:min-h-[520px]'
       }
     >
-      <div ref={hostRef} className="absolute inset-0" />
+      <div ref={hostRef} className="absolute inset-0 h-full w-full" />
       {compact ? null : (
         <p className="pointer-events-none absolute right-3 top-3 z-[400] rounded-md bg-white/90 px-2 py-1 text-xs text-slate-600 shadow-sm">
           {plural(mapped, '{count} route on the map', '{count} routes on the map')}

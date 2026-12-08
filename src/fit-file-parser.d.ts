@@ -49,6 +49,11 @@ declare module 'fit-file-parser' {
     start_time?: Date | string
     sport?: string
     sub_sport?: string
+    total_timer_time?: number
+    total_elapsed_time?: number
+    total_distance?: number
+    total_ascent?: number
+    avg_heart_rate?: number
     max_heart_rate?: number
     avg_cadence?: number
     avg_fractional_cadence?: number

@@ -5,7 +5,7 @@ import { LED_GREEN, TITLE } from '../components/layout'
 import { SessionView } from '../components/SessionView'
 import { SportIcon } from '../components/SportIcon'
 import { VolumeChart } from '../components/VolumeChart'
-import { BOARD, BOARD_PAD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
+import { BOARD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
 import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import { SPORTS, SPORT_LABEL, formatDistance, formatDuration, formatPaceOrSpeed, formatWhen } from '../lib/format'
@@ -194,11 +194,7 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
                 <Collapse label={selected.name} open={sessionOpen} onOpenChange={setSessionOpen} className={`${BOARD} px-4 lg:order-last lg:border-0 lg:bg-transparent lg:px-0 lg:shadow-none`}>
                   <ActivityDetail activity={selected} peers={sportFiltered} onOpen={() => setDetailId(selected.id)} />
                 </Collapse>
-              ) : (
-                <p className={`${BOARD_PAD} order-last text-sm ${SOFT} lg:order-last`}>
-                  {t('Select a session in the list or on the map.')}
-                </p>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
