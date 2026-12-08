@@ -125,16 +125,15 @@ export async function syncWithServer(opts: {
 
   // Seed empty server from this device once. Later: only rows stamped newer than the watermark
   // (Garmin/COROS set updatedAt). Never re-upload the whole history just because ids were missing from the pull.
-  // An athlete's history is never pushed: a coach only reads it.
+  // In athlete mode: never seed or push archive/local rows, only newly synced live Garmin/COROS rows.
   const seedServer = !opts.readOnlyActivities && meta.activitiesCount === 0 && opts.bundle.activities.length > 0
-  const pushSource = opts.readOnlyActivities
-    ? []
-    : seedServer
-      ? opts.bundle.activities
-      : opts.bundle.activities.filter((activity) => {
-          const updated = (activity as Activity & { updatedAt?: string }).updatedAt
-          return Boolean(updated && updated > watermark)
-        })
+  const pushSource = seedServer
+    ? opts.bundle.activities
+    : opts.bundle.activities.filter((activity) => {
+        if (opts.readOnlyActivities && activity.source !== 'garmin' && activity.source !== 'coros') return false
+        const updated = (activity as Activity & { updatedAt?: string }).updatedAt
+        return Boolean(updated && updated > watermark)
+      })
 
   const pushRows = pushSource.map((activity) => ({
     ...activity,

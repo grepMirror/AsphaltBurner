@@ -193,12 +193,29 @@ function Shell({
               <Wordmark /> <span className="text-slate-300">/</span> <strong className="font-medium text-slate-600">{crumb}</strong>
             </p>
           </div>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {sync.actingAs ? <AthleteChip name={sync.actingAs.username} onExit={() => void sync.switchAccount(null)} /> : null}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {sync.actingAs ? (
+              <div className="hidden md:flex">
+                <AthleteChip name={sync.actingAs.username} onExit={() => void sync.switchAccount(null)} />
+              </div>
+            ) : null}
             <SyncBadge status={sync.status} onSync={() => void sync.syncNow()} />
             <ProfileButton name={profile.name} onOpen={() => openProfile(false)} />
           </div>
         </header>
+
+        {sync.actingAs ? (
+          <div className="sticky top-[calc(56px+env(safe-area-inset-top))] z-20 flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50/95 px-4 py-2 text-xs font-medium text-amber-900 backdrop-blur-md md:hidden">
+            <span className="min-w-0 truncate">{t('Coaching {name}', { name: sync.actingAs.username })}</span>
+            <button
+              type="button"
+              onClick={() => void sync.switchAccount(null)}
+              className="shrink-0 rounded-md border border-amber-300 bg-white/80 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              {t('Exit')}
+            </button>
+          </div>
+        ) : null}
 
         {error ? <p className={`${PAGE_BOX} pt-4 text-sm text-rose-600`}>{error}</p> : null}
         {progress ? (

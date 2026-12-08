@@ -29,13 +29,14 @@ vi.mock('../drive/profileDoc', () => ({
 }))
 
 const meta = { profileVersion: 1, profileUpdatedAt: '', activitiesWatermark: '', activitiesCount: 0 }
-const ownRow = { id: 'run-1', updatedAt: '2026-12-01T10:00:00.000Z' } as unknown as Activity
+const archiveRow = { id: 'zip-1', source: 'strava', updatedAt: '2026-12-01T10:00:00.000Z' } as unknown as Activity
+const garminRow = { id: 'garmin-1', source: 'garmin', updatedAt: '2026-12-02T10:00:00.000Z' } as unknown as Activity
 
-function run(readOnlyActivities: boolean) {
+function run(readOnlyActivities: boolean, activities: Activity[] = [archiveRow]) {
   return syncWithServer({
     profileId: 'profile-1',
     profile: {} as Profile,
-    bundle: { activities: [ownRow], report: null },
+    bundle: { activities, report: null },
     replaceLocalActivities: vi.fn(async () => undefined),
     onBookSettings: vi.fn(),
     readOnlyActivities,
@@ -52,13 +53,20 @@ describe('athlete mode sync', () => {
     vi.mocked(api.putActivities).mockResolvedValue({ written: 1, meta })
   })
 
-  it('never pushes the athlete activities, even when the local copy has rows the server lacks', async () => {
-    await run(true)
+  it('never pushes archive or non-watch activities in athlete mode', async () => {
+    await run(true, [archiveRow])
     expect(api.putActivities).not.toHaveBeenCalled()
   })
 
+  it('pushes newly synced live Garmin/COROS runs in athlete mode', async () => {
+    await run(true, [archiveRow, garminRow])
+    expect(api.putActivities).toHaveBeenCalledTimes(1)
+    const pushed = vi.mocked(api.putActivities).mock.calls[0][0]
+    expect(pushed.map((row) => row.id)).toEqual(['garmin-1'])
+  })
+
   it('still pushes local activities for the signed-in account (control)', async () => {
-    await run(false)
+    await run(false, [archiveRow])
     expect(api.putActivities).toHaveBeenCalled()
   })
 })
