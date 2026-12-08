@@ -69,6 +69,17 @@ function mergeCorosState(local: CorosState | null, remote: CorosState | null): C
   }
 }
 
+/** Fills missing `elevationM` from FIT lap ascents (e.g. COROS activities synced before session ascent was stored). */
+function normalizeActivity(activity: Activity): Activity {
+  const stream = activity.stream ?? []
+  if (activity.elevationM > 0 || !activity.laps?.length) {
+    return activity.stream ? activity : { ...activity, stream }
+  }
+  const lapAscent = activity.laps.reduce((sum, lap) => sum + (lap.ascentM ?? 0), 0)
+  if (lapAscent <= 0) return activity.stream ? activity : { ...activity, stream }
+  return { ...activity, stream, elevationM: lapAscent }
+}
+
 function withUpdatedAt(batch: Activity[]): Activity[] {
   const now = new Date().toISOString()
   return batch.map((activity) => ({ ...activity, updatedAt: now }))
@@ -188,11 +199,12 @@ export function ActivitiesProvider({
 
   /** `counts` is false for what came from Drive: it is already there, so it must not trigger a write back. */
   const persist = useCallback(async (next: SavedBundle, counts = true) => {
-    bundleRef.current = next
-    setActivities(next.activities)
-    setReport(next.report)
+    const normalized: SavedBundle = { ...next, activities: next.activities.map(normalizeActivity) }
+    bundleRef.current = normalized
+    setActivities(normalized.activities)
+    setReport(normalized.report)
     if (counts) setRevision((value) => value + 1)
-    await saveBundle(next, bundleKeyRef.current)
+    await saveBundle(normalized, bundleKeyRef.current)
   }, [])
 
   /** Saves the progress of one connector owner. The screen only follows it while that owner is active. */
@@ -281,7 +293,11 @@ export function ActivitiesProvider({
     try {
       await runCorosSync(state, {
         zipDays: zipDaysOf(bundleRef.current.activities),
-        known: new Set(bundleRef.current.activities.filter((activity) => activity.source === 'coros').map((activity) => activity.id)),
+        known: new Set(
+          bundleRef.current.activities
+            .filter((activity) => activity.source === 'coros' && (activity.stream?.length ?? 0) > 0)
+            .map((activity) => activity.id),
+        ),
         add: (batch) =>
           persist({
             activities: mergeActivities(bundleRef.current.activities, withUpdatedAt(batch)),
@@ -334,7 +350,7 @@ export function ActivitiesProvider({
       .then((bundle) => {
         if (cancelled) return
         bundleRef.current = {
-          activities: (bundle?.activities ?? []).map((activity) => ({ ...activity, stream: activity.stream ?? [] })),
+          activities: (bundle?.activities ?? []).map(normalizeActivity),
           report: bundle?.report ?? null,
         }
         setActivities(bundleRef.current.activities)

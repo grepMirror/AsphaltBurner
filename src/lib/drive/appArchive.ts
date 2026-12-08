@@ -127,7 +127,14 @@ export function mergeActivities(local: Activity[], incoming: Activity[]): Activi
   for (const item of [...local, ...incoming]) {
     const key = keyOf(item)
     const old = best.get(key)
-    if (!old || (old.source === 'garmin-export' && item.source === 'garmin')) best.set(key, item)
+    // Keep existing row, except: live Garmin replaces garmin-export, and a richer COROS row replaces an incomplete COROS row.
+    const replaceCoros =
+      old?.source === 'coros' &&
+      item.source === 'coros' &&
+      ((item.stream?.length ?? 0) > (old.stream?.length ?? 0) ||
+        ((item.track?.length ?? 0) > (old.track?.length ?? 0)) ||
+        (item.elevationM > 0 && old.elevationM === 0))
+    if (!old || (old.source === 'garmin-export' && item.source === 'garmin') || replaceCoros) best.set(key, item)
   }
   return [...best.values()]
 }

@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
 import { fmtDate, num, t as tr, useT } from '../lib/i18n'
@@ -10,7 +10,7 @@ import { deriveSamples, distanceSplits, formatPace, median, smooth, type Distanc
 import { clock } from '../lib/sessionText'
 import type { Activity, Lap } from '../types'
 import { BAND_ACTIVE, BAND_REST, CROSSHAIR, GRID, SERIES, TICK } from './chartChrome'
-import { ChartFrame } from './ChartFrame'
+import { ChartFrame, svgLocalPoint } from './ChartFrame'
 import { LapsBoard } from './LapsBoard'
 
 type Axis = 'time' | 'distance'
@@ -61,13 +61,13 @@ export function SessionView({
   const gap = useMemo(() => smooth(samples, (sample) => sample.gap), [samples])
   const [axis, setAxis] = useState<Axis>('time')
   const [splitM, setSplitM] = useState(1000)
-  /** Shared x coordinate and active layer across stacked stream charts so hovering any chart moves all crosshairs cleanly. */
-  const [hover, setHover] = useState<{ x: number; layer: string } | null>(null)
-  const hoverX = hover?.x ?? null
-  const setHoverLayer = useCallback((layer: string, x: number | null) => {
+  /** Shared hovered sample index and active layer across stacked stream charts; overlays update without re-rendering Recharts plots. */
+  const [hover, setHover] = useState<{ index: number; layer: string } | null>(null)
+  const hoverIndex = hover?.index ?? null
+  const setHoverLayer = useCallback((layer: string, index: number | null) => {
     setHover((prev) => {
-      if (x === null) return prev?.layer === layer ? null : prev
-      return prev?.layer === layer && prev.x === x ? prev : { x, layer }
+      if (index === null) return prev?.layer === layer ? null : prev
+      return prev?.layer === layer && prev.index === index ? prev : { index, layer }
     })
   }, [])
   const heart = samples.map((sample) => sample.hr).filter((value): value is number => value !== null)
@@ -102,15 +102,16 @@ export function SessionView({
   }, [samples, pace, gap, axis, swim, activity.laps, maxHr, split, restHr, method])
   const bands = useMemo(() => swimBands(laps, samples.length ? samples[samples.length - 1].t : 0), [activity.laps, samples])
   const when = new Date(activity.date)
-  const swimTip = useMemo(
-    () => <SwimTip laps={activity.laps ?? []} maxHr={maxHr} split={split} restHr={restHr} method={method} />,
+  const renderSwimTip = useCallback(
+    (row: StreamRow) => <SwimTip row={row} laps={activity.laps ?? []} maxHr={maxHr} split={split} restHr={restHr} method={method} />,
     [activity.laps, maxHr, split, restHr, method],
   )
-  const runTip = useMemo(() => <RunTip />, [])
+  const renderRunTip = useCallback((row: StreamRow) => <RunTip row={row} />, [])
   const pool = poolLabel(activity, '\u00a0')
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    setHover(null)
   }, [activity.id])
 
   return (
@@ -149,10 +150,10 @@ export function SessionView({
                   formatTick={formatPace}
                   showAxis={false}
                   bands={bands}
-                  tip={swimTip}
-                  hoverX={hoverX}
+                  renderTip={renderSwimTip}
+                  hoverIndex={hoverIndex}
                   activeTip={hover?.layer === 'swim-pace'}
-                  onHoverX={setHoverLayer}
+                  onHoverIndex={setHoverLayer}
                 />
               ) : null}
               {maxHr ? <ZoneLegend maxHr={maxHr} split={split} restHr={restHr} method={method} /> : null}
@@ -169,10 +170,10 @@ export function SessionView({
                 showAxis
                 bands={bands}
                 zoned={!!maxHr}
-                tip={swimTip}
-                hoverX={hoverX}
+                renderTip={renderSwimTip}
+                hoverIndex={hoverIndex}
                 activeTip={hover?.layer === 'swim-hr'}
-                onHoverX={setHoverLayer}
+                onHoverIndex={setHoverLayer}
               />
             </section>
           ) : null}
@@ -212,7 +213,7 @@ export function SessionView({
             </dl>
 
             <div className="space-y-1">
-              <StreamLayer layerId="profile" rows={rows} axis={axis} title={t('Profile')} detail={t('altitude, m')} color={SERIES.profile} dataKey="alt" height={96} fill showAxis={false} tip={runTip} hoverX={hoverX} activeTip={hover?.layer === 'profile'} onHoverX={setHoverLayer} />
+              <StreamLayer layerId="profile" rows={rows} axis={axis} title={t('Profile')} detail={t('altitude, m')} color={SERIES.profile} dataKey="alt" height={96} fill showAxis={false} renderTip={renderRunTip} hoverIndex={hoverIndex} activeTip={hover?.layer === 'profile'} onHoverIndex={setHoverLayer} />
               <StreamLayer
                 layerId="pace"
                 rows={rows}
@@ -226,13 +227,13 @@ export function SessionView({
                 reversed
                 formatTick={formatPace}
                 showAxis={false}
-                tip={runTip}
-                hoverX={hoverX}
+                renderTip={renderRunTip}
+                hoverIndex={hoverIndex}
                 activeTip={hover?.layer === 'pace'}
-                onHoverX={setHoverLayer}
+                onHoverIndex={setHoverLayer}
               />
               {maxHr ? <ZoneLegend maxHr={maxHr} split={split} restHr={restHr} method={method} /> : null}
-              <StreamLayer layerId="hr" rows={rows} axis={axis} title={t('Heart rate')} detail="bpm" color={SERIES.hr} dataKey="hr" height={112} fill showAxis zoned={!!maxHr} tip={runTip} hoverX={hoverX} activeTip={hover?.layer === 'hr'} onHoverX={setHoverLayer} />
+              <StreamLayer layerId="hr" rows={rows} axis={axis} title={t('Heart rate')} detail="bpm" color={SERIES.hr} dataKey="hr" height={112} fill showAxis zoned={!!maxHr} renderTip={renderRunTip} hoverIndex={hoverIndex} activeTip={hover?.layer === 'hr'} onHoverIndex={setHoverLayer} />
             </div>
           </section>
 
@@ -293,15 +294,27 @@ function SeriesLabel({ color, title, detail }: { color: string; title: string; d
 // Recharts re-registers its axes and series when a prop changes identity, so these stay constant.
 const X_DOMAIN: [string, string] = ['dataMin', 'dataMax']
 const Y_DOMAIN: [string, string] = ['auto', 'auto']
-const MARGIN_AXIS = { top: 8, right: 8, left: 0, bottom: 4 }
-const MARGIN_PLAIN = { top: 8, right: 8, left: 0, bottom: 0 }
-const NO_TOOLTIP = () => null
+const Y_AXIS_WIDTH = 46
+const MARGIN_RIGHT = 8
+const MARGIN_AXIS = { top: 8, right: MARGIN_RIGHT, left: 0, bottom: 4 }
+const MARGIN_PLAIN = { top: 8, right: MARGIN_RIGHT, left: 0, bottom: 0 }
+
+/** Binary search for the sample whose x is closest to targetX (rows are sorted by x). */
+function nearestRowIndex(rows: StreamRow[], targetX: number): number {
+  let lo = 0
+  let hi = rows.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (rows[mid].x < targetX) lo = mid + 1
+    else hi = mid
+  }
+  if (lo > 0 && Math.abs(rows[lo - 1].x - targetX) <= Math.abs(rows[lo].x - targetX)) return lo - 1
+  return lo
+}
 
 /** Tooltip card of the swim heart-rate chart: time, heart rate and the interval (or rest) under the pointer. */
-function SwimTip({ active, payload, laps, maxHr, split, restHr, method }: Partial<TooltipContentProps> & { laps: Lap[]; maxHr: number | null; split: ZoneEdges; restHr: number; method: HrMethod }) {
+function SwimTip({ row, laps, maxHr, split, restHr, method }: { row: StreamRow; laps: Lap[]; maxHr: number | null; split: ZoneEdges; restHr: number; method: HrMethod }) {
   const t = useT()
-  const row = payload?.[0]?.payload as StreamRow | undefined
-  if (!active || !row) return null
   const found = lapAt(laps, row.x)
   const lap = found?.lap
   const rest = lap?.kind === 'rest'
@@ -368,10 +381,8 @@ function ZoneLegend({ maxHr, split, restHr, method }: { maxHr: number; split: Zo
 }
 
 /** Tooltip card of the running charts: time and distance, pace and grade-adjusted pace, then heart rate, altitude and cadence. */
-function RunTip({ active, payload }: Partial<TooltipContentProps>) {
+function RunTip({ row }: { row: StreamRow }) {
   const t = useT()
-  const row = payload?.[0]?.payload as StreamRow | undefined
-  if (!active || !row) return null
   const hr = row.hr === null ? null : `${Math.round(row.hr)} bpm`
   const altitude = row.alt === null ? null : `${Math.round(row.alt)} m`
   const cadence = row.cad === null ? null : `${Math.round(row.cad)} spm`
@@ -384,6 +395,254 @@ function RunTip({ active, payload }: Partial<TooltipContentProps>) {
         {t('Pace')} {formatPace(row.pace)} · GAP {formatPace(row.gap)}
       </p>
       <p className="mt-0.5 text-slate-500">{[hr, altitude, cadence].filter((part): part is string => part !== null).join(' · ') || '—'}</p>
+    </div>
+  )
+}
+
+type StreamPlotProps = {
+  rows: StreamRow[]
+  axis: Axis
+  color: string
+  dataKey: keyof StreamRow
+  extra?: { key: keyof StreamRow; color: string; title: string; detail: string }
+  fill?: boolean
+  reversed?: boolean
+  formatTick?: (value: number) => string
+  showAxis: boolean
+  bands?: SwimBand[]
+  zoned?: boolean
+}
+
+/**
+ * Pure Recharts plot with NO hover state: renders once per activity/axis and never re-renders while moving the pointer.
+ * The crosshair and tooltip live in a lightweight sibling overlay so hovering stays 60 fps across all 3 stacked charts.
+ */
+const StreamPlot = memo(function StreamPlot({
+  rows,
+  axis,
+  color,
+  dataKey,
+  extra,
+  fill,
+  reversed,
+  formatTick,
+  showAxis,
+  bands,
+  zoned,
+}: StreamPlotProps) {
+  const formatX = useCallback((value: number) => (axis === 'time' ? formatClock(value) : formatAxisKm(value)), [axis])
+  const formatY = useCallback((value: number) => (formatTick ? formatTick(value) : `${Math.round(value)}`), [formatTick])
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={rows} margin={showAxis ? MARGIN_AXIS : MARGIN_PLAIN}>
+        <CartesianGrid vertical={false} stroke={GRID} />
+        {bands?.map((band) => (
+          <ReferenceArea key={band.key} x1={band.from} x2={band.to} fill={band.kind === 'rest' ? BAND_REST : BAND_ACTIVE} fillOpacity={1} stroke="none" />
+        ))}
+        <XAxis
+          dataKey="x"
+          type="number"
+          domain={X_DOMAIN}
+          hide={!showAxis}
+          tick={TICK}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={formatX}
+          minTickGap={28}
+        />
+        <YAxis
+          width={Y_AXIS_WIDTH}
+          reversed={reversed}
+          domain={Y_DOMAIN}
+          tick={TICK}
+          tickLine={false}
+          axisLine={false}
+          tickFormatter={formatY}
+          allowDecimals={false}
+        />
+        {zoned
+          ? ZONE_BANDS['5'].map((band, index) => (
+              <Area
+                key={band.key}
+                type="monotone"
+                dataKey={`z${index + 1}` as keyof StreamRow}
+                stroke={band.color}
+                fill={band.color}
+                fillOpacity={0.22}
+                strokeWidth={1.6}
+                connectNulls={false}
+                isAnimationActive={false}
+                dot={false}
+                activeDot={false}
+              />
+            ))
+          : null}
+        {!zoned && fill ? (
+          <Area
+            type="monotone"
+            dataKey={dataKey}
+            stroke="none"
+            fill={color}
+            fillOpacity={0.16}
+            connectNulls={false}
+            isAnimationActive={false}
+            activeDot={false}
+          />
+        ) : null}
+        {!zoned ? (
+          <Line
+            type="monotone"
+            dataKey={dataKey}
+            stroke={color}
+            strokeWidth={1.6}
+            dot={false}
+            activeDot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        ) : null}
+        {extra ? (
+          <Line
+            type="monotone"
+            dataKey={extra.key}
+            stroke={extra.color}
+            strokeWidth={1.6}
+            dot={false}
+            activeDot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        ) : null}
+      </ComposedChart>
+    </ResponsiveContainer>
+  )
+})
+
+function StreamLayerCanvas({
+  layerId,
+  rows,
+  showAxis,
+  height,
+  full,
+  renderTip,
+  hoverIndex,
+  activeTip,
+  onHoverIndex,
+  plot,
+}: {
+  layerId: string
+  rows: StreamRow[]
+  showAxis: boolean
+  height: number
+  full: boolean
+  renderTip?: (row: StreamRow) => ReactNode
+  hoverIndex: number | null
+  activeTip: boolean
+  onHoverIndex: (layer: string, index: number | null) => void
+  plot: ReactNode
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState<{ left: number; width: number }>({ left: Y_AXIS_WIDTH, width: 0 })
+
+  const measurePlot = useCallback(() => {
+    const host = hostRef.current
+    if (!host) return { left: Y_AXIS_WIDTH, width: 0 }
+    const gridLine = host.querySelector('.recharts-cartesian-grid line')
+    const x1 = Number(gridLine?.getAttribute('x1'))
+    const x2 = Number(gridLine?.getAttribute('x2'))
+    if (Number.isFinite(x1) && Number.isFinite(x2) && x2 > x1) {
+      return { left: x1, width: x2 - x1 }
+    }
+    const width = Math.max(0, host.offsetWidth - Y_AXIS_WIDTH - MARGIN_RIGHT)
+    return { left: Y_AXIS_WIDTH, width }
+  }, [])
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const sync = () => {
+      const next = measurePlot()
+      setBox((prev) => (Math.abs(prev.left - next.left) < 0.5 && Math.abs(prev.width - next.width) < 0.5 ? prev : next))
+    }
+    sync()
+    const raf = window.requestAnimationFrame(sync)
+    const observer = new ResizeObserver(sync)
+    observer.observe(host)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      observer.disconnect()
+    }
+  }, [measurePlot, rows.length])
+
+  const minX = rows.length ? rows[0].x : 0
+  const maxX = rows.length ? rows[rows.length - 1].x : 0
+  const span = maxX - minX
+
+  const trackClientPoint = useCallback(
+    (clientX: number, clientY: number) => {
+      const host = hostRef.current
+      if (!host || rows.length === 0) return
+      const metrics = measurePlot()
+      if (metrics.width <= 0) return
+      if (Math.abs(metrics.left - box.left) >= 0.5 || Math.abs(metrics.width - box.width) >= 0.5) {
+        setBox(metrics)
+      }
+      const local = svgLocalPoint(host, clientX, clientY)
+      const x = local ? local.x : clientX - host.getBoundingClientRect().left
+      const ratio = Math.max(0, Math.min(1, (x - metrics.left) / metrics.width))
+      const targetX = span > 0 ? minX + ratio * span : minX
+      onHoverIndex(layerId, nearestRowIndex(rows, targetX))
+    },
+    [rows, measurePlot, box.left, box.width, span, minX, onHoverIndex, layerId],
+  )
+
+  const hoveredRow = hoverIndex !== null ? rows[hoverIndex] ?? null : null
+  const ratio = hoveredRow && span > 0 ? Math.max(0, Math.min(1, (hoveredRow.x - minX) / span)) : 0
+  const lineX = box.width > 0 ? box.left + ratio * box.width : null
+  const flipTip = ratio > 0.62
+
+  return (
+    <div
+      ref={hostRef}
+      className="relative select-none rounded-xl bg-breeze/70"
+      style={{ height: full ? '100%' : height }}
+      onMouseMove={(event) => trackClientPoint(event.clientX, event.clientY)}
+      onMouseLeave={() => onHoverIndex(layerId, null)}
+      onTouchStart={(event) => {
+        const touch = event.touches[0]
+        if (touch) trackClientPoint(touch.clientX, touch.clientY)
+      }}
+      onTouchMove={(event) => {
+        const touch = event.touches[0]
+        if (touch) trackClientPoint(touch.clientX, touch.clientY)
+      }}
+      onTouchEnd={() => onHoverIndex(layerId, null)}
+    >
+      {plot}
+      {hoveredRow && lineX !== null ? (
+        <div
+          aria-hidden="true"
+          data-crosshair={layerId}
+          className="pointer-events-none absolute top-2 z-10 w-px"
+          style={{
+            left: `${lineX}px`,
+            bottom: showAxis ? 30 : 0,
+            backgroundColor: CROSSHAIR.stroke,
+          }}
+        />
+      ) : null}
+      {activeTip && hoveredRow && lineX !== null && renderTip ? (
+        <div
+          className="pointer-events-none absolute top-1.5 z-20"
+          style={
+            flipTip
+              ? { right: `${Math.max(8, (hostRef.current?.offsetWidth ?? box.left + box.width + MARGIN_RIGHT) - lineX + 10)}px` }
+              : { left: `${lineX + 10}px` }
+          }
+        >
+          {renderTip(hoveredRow)}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -404,10 +663,10 @@ function StreamLayerChart({
   showAxis,
   bands,
   zoned,
-  tip,
-  hoverX,
+  renderTip,
+  hoverIndex,
   activeTip,
-  onHoverX,
+  onHoverIndex,
 }: {
   layerId: string
   rows: StreamRow[]
@@ -427,14 +686,30 @@ function StreamLayerChart({
   /** Colour the heart-rate line by zone, the way the time-in-zone chart does. Rows need their zone. */
   zoned?: boolean
   /** Tooltip card drawn over the chart. Without it the chart shows only its crosshair. */
-  tip?: ReactElement
-  /** Synchronized x position from whichever stacked chart is hovered. */
-  hoverX: number | null
+  renderTip?: (row: StreamRow) => ReactNode
+  /** Synchronized sample index from whichever stacked chart is hovered. */
+  hoverIndex: number | null
   activeTip: boolean
-  onHoverX: (layer: string, x: number | null) => void
+  onHoverIndex: (layer: string, index: number | null) => void
 }) {
-  const formatX = useCallback((value: number) => (axis === 'time' ? formatClock(value) : formatAxisKm(value)), [axis])
-  const formatY = useCallback((value: number) => (formatTick ? formatTick(value) : `${Math.round(value)}`), [formatTick])
+  const plot = useMemo(
+    () => (
+      <StreamPlot
+        rows={rows}
+        axis={axis}
+        color={color}
+        dataKey={dataKey}
+        extra={extra}
+        fill={fill}
+        reversed={reversed}
+        formatTick={formatTick}
+        showAxis={showAxis}
+        bands={bands}
+        zoned={zoned}
+      />
+    ),
+    [rows, axis, color, dataKey, extra, fill, reversed, formatTick, showAxis, bands, zoned],
+  )
   return (
     <div>
       <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1">
@@ -443,112 +718,24 @@ function StreamLayerChart({
       </div>
       <ChartFrame label={title}>
         {(full) => (
-      <div className="rounded-xl bg-breeze/70" style={{ height: full ? '100%' : height }} onMouseLeave={() => onHoverX(layerId, null)}>
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart
-            data={rows}
-            margin={showAxis ? MARGIN_AXIS : MARGIN_PLAIN}
-            onMouseMove={(state) => {
-              const raw = state.activeTooltipIndex
-              const index = typeof raw === 'number' ? raw : Number(raw)
-              if (raw != null && raw !== '' && Number.isInteger(index) && rows[index]) {
-                onHoverX(layerId, rows[index].x)
-              } else if (typeof state.activeLabel === 'number' && Number.isFinite(state.activeLabel)) {
-                onHoverX(layerId, state.activeLabel)
-              }
-            }}
-            onMouseLeave={() => onHoverX(layerId, null)}
-          >
-            <CartesianGrid vertical={false} stroke={GRID} />
-            {bands?.map((band) => (
-              <ReferenceArea key={band.key} x1={band.from} x2={band.to} fill={band.kind === 'rest' ? BAND_REST : BAND_ACTIVE} fillOpacity={1} stroke="none" />
-            ))}
-            {hoverX !== null ? <ReferenceLine x={hoverX} stroke={CROSSHAIR.stroke} strokeWidth={1} ifOverflow="extendDomain" /> : null}
-            <XAxis
-              dataKey="x"
-              type="number"
-              domain={X_DOMAIN}
-              hide={!showAxis}
-              tick={TICK}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={formatX}
-              minTickGap={28}
-            />
-            <YAxis
-              width={46}
-              reversed={reversed}
-              domain={Y_DOMAIN}
-              tick={TICK}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={formatY}
-              allowDecimals={false}
-            />
-            <Tooltip content={activeTip && tip ? tip : NO_TOOLTIP} cursor={false} filterNull={false} />
-            {zoned
-              ? ZONE_BANDS['5'].map((band, index) => (
-                  <Area
-                    key={band.key}
-                    type="monotone"
-                    dataKey={`z${index + 1}` as keyof StreamRow}
-                    stroke={band.color}
-                    fill={band.color}
-                    fillOpacity={0.22}
-                    strokeWidth={1.6}
-                    connectNulls={false}
-                    isAnimationActive={false}
-                    dot={false}
-                    activeDot={false}
-                  />
-                ))
-              : null}
-            {!zoned && fill ? (
-              <Area
-                type="monotone"
-                dataKey={dataKey}
-                stroke="none"
-                fill={color}
-                fillOpacity={0.16}
-                connectNulls={false}
-                isAnimationActive={false}
-                activeDot={false}
-              />
-            ) : null}
-            {!zoned ? (
-              <Line
-                type="monotone"
-                dataKey={dataKey}
-                stroke={color}
-                strokeWidth={1.6}
-                dot={false}
-                activeDot={false}
-                connectNulls={false}
-                isAnimationActive={false}
-              />
-            ) : null}
-            {extra ? (
-              <Line
-                type="monotone"
-                dataKey={extra.key}
-                stroke={extra.color}
-                strokeWidth={1.6}
-                dot={false}
-                activeDot={false}
-                connectNulls={false}
-                isAnimationActive={false}
-              />
-            ) : null}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
+          <StreamLayerCanvas
+            layerId={layerId}
+            rows={rows}
+            showAxis={showAxis}
+            height={height}
+            full={full}
+            renderTip={renderTip}
+            hoverIndex={hoverIndex}
+            activeTip={activeTip}
+            onHoverIndex={onHoverIndex}
+            plot={plot}
+          />
         )}
       </ChartFrame>
     </div>
   )
 }
 
-/** Memoised: the page re-renders for other reasons (sync, language) and the charts are the costly part. */
 const StreamLayer = memo(StreamLayerChart)
 
 function formatClock(seconds: number): string {

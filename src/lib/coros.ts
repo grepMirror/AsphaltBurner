@@ -50,7 +50,9 @@ type RecordHit = {
   startIso?: string
   name: string
   movingSec: number
+  elapsedSec?: number
   distanceM: number
+  elevationM?: number
   avgHr: number | null
 }
 
@@ -60,9 +62,13 @@ const COROS_TYPE: Record<number, string> = {
   101: 'Run',
   102: 'TrailRun',
   103: 'Run',
+  104: 'Hike',
+  105: 'Walk',
   200: 'Ride',
   201: 'VirtualRide',
   202: 'MountainBikeRide',
+  300: 'Swim',
+  301: 'Swim',
   8: 'Swim',
   9: 'Swim',
   9807: 'TrailRun',
@@ -439,21 +445,58 @@ export function parseRecords(rawText: string): RecordHit[] {
     const location = /Location:\s*(.+)/i.exec(block)?.[1]?.trim()
     const title = /^\d+\.\s*(.+?)\s*[—–-]\s*\d{4}-\d{2}-\d{2}/.exec(block)?.[1]?.trim()
     const startTs = /startTimestamp=(\d{9,13})/i.exec(block)
+    const endTs = /endTimestamp=(\d{9,13})/i.exec(block)
     const avgHrMatch = /Avg HR:\s*(\d+)\s*bpm/i.exec(block)
-    const startSec = startTs ? Number(startTs[1]) : 0
-    const startIso = startSec > 0 ? new Date(startSec > 1e12 ? startSec : startSec * 1000).toISOString() : undefined
+    const elevMatch = /Elevation(?:\s+Gain)?:\s*([\d.]+)\s*m/i.exec(block)
+    const toSec = (n: number) => (n > 1e12 ? Math.round(n / 1000) : n)
+    const startSec = startTs ? toSec(Number(startTs[1])) : 0
+    const endSec = endTs ? toSec(Number(endTs[1])) : 0
+    const startIso = startSec > 0 ? new Date(startSec * 1000).toISOString() : undefined
+    const movingSec = parseDuration(block)
+    const elapsedSec = startSec > 0 && endSec > startSec ? Math.max(movingSec, endSec - startSec) : undefined
     hits.push({
       labelId,
       sportType,
       day: dayStr,
       startIso,
       name: location || title || `Sport(${sportType})`,
-      movingSec: parseDuration(block),
+      movingSec,
+      elapsedSec,
       distanceM: distance ? Number(distance[1]) * 1000 : 0,
+      elevationM: elevMatch ? Number(elevMatch[1]) : undefined,
       avgHr: avgHrMatch ? Number(avgHrMatch[1]) : null,
     })
   }
   return hits
+}
+
+export type CorosDetailSummary = {
+  movingSec: number | null
+  elapsedSec: number | null
+  distanceM: number | null
+  elevationM: number | null
+  avgHr: number | null
+}
+
+/** Parses COROS MCP `getActivityDetail` text output as a fallback/enrichment when FIT lacks summary fields. */
+export function parseActivityDetail(rawText: string): CorosDetailSummary {
+  const text = unwrapMcpText(rawText)
+  const durationLine = (label: string): number | null => {
+    const match = new RegExp(`${label}:\\s*(?:(\\d+):)?(\\d{1,2}):(\\d{2})\\b`, 'i').exec(text)
+    if (!match) return null
+    const h = match[1] ? Number(match[1]) : 0
+    return h * 3600 + Number(match[2]) * 60 + Number(match[3])
+  }
+  const distMatch = /Distance:\s*([\d.]+)\s*km/i.exec(text)
+  const hrMatch = /Average Heart Rate:\s*(\d+)\s*bpm/i.exec(text)
+  const elevMatch = /Elevation Gain(?:\s*\/\s*Loss)?:\s*([\d.]+)\s*m/i.exec(text)
+  return {
+    movingSec: durationLine('Workout Time'),
+    elapsedSec: durationLine('Total Time'),
+    distanceM: distMatch ? Number(distMatch[1]) * 1000 : null,
+    elevationM: elevMatch ? Number(elevMatch[1]) : null,
+    avgHr: hrMatch ? Number(hrMatch[1]) : null,
+  }
 }
 
 export function parseFitUrls(rawText: string): string[] {
@@ -489,6 +532,24 @@ async function downloadFit(url: string): Promise<ArrayBuffer> {
   return response.arrayBuffer()
 }
 
+function isFatalCorosError(error: unknown): boolean {
+  if (!(error instanceof CorosStop)) return false
+  return error.resetToken || /daily limit|quota|rate limit|\b429\b|\b401\b/i.test(error.message)
+}
+
+async function fetchActivityDetail(session: McpSession, hit: RecordHit): Promise<CorosDetailSummary | null> {
+  try {
+    const text = await mcpCall(session, 21, 'getActivityDetail', {
+      labelId: hit.labelId,
+      sportType: hit.sportType,
+    })
+    return parseActivityDetail(text)
+  } catch (error) {
+    if (isFatalCorosError(error)) throw error
+    return null
+  }
+}
+
 async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Activity> {
   const type = COROS_TYPE[hit.sportType] ?? `Sport${hit.sportType}`
   const base: Activity = {
@@ -498,33 +559,67 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
     sport: sportFromType(type),
     date: hit.startIso ?? `${hit.day}T12:00:00.000Z`,
     movingSec: hit.movingSec,
-    elapsedSec: hit.movingSec,
+    elapsedSec: hit.elapsedSec ?? hit.movingSec,
     distanceM: hit.distanceM,
-    elevationM: 0,
+    elevationM: hit.elevationM ?? 0,
     avgHr: hit.avgHr,
     track: [],
     stream: [],
     source: 'coros',
   }
+  let url: string | undefined
   try {
     const urlsText = await mcpCall(session, 20, 'queryActivityFitFileDownloadUrls', {
       labelId: hit.labelId,
       sportType: hit.sportType,
       limit: 1,
     })
-    const [url] = parseFitUrls(urlsText)
-    if (!url) return base
-    const parsed = await parseFit(await downloadFit(url))
-    return {
-      ...base,
-      track: parsed.track,
-      stream: parsed.stream,
-      ...parsed.detail,
-      movingSec: parsed.stream.length ? Math.round(parsed.stream[parsed.stream.length - 1]?.t ?? hit.movingSec) : hit.movingSec,
-      distanceM: parsed.stream.length ? parsed.stream[parsed.stream.length - 1]?.d ?? hit.distanceM : hit.distanceM,
+    ;[url] = parseFitUrls(urlsText)
+  } catch (error) {
+    // Never swallow quota or auth failures: stop sync so incomplete skeletons are not saved as final.
+    if (isFatalCorosError(error)) throw error
+  }
+
+  if (url) {
+    try {
+      const parsed = await parseFit(await downloadFit(url))
+      const summary = parsed.summary
+      const streamEndT = parsed.stream.length ? Math.round(parsed.stream[parsed.stream.length - 1]?.t ?? 0) : 0
+      const streamEndD = parsed.stream.length ? (parsed.stream[parsed.stream.length - 1]?.d ?? 0) : 0
+      const movingSec = summary?.movingSec ? Math.round(summary.movingSec) : hit.movingSec
+      const elapsedSec = summary?.elapsedSec
+        ? Math.round(summary.elapsedSec)
+        : Math.max(movingSec, streamEndT || (hit.elapsedSec ?? movingSec))
+      let elevationM = summary?.elevationM ?? hit.elevationM ?? null
+      if (elevationM === null) {
+        const detail = await fetchActivityDetail(session, hit)
+        elevationM = detail?.elevationM ?? 0
+      }
+      return {
+        ...base,
+        track: parsed.track,
+        stream: parsed.stream,
+        ...parsed.detail,
+        movingSec,
+        elapsedSec,
+        distanceM: summary?.distanceM ?? (streamEndD || hit.distanceM),
+        elevationM,
+        avgHr: hit.avgHr ?? (summary?.avgHr ? Math.round(summary.avgHr) : null),
+      }
+    } catch (error) {
+      if (isFatalCorosError(error)) throw error
     }
-  } catch {
-    return base
+  }
+
+  const detail = await fetchActivityDetail(session, hit)
+  if (!detail) return base
+  return {
+    ...base,
+    movingSec: detail.movingSec ?? base.movingSec,
+    elapsedSec: detail.elapsedSec ?? base.elapsedSec,
+    distanceM: detail.distanceM ?? base.distanceM,
+    elevationM: detail.elevationM ?? base.elevationM,
+    avgHr: detail.avgHr ?? base.avgHr,
   }
 }
 

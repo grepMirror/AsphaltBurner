@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FitData } from 'fit-file-parser'
 import { summaryPoolLength, swimSummaryFigures, withFit } from './garmin'
 import { activityOf } from './garminArchive'
-import { fitDetail, type TrackFile } from './strava'
+import { fitDetail, fitSummary, type TrackFile } from './strava'
 import type { Activity } from '../types'
 
 const start = new Date('2026-12-02T12:09:00Z')
@@ -91,6 +91,26 @@ describe('fitDetail', () => {
 
   it('gives an empty lap list for a file without laps', () => {
     expect(fitDetail({ records: [] }).laps).toEqual([])
+  })
+
+  it('extracts session totals and falls back to lap ascents for elevationM', () => {
+    const withSession = fitSummary({
+      sessions: [{ total_timer_time: 1806, total_elapsed_time: 2100, total_distance: 4142, total_ascent: 14, avg_heart_rate: 150 }],
+      laps: [],
+    })
+    expect(withSession).toEqual({
+      movingSec: 1806,
+      elapsedSec: 2100,
+      distanceM: 4142,
+      elevationM: 14,
+      avgHr: 150,
+    })
+
+    const fromLaps = fitSummary({
+      sessions: [{ total_timer_time: 1806 }],
+      laps: [{ total_ascent: 0 }, { total_ascent: 6 }, { total_ascent: 1 }, { total_ascent: 7 }],
+    })
+    expect(fromLaps.elevationM).toBe(14)
   })
 })
 
