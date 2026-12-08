@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
-import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
 import { fmtDate, num, t as tr, useT } from '../lib/i18n'
@@ -29,6 +29,12 @@ type StreamRow = {
   /** Heart-rate zone 1–5 of this sample, when the profile has a max heart rate. */
   zone: number | null
   zonePrev: number | null
+  /** Pre-split heart rate per zone so Recharts receives stable string dataKeys (keeps syncId reliable). */
+  z1: number | null
+  z2: number | null
+  z3: number | null
+  z4: number | null
+  z5: number | null
 }
 
 export function SessionView({
@@ -55,6 +61,15 @@ export function SessionView({
   const gap = useMemo(() => smooth(samples, (sample) => sample.gap), [samples])
   const [axis, setAxis] = useState<Axis>('time')
   const [splitM, setSplitM] = useState(1000)
+  /** Shared x coordinate and active layer across stacked stream charts so hovering any chart moves all crosshairs cleanly. */
+  const [hover, setHover] = useState<{ x: number; layer: string } | null>(null)
+  const hoverX = hover?.x ?? null
+  const setHoverLayer = useCallback((layer: string, x: number | null) => {
+    setHover((prev) => {
+      if (x === null) return prev?.layer === layer ? null : prev
+      return prev?.layer === layer && prev.x === x ? prev : { x, layer }
+    })
+  }, [])
   const heart = samples.map((sample) => sample.hr).filter((value): value is number => value !== null)
   const splits = useMemo(() => distanceSplits(samples, splitM), [samples, splitM])
   const swim = isSwim(activity)
@@ -62,18 +77,28 @@ export function SessionView({
   const rows = useMemo<StreamRow[]>(() => {
     // Zone of each sample and of the one before it: a line drawn per zone then meets its neighbour at the boundary.
     const zoneOf = (hr: number | null) => (hr !== null && hr > 0 && maxHr ? heartRateZone(hr, maxHr, split, { restHr, method }) : null)
-    return samples.map((sample, index) => ({
-      x: axis === 'time' ? sample.t : sample.d,
-      t: sample.t,
-      d: sample.d,
-      alt: sample.alt,
-      pace: swim ? swimPaceAt(laps, sample.t) : (pace[index] ?? null),
-      gap: swim ? null : (gap[index] ?? null),
-      hr: sample.hr,
-      cad: sample.cad,
-      zone: zoneOf(sample.hr),
-      zonePrev: index > 0 ? zoneOf(samples[index - 1].hr) : null,
-    }))
+    return samples.map((sample, index) => {
+      const zone = zoneOf(sample.hr)
+      const zonePrev = index > 0 ? zoneOf(samples[index - 1].hr) : null
+      const at = (n: number) => (zone === n || zonePrev === n ? sample.hr : null)
+      return {
+        x: axis === 'time' ? sample.t : sample.d,
+        t: sample.t,
+        d: sample.d,
+        alt: sample.alt,
+        pace: swim ? swimPaceAt(laps, sample.t) : (pace[index] ?? null),
+        gap: swim ? null : (gap[index] ?? null),
+        hr: sample.hr,
+        cad: sample.cad,
+        zone,
+        zonePrev,
+        z1: at(1),
+        z2: at(2),
+        z3: at(3),
+        z4: at(4),
+        z5: at(5),
+      }
+    })
   }, [samples, pace, gap, axis, swim, activity.laps, maxHr, split, restHr, method])
   const bands = useMemo(() => swimBands(laps, samples.length ? samples[samples.length - 1].t : 0), [activity.laps, samples])
   const when = new Date(activity.date)
@@ -110,9 +135,9 @@ export function SessionView({
           {heart.length > 1 ? (
             <section className="space-y-1 rounded-xl border border-slate-200 bg-white p-4">
               {bands.length ? <BandLegend /> : null}
-              {/* The card sits on the top chart; the two charts share one cursor, so it follows the pointer on both. */}
               {bands.length ? (
                 <StreamLayer
+                  layerId="swim-pace"
                   rows={rows}
                   axis="time"
                   title={t('Pace')}
@@ -125,10 +150,14 @@ export function SessionView({
                   showAxis={false}
                   bands={bands}
                   tip={swimTip}
+                  hoverX={hoverX}
+                  activeTip={hover?.layer === 'swim-pace'}
+                  onHoverX={setHoverLayer}
                 />
               ) : null}
               {maxHr ? <ZoneLegend maxHr={maxHr} split={split} restHr={restHr} method={method} /> : null}
               <StreamLayer
+                layerId="swim-hr"
                 rows={rows}
                 axis="time"
                 title={t('Heart rate')}
@@ -140,7 +169,10 @@ export function SessionView({
                 showAxis
                 bands={bands}
                 zoned={!!maxHr}
-                tip={bands.length ? undefined : swimTip}
+                tip={swimTip}
+                hoverX={hoverX}
+                activeTip={hover?.layer === 'swim-hr'}
+                onHoverX={setHoverLayer}
               />
             </section>
           ) : null}
@@ -180,9 +212,9 @@ export function SessionView({
             </dl>
 
             <div className="space-y-1">
-              <StreamLayer rows={rows} axis={axis} title={t('Profile')} detail={t('altitude, m')} color={SERIES.profile} dataKey="alt" height={96} fill showAxis={false} />
-              {/* The card sits on the pace chart; the charts share one cursor, so it follows the pointer on all three. */}
+              <StreamLayer layerId="profile" rows={rows} axis={axis} title={t('Profile')} detail={t('altitude, m')} color={SERIES.profile} dataKey="alt" height={96} fill showAxis={false} tip={runTip} hoverX={hoverX} activeTip={hover?.layer === 'profile'} onHoverX={setHoverLayer} />
               <StreamLayer
+                layerId="pace"
                 rows={rows}
                 axis={axis}
                 title={t('Pace')}
@@ -195,9 +227,12 @@ export function SessionView({
                 formatTick={formatPace}
                 showAxis={false}
                 tip={runTip}
+                hoverX={hoverX}
+                activeTip={hover?.layer === 'pace'}
+                onHoverX={setHoverLayer}
               />
               {maxHr ? <ZoneLegend maxHr={maxHr} split={split} restHr={restHr} method={method} /> : null}
-              <StreamLayer rows={rows} axis={axis} title={t('Heart rate')} detail="bpm" color={SERIES.hr} dataKey="hr" height={112} fill showAxis zoned={!!maxHr} />
+              <StreamLayer layerId="hr" rows={rows} axis={axis} title={t('Heart rate')} detail="bpm" color={SERIES.hr} dataKey="hr" height={112} fill showAxis zoned={!!maxHr} tip={runTip} hoverX={hoverX} activeTip={hover?.layer === 'hr'} onHoverX={setHoverLayer} />
             </div>
           </section>
 
@@ -354,6 +389,7 @@ function RunTip({ active, payload }: Partial<TooltipContentProps>) {
 }
 
 function StreamLayerChart({
+  layerId,
   rows,
   axis,
   title,
@@ -369,7 +405,11 @@ function StreamLayerChart({
   bands,
   zoned,
   tip,
+  hoverX,
+  activeTip,
+  onHoverX,
 }: {
+  layerId: string
   rows: StreamRow[]
   axis: Axis
   title: string
@@ -388,6 +428,10 @@ function StreamLayerChart({
   zoned?: boolean
   /** Tooltip card drawn over the chart. Without it the chart shows only its crosshair. */
   tip?: ReactElement
+  /** Synchronized x position from whichever stacked chart is hovered. */
+  hoverX: number | null
+  activeTip: boolean
+  onHoverX: (layer: string, x: number | null) => void
 }) {
   const formatX = useCallback((value: number) => (axis === 'time' ? formatClock(value) : formatAxisKm(value)), [axis])
   const formatY = useCallback((value: number) => (formatTick ? formatTick(value) : `${Math.round(value)}`), [formatTick])
@@ -399,18 +443,27 @@ function StreamLayerChart({
       </div>
       <ChartFrame label={title}>
         {(full) => (
-      <div className="rounded-xl bg-breeze/70" style={{ height: full ? '100%' : height }}>
+      <div className="rounded-xl bg-breeze/70" style={{ height: full ? '100%' : height }} onMouseLeave={() => onHoverX(layerId, null)}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={rows}
-            syncId="session"
-            syncMethod="index"
             margin={showAxis ? MARGIN_AXIS : MARGIN_PLAIN}
+            onMouseMove={(state) => {
+              const raw = state.activeTooltipIndex
+              const index = typeof raw === 'number' ? raw : Number(raw)
+              if (raw != null && raw !== '' && Number.isInteger(index) && rows[index]) {
+                onHoverX(layerId, rows[index].x)
+              } else if (typeof state.activeLabel === 'number' && Number.isFinite(state.activeLabel)) {
+                onHoverX(layerId, state.activeLabel)
+              }
+            }}
+            onMouseLeave={() => onHoverX(layerId, null)}
           >
             <CartesianGrid vertical={false} stroke={GRID} />
             {bands?.map((band) => (
               <ReferenceArea key={band.key} x1={band.from} x2={band.to} fill={band.kind === 'rest' ? BAND_REST : BAND_ACTIVE} fillOpacity={1} stroke="none" />
             ))}
+            {hoverX !== null ? <ReferenceLine x={hoverX} stroke={CROSSHAIR.stroke} strokeWidth={1} ifOverflow="extendDomain" /> : null}
             <XAxis
               dataKey="x"
               type="number"
@@ -432,13 +485,13 @@ function StreamLayerChart({
               tickFormatter={formatY}
               allowDecimals={false}
             />
-            <Tooltip content={tip ?? NO_TOOLTIP} cursor={CROSSHAIR} filterNull={false} />
+            <Tooltip content={activeTip && tip ? tip : NO_TOOLTIP} cursor={false} filterNull={false} />
             {zoned
               ? ZONE_BANDS['5'].map((band, index) => (
                   <Area
                     key={band.key}
                     type="monotone"
-                    dataKey={(row: StreamRow) => (row.zone === index + 1 || row.zonePrev === index + 1 ? row.hr : null)}
+                    dataKey={`z${index + 1}` as keyof StreamRow}
                     stroke={band.color}
                     fill={band.color}
                     fillOpacity={0.22}
