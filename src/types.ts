@@ -11,6 +11,13 @@ export type StreamPoint = {
 
 export type SwimStroke = 'freestyle' | 'backstroke' | 'breaststroke' | 'butterfly' | 'drill' | 'mixed' | 'im'
 
+/** One active pool length from a FIT length message. */
+export type SwimLength = {
+  timerSec: number
+  strokes: number | null
+  stroke: SwimStroke | null
+}
+
 /** One lap of the watch file: a lap press or an auto lap, and for a pool swim an interval or the rest between two. */
 export type Lap = {
   /** `rest` is a pool-swim pause: no distance, the clock keeps running. */
@@ -32,6 +39,8 @@ export type Lap = {
   lengths: number | null
   /** Swim strokes in the lap. */
   strokes: number | null
+  /** Per-length details of a pool swim lap, when the FIT file recorded length messages. */
+  lengthItems?: SwimLength[]
 }
 
 export type Activity = {

@@ -47,9 +47,11 @@ type RecordHit = {
   labelId: string
   sportType: number
   day: string
+  startIso?: string
   name: string
   movingSec: number
   distanceM: number
+  avgHr: number | null
 }
 
 /** Common COROS sportType codes → Garmin-ish type names. */
@@ -371,12 +373,29 @@ async function mcpCall(session: McpSession, id: number, name: string, args: Reco
 }
 
 function parseDuration(text: string): number {
-  const match = /(\d+):(\d{2}):(\d{2})/.exec(text)
-  if (!match) return 0
-  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])
+  const hms = /(\d+):(\d{2}):(\d{2})/.exec(text)
+  if (hms) return Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3])
+  const dur = /Duration:\s*(\d+):(\d{2})\b/i.exec(text)
+  if (dur) return Number(dur[1]) * 60 + Number(dur[2])
+  return 0
 }
 
-function parseRecords(text: string): RecordHit[] {
+/** COROS MCP sometimes double-encodes text content as a JSON string literal (`"line1\\nline2"`). */
+function unwrapMcpText(text: string): string {
+  const trimmed = text.trim()
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      const inner = JSON.parse(trimmed)
+      if (typeof inner === 'string') return inner
+    } catch {
+      /* keep raw text */
+    }
+  }
+  return text
+}
+
+export function parseRecords(rawText: string): RecordHit[] {
+  const text = unwrapMcpText(rawText)
   const hits: RecordHit[] = []
   // Prefer embedded JSON if the server returns it.
   const jsonMatch = /\[[\s\S]*\]/.exec(text)
@@ -389,6 +408,7 @@ function parseRecords(text: string): RecordHit[] {
         const dayRaw = String(row.date ?? row.startDate ?? row.start_date ?? '')
         const day = dayRaw.includes('-') ? dayRaw.slice(0, 10) : dayRaw.length === 8 ? dayDash(dayRaw) : ''
         if (!labelId || !sportType || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+        const hr = Number(row.avgHr ?? row.avg_hr ?? 0)
         hits.push({
           labelId,
           sportType,
@@ -396,6 +416,7 @@ function parseRecords(text: string): RecordHit[] {
           name: String(row.name ?? row.title ?? `Sport(${sportType})`),
           movingSec: Number(row.durationSec ?? row.moving_time ?? 0) || parseDuration(String(row.duration ?? '')),
           distanceM: Number(row.distanceM ?? row.distance_m ?? 0) || Number(row.distanceKm ?? row.distance_km ?? 0) * 1000,
+          avgHr: hr > 0 ? hr : null,
         })
       }
       if (hits.length) return hits
@@ -406,7 +427,8 @@ function parseRecords(text: string): RecordHit[] {
 
   const blocks = text.split(/\n(?=\d+\.\s)/)
   for (const block of blocks) {
-    const sport = /Sport\((\d+)\)/.exec(block)
+    if (!/^\d+\.\s/.test(block)) continue
+    const sport = /SportType:\s*(\d+)/i.exec(block) ?? /Sport\((\d+)\)/.exec(block)
     const day = /(\d{4}-\d{2}-\d{2})/.exec(block) ?? /(\d{8})/.exec(block)
     const label = /labelId[:\s]+([A-Za-z0-9_-]+)/i.exec(block) ?? /\bid[:\s]+([A-Za-z0-9_-]{6,})/i.exec(block)
     if (!sport || !day) continue
@@ -414,19 +436,28 @@ function parseRecords(text: string): RecordHit[] {
     const dayStr = day[1].includes('-') ? day[1] : dayDash(day[1])
     const labelId = label?.[1] ?? `${dayStr}-${sportType}-${hits.length}`
     const distance = /Distance:\s*([\d.]+)\s*km/i.exec(block)
+    const location = /Location:\s*(.+)/i.exec(block)?.[1]?.trim()
+    const title = /^\d+\.\s*(.+?)\s*[—–-]\s*\d{4}-\d{2}-\d{2}/.exec(block)?.[1]?.trim()
+    const startTs = /startTimestamp=(\d{9,13})/i.exec(block)
+    const avgHrMatch = /Avg HR:\s*(\d+)\s*bpm/i.exec(block)
+    const startSec = startTs ? Number(startTs[1]) : 0
+    const startIso = startSec > 0 ? new Date(startSec > 1e12 ? startSec : startSec * 1000).toISOString() : undefined
     hits.push({
       labelId,
       sportType,
       day: dayStr,
-      name: `Sport(${sportType})`,
+      startIso,
+      name: location || title || `Sport(${sportType})`,
       movingSec: parseDuration(block),
       distanceM: distance ? Number(distance[1]) * 1000 : 0,
+      avgHr: avgHrMatch ? Number(avgHrMatch[1]) : null,
     })
   }
   return hits
 }
 
-function parseFitUrls(text: string): string[] {
+export function parseFitUrls(rawText: string): string[] {
+  const text = unwrapMcpText(rawText)
   const urls = new Set<string>()
   for (const match of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
     const url = match[0].replace(/[),.;]+$/, '')
@@ -465,12 +496,12 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
     name: hit.name,
     type,
     sport: sportFromType(type),
-    date: `${hit.day}T12:00:00.000Z`,
+    date: hit.startIso ?? `${hit.day}T12:00:00.000Z`,
     movingSec: hit.movingSec,
     elapsedSec: hit.movingSec,
     distanceM: hit.distanceM,
     elevationM: 0,
-    avgHr: null,
+    avgHr: hit.avgHr,
     track: [],
     stream: [],
     source: 'coros',
@@ -484,11 +515,8 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
     const [url] = parseFitUrls(urlsText)
     if (!url) return base
     const parsed = await parseFit(await downloadFit(url))
-    const start = parsed.stream[0] ? undefined : undefined
-    void start
     return {
       ...base,
-      date: hit.day.length === 10 ? new Date(`${hit.day}T12:00:00`).toISOString() : base.date,
       track: parsed.track,
       stream: parsed.stream,
       ...parsed.detail,
@@ -548,14 +576,16 @@ export async function syncCoros(start: CorosState, hooks: CorosSyncHooks): Promi
       await hooks.saveState({ ...state })
     }
 
-    // Front / first pass: recent windows back from today (or a short catch-up when seeded).
+    // Front / first pass: walk recent windows back from today until we catch up to `newestDay` (capped at 24 windows).
     const firstSync = state.newestDay === null
+    const catchUpTo = state.newestDay ? state.newestDay.replace(/-/g, '') : null
     let cursorEnd = today
-    for (let i = 0; i < (firstSync ? 24 : 2); i++) {
+    for (let i = 0; i < 24; i++) {
       const cursorStart = addDays(cursorEnd, -(WINDOW_DAYS - 1))
       await visitWindow(cursorStart, cursorEnd)
       cursorEnd = addDays(cursorStart, -1)
       await pause(PAUSE_MS)
+      if (!firstSync && catchUpTo && i >= 1 && cursorEnd < catchUpTo) break
     }
     state.lastSync = new Date().toISOString()
     await hooks.saveState({ ...state })

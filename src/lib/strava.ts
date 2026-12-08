@@ -1,7 +1,7 @@
 import FitParser, { type FitData, type FitLap, type FitLength } from 'fit-file-parser'
 import JSZip from 'jszip'
 import { t } from './i18n'
-import type { Activity, ImportReport, ImportedUser, Lap, Sport, StreamPoint, SwimStroke } from '../types'
+import type { Activity, ImportReport, ImportedUser, Lap, Sport, StreamPoint, SwimLength, SwimStroke } from '../types'
 
 const RUN = new Set(['run', 'virtualrun', 'trailrun', 'snowshoe', 'trail'])
 const SWIM = new Set(['swim', 'swimming', 'openwaterswim', 'poolswim'])
@@ -318,13 +318,23 @@ function cadenceOf(whole: number | undefined, fraction: number | undefined): num
   return base + (optionalNumber(fraction) ?? 0)
 }
 
-/** Active lengths and strokes of one swim lap, from the length messages when the file has them. */
-function swimCounts(lap: FitLap, lengths: FitLength[]): { lengths: number | null; strokes: number | null } {
+/** Active lengths, strokes and per-length splits of one swim lap, from the length messages when the file has them. */
+function swimCounts(lap: FitLap, lengths: FitLength[]): { lengths: number | null; strokes: number | null; lengthItems?: SwimLength[] } {
   const first = lap.first_length_index
   const count = lap.num_lengths
   if (typeof first === 'number' && typeof count === 'number' && count > 0 && first + count <= lengths.length) {
     const active = lengths.slice(first, first + count).filter((length) => length.length_type === 'active' || length.length_type === 1)
-    if (active.length > 0) return { lengths: active.length, strokes: active.reduce((sum, length) => sum + (optionalNumber(length.total_strokes) ?? 0), 0) }
+    if (active.length > 0) {
+      return {
+        lengths: active.length,
+        strokes: active.reduce((sum, length) => sum + (optionalNumber(length.total_strokes) ?? 0), 0),
+        lengthItems: active.map((length) => ({
+          timerSec: optionalNumber(length.total_timer_time) ?? 0,
+          strokes: optionalNumber(length.total_strokes),
+          stroke: swimStroke(length.swim_stroke),
+        })),
+      }
+    }
   }
   return {
     lengths: optionalNumber(lap.num_active_lengths),
@@ -359,6 +369,7 @@ export function fitDetail(data: FitData): FitDetail {
       stroke: swim && !rest ? swimStroke(lap.swim_stroke) : null,
       lengths: rest ? null : counts.lengths,
       strokes: rest ? null : counts.strokes,
+      ...(rest || !counts.lengthItems ? {} : { lengthItems: counts.lengthItems }),
     }
   })
   const pool = optionalNumber(session?.pool_length, false)

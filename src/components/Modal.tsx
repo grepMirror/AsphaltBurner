@@ -2,11 +2,49 @@ import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react
 import { createPortal } from 'react-dom'
 import { useT } from '../lib/i18n'
 
+/** Ref-count so nested modals (e.g. confirmation inside Profile) do not clobber the scroll lock. */
+let openModals = 0
+let savedScrollY = 0
+let savedBody: { position: string; top: string; left: string; right: string; width: string; htmlOverflow: string } | null = null
+
+function lockScroll() {
+  openModals += 1
+  if (openModals > 1) return
+  savedScrollY = window.scrollY
+  const { body, documentElement: html } = document
+  savedBody = {
+    position: body.style.position,
+    top: body.style.top,
+    left: body.style.left,
+    right: body.style.right,
+    width: body.style.width,
+    htmlOverflow: html.style.overflow,
+  }
+  html.style.overflow = 'hidden'
+  body.style.position = 'fixed'
+  body.style.top = `-${savedScrollY}px`
+  body.style.left = '0'
+  body.style.right = '0'
+  body.style.width = '100%'
+}
+
+function unlockScroll() {
+  openModals = Math.max(0, openModals - 1)
+  if (openModals > 0 || !savedBody) return
+  const { body, documentElement: html } = document
+  body.style.position = savedBody.position
+  body.style.top = savedBody.top
+  body.style.left = savedBody.left
+  body.style.right = savedBody.right
+  body.style.width = savedBody.width
+  html.style.overflow = savedBody.htmlOverflow
+  savedBody = null
+  window.scrollTo(0, savedScrollY)
+}
+
 /**
  * Dialog shared by the planner and the profile popup.
  * Centered card on desktop, bottom sheet on a phone. Escape and a tap outside close it.
- * The sheet is pinned to the visual viewport: installed iOS pages treat `fixed` as the
- * whole scrolled document, which drops the sheet under the screen.
  */
 export function Modal({ title, onClose, wide = false, icon, children }: { title: string; onClose: () => void; wide?: boolean; icon?: ReactNode; children: ReactNode }) {
   const t = useT()
@@ -23,35 +61,16 @@ export function Modal({ title, onClose, wide = false, icon, children }: { title:
       if (event.key === 'Escape') closeRef.current()
     }
     document.addEventListener('keydown', onKey)
-
-    const scrollY = window.scrollY
-    const { body, documentElement: html } = document
-    const previous = {
-      overflow: body.style.overflow,
-      position: body.style.position,
-      top: body.style.top,
-      left: body.style.left,
-      right: body.style.right,
-      width: body.style.width,
-      htmlOverflow: html.style.overflow,
-    }
-    html.style.overflow = 'hidden'
-    body.style.position = 'fixed'
-    body.style.top = `-${scrollY}px`
-    body.style.left = '0'
-    body.style.right = '0'
-    body.style.width = '100%'
-    body.style.overflow = 'hidden'
+    lockScroll()
 
     const pin = () => {
       const overlay = overlayRef.current
       if (!overlay) return
       const viewport = window.visualViewport
-      // Never shorter than the window: a visual viewport reported small would cut the dialog and the backdrop.
-      const height = Math.max(viewport?.height ?? 0, window.innerHeight)
-      const width = viewport?.width ?? window.innerWidth
-      overlay.style.position = 'absolute'
-      overlay.style.top = `${scrollY + (viewport?.offsetTop ?? 0)}px`
+      const height = viewport?.height || window.innerHeight
+      const width = viewport?.width || window.innerWidth
+      overlay.style.position = 'fixed'
+      overlay.style.top = `${viewport?.offsetTop ?? 0}px`
       overlay.style.left = `${viewport?.offsetLeft ?? 0}px`
       overlay.style.width = `${width}px`
       overlay.style.height = `${height}px`
@@ -66,14 +85,7 @@ export function Modal({ title, onClose, wide = false, icon, children }: { title:
       window.removeEventListener('resize', pin)
       window.visualViewport?.removeEventListener('resize', pin)
       window.visualViewport?.removeEventListener('scroll', pin)
-      body.style.overflow = previous.overflow
-      body.style.position = previous.position
-      body.style.top = previous.top
-      body.style.left = previous.left
-      body.style.right = previous.right
-      body.style.width = previous.width
-      html.style.overflow = previous.htmlOverflow
-      window.scrollTo(0, scrollY)
+      unlockScroll()
     }
   }, [])
 

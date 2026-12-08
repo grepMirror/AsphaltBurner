@@ -143,15 +143,64 @@ function landLap(activity: Activity, lap: Lap, number: number, label: string): s
   ])}`
 }
 
+export type SessionTextMode = 'laps' | 'lengths'
+
+/** True when a swim has per-length FIT records stored on at least one active interval. */
+export function hasSwimLengths(activity: Activity): boolean {
+  return (activity.laps ?? []).some((lap) => lap.kind === 'active' && (lap.lengthItems?.length ?? 0) > 0)
+}
+
+function swimLengthLines(activity: Activity, laps: Lap[]): string[] {
+  const poolM = activity.poolLengthM && activity.poolLengthM > 0 ? activity.poolLengthM : null
+  const lines: string[] = []
+  let intervalNum = 0
+  let lengthNum = 0
+  for (let index = 0; index < laps.length; index++) {
+    const lap = laps[index]
+    if (lap.kind === 'rest') {
+      lines.push(`- [Rest] ${clock(lap.timerSec || lap.elapsedSec)}`)
+      continue
+    }
+    intervalNum++
+    const items = lap.lengthItems
+    if (!items || items.length === 0) {
+      lines.push(swimLap(lap, index + 1))
+      continue
+    }
+    const dist = poolM ?? (lap.lengths && lap.lengths > 0 && lap.distanceM > 0 ? lap.distanceM / lap.lengths : 0)
+    const distText = dist > 0 ? `${Math.round(dist)} m` : null
+    for (const item of items) {
+      lengthNum++
+      const pace = dist > 0 ? pacePer100(dist, item.timerSec) : null
+      const score = item.strokes !== null && item.timerSec > 0 ? Math.round(item.timerSec + item.strokes) : null
+      const stroke = item.stroke ?? lap.stroke
+      lines.push(
+        `- #${lengthNum} [Length ${lengthNum} · Int ${intervalNum}] ${join([
+          distText ? `${distText} in ${clock(item.timerSec)}` : clock(item.timerSec),
+          pace === null ? null : `${clock(pace)}/100m`,
+          stroke ? STROKE_LABEL[stroke] : null,
+          score === null ? null : `SWOLF ${score}`,
+          item.strokes === null ? null : `${item.strokes} strk`,
+        ])}`,
+      )
+    }
+  }
+  return lines
+}
+
 /**
  * The whole activity as text: a title, one header line with the session figures, then one line per lap.
- * Pool swims list every interval and every rest; activities without laps fall back to 1 km splits of the stream.
+ * Pool swims list every interval and every rest; when `mode` is `'lengths'` and per-length FIT data is present,
+ * each 25 m / 50 m length is listed individually. Activities without laps fall back to 1 km splits of the stream.
  * `number` is the session number in the title, for pasting several sessions one after another.
  */
-export function sessionText(activity: Activity, number = 1): string {
+export function sessionText(activity: Activity, number = 1, mode: SessionTextMode = 'laps'): string {
   const swim = isSwim(activity)
   const { laps, fromStream } = lapsOrSplits(activity)
   const header = swim ? swimHeader(activity) : landHeader(activity)
-  const lines = laps.map((lap, index) => (swim ? swimLap(lap, index + 1) : landLap(activity, lap, index + 1, fromStream ? 'Km' : 'Lap')))
+  const lines =
+    swim && mode === 'lengths'
+      ? swimLengthLines(activity, laps)
+      : laps.map((lap, index) => (swim ? swimLap(lap, index + 1) : landLap(activity, lap, index + 1, fromStream ? 'Km' : 'Lap')))
   return [`Session ${number}: ${activity.name}`, '', header, ...lines].join('\n')
 }
