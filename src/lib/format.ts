@@ -2,12 +2,13 @@ import type { Activity, Sport } from '../types'
 import { fmtDate, num, type Key } from './i18n'
 import { swimTotals } from './laps'
 
-export const SPORTS: Sport[] = ['run', 'swim', 'ride', 'other']
+export const SPORTS: Sport[] = ['run', 'swim', 'ride', 'strength', 'other']
 
 export const SPORT_LABEL: Record<Sport, Key> = {
   run: 'Run',
   swim: 'Swim',
   ride: 'Ride',
+  strength: 'Strength',
   other: 'Other',
 }
 
@@ -15,6 +16,7 @@ export const SPORT_COLOR: Record<Sport, string> = {
   run: '#38bdf8',
   swim: '#2dd4bf',
   ride: '#fbbf24',
+  strength: '#f472b6',
   other: '#94a3b8',
 }
 
@@ -23,6 +25,7 @@ export function normalizeSport(sport: string): Sport {
   if (sport === 'run' || sport === 'trail') return 'run'
   if (sport === 'swim') return 'swim'
   if (sport === 'ride') return 'ride'
+  if (sport === 'strength') return 'strength'
   return 'other'
 }
 
@@ -53,6 +56,8 @@ export function formatWhen(iso: string): string {
 }
 
 export function formatPaceOrSpeed(activity: Activity): string {
+  // Strength has no pace: sets are not distance.
+  if (activity.sport === 'strength') return '—'
   if (activity.distanceM <= 0 || activity.movingSec <= 0) return '—'
   if (activity.sport === 'ride') {
     const kmh = activity.distanceM / 1000 / (activity.movingSec / 3600)
@@ -60,7 +65,7 @@ export function formatPaceOrSpeed(activity: Activity): string {
   }
   const swim = activity.sport === 'swim'
   // A swim shows Garmin's own pace, then the laps' (drill intervals left out), as the session page does.
-  const swimPace = swim ? (activity.sessionPace100 ?? swimTotals(activity)?.pace100 ?? null) : null
+  const swimPace = swim ? (activity.metrics?.swim?.pace100 ?? swimTotals(activity)?.pace100 ?? null) : null
   const total = Math.round(swimPace ?? activity.movingSec / (activity.distanceM / (swim ? 100 : 1000)))
   const minutes = Math.floor(total / 60)
   const seconds = total % 60

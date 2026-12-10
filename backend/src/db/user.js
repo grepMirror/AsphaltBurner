@@ -4,13 +4,15 @@ import { distanceSplits } from '../splits.js'
 import { ensureUserDir, metaPath, profilePath, userDbPath } from '../paths.js'
 import { credentialsPath } from './credentials.js'
 
+/** Version of the per-user SQLite schema, stored in `PRAGMA user_version`. */
+export const USER_DB_VERSION = 1
+/** Rows the backfill reads and writes per transaction. Keeps memory and lock time small on the 1 GB box. */
+export const MIGRATE_BATCH = 50
+
 const openDbs = new Map()
 
-function openUserDb(userId) {
-  ensureUserDir(userId)
-  let db = openDbs.get(userId)
-  if (db) return db
-  db = new DatabaseSync(userDbPath(userId))
+/** The tables as version 0 created them. Version 1 adds columns on top with `migrateUserDb`. */
+function createBaseSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS activities (
       id TEXT PRIMARY KEY,
@@ -66,32 +68,159 @@ function openUserDb(userId) {
       extra_json TEXT
     );
   `)
-  const detailColumns = db.prepare('PRAGMA table_info(activity_detail)').all().map((column) => column.name)
-  if (!detailColumns.includes('extra_json')) db.exec('ALTER TABLE activity_detail ADD COLUMN extra_json TEXT')
+}
+
+const ACTIVITY_COLUMNS = [
+  ['sub_sport', 'TEXT'],
+  ['max_hr', 'REAL'],
+  ['avg_cadence', 'REAL'],
+  ['pool_length_m', 'REAL'],
+  ['pool_unit', 'TEXT'],
+  ['avg_power', 'REAL'],
+  ['metrics_json', 'TEXT'],
+]
+const DETAIL_COLUMNS = [
+  ['laps_json', 'TEXT'],
+  ['sets_json', 'TEXT'],
+]
+const LAP_COLUMNS = [['avg_power', 'REAL']]
+
+export function userDbVersion(db) {
+  return Number(db.prepare('PRAGMA user_version').get().user_version) || 0
+}
+
+function addMissingColumns(db, table, columns) {
+  const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name))
+  for (const [name, type] of columns) {
+    if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+  }
+}
+
+/** The `extra_json` keys that version 1 moves into columns or `metrics_json` / `laps_json`. */
+function backfillRow(db, row) {
+  let extra
+  try {
+    extra = JSON.parse(row.extra_json)
+  } catch {
+    extra = {}
+  }
+  const swim = definedOnly({ pace100: extra.sessionPace100, swolf: extra.sessionSwolf, strokesPerLength: extra.sessionStrokesPerLength })
+  const metrics = Object.keys(swim).length ? { swim } : null
+  db.prepare(
+    `UPDATE activities SET sub_sport = ?, max_hr = ?, avg_cadence = ?, pool_length_m = ?, pool_unit = ?, metrics_json = ? WHERE id = ?`,
+  ).run(
+    extra.subSport ?? null,
+    numOrNull(extra.maxHr),
+    numOrNull(extra.avgCadence),
+    numOrNull(extra.poolLengthM),
+    extra.poolUnit ?? null,
+    metrics ? JSON.stringify(metrics) : null,
+    row.activity_id,
+  )
+  db.prepare('UPDATE activity_detail SET laps_json = ?, extra_json = NULL WHERE activity_id = ?').run(
+    Array.isArray(extra.laps) ? JSON.stringify(extra.laps) : null,
+    row.activity_id,
+  )
+}
+
+/**
+ * Moves a user database to version 1. Adds the columns, then copies the old `extra_json` figures into them in
+ * batches of `batchSize` rows (one transaction per batch). Safe to run again: columns are added only when missing,
+ * and a row already moved has no `extra_json` left to read.
+ */
+export function migrateUserDb(db, { batchSize = MIGRATE_BATCH } = {}) {
+  const from = userDbVersion(db)
+  if (from >= USER_DB_VERSION) return { from, to: from, migrated: 0 }
+
+  db.exec('BEGIN')
+  try {
+    addMissingColumns(db, 'activities', ACTIVITY_COLUMNS)
+    addMissingColumns(db, 'activity_detail', DETAIL_COLUMNS)
+    addMissingColumns(db, 'activity_laps', LAP_COLUMNS)
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+
+  const select = db.prepare('SELECT activity_id, extra_json FROM activity_detail WHERE activity_id > ? AND extra_json IS NOT NULL ORDER BY activity_id LIMIT ?')
+  let after = ''
+  let migrated = 0
+  for (;;) {
+    const rows = select.all(after, batchSize)
+    if (rows.length === 0) break
+    db.exec('BEGIN')
+    try {
+      for (const row of rows) backfillRow(db, row)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    migrated += rows.length
+    after = rows[rows.length - 1].activity_id
+  }
+
+  db.exec(`PRAGMA user_version = ${USER_DB_VERSION}`)
+  return { from, to: USER_DB_VERSION, migrated }
+}
+
+function openUserDb(userId) {
+  ensureUserDir(userId)
+  let db = openDbs.get(userId)
+  if (db) return db
+  const file = userDbPath(userId)
+  const existed = fs.existsSync(file)
+  db = new DatabaseSync(file)
+  createBaseSchema(db)
+  if (userDbVersion(db) < USER_DB_VERSION) {
+    // Keep the version 0 file once, so a bad migration can be undone by hand.
+    if (existed && !fs.existsSync(`${file}.bak-v0`)) fs.copyFileSync(file, `${file}.bak-v0`)
+    migrateUserDb(db)
+  }
   openDbs.set(userId, db)
   return db
 }
 
-/** FIT figures kept beside the track and the stream: laps (with swim intervals and rests), pool length, sub sport. */
-const EXTRA_KEYS = ['laps', 'poolLengthM', 'poolUnit', 'subSport', 'maxHr', 'avgCadence', 'sessionPace100', 'sessionSwolf', 'sessionStrokesPerLength']
-
-function extraOf(activity) {
-  const extra = {}
-  for (const key of EXTRA_KEYS) {
-    if (activity[key] === undefined) continue
-    if (key === 'laps' && !Array.isArray(activity.laps)) continue
-    extra[key] = activity[key]
-  }
-  return Object.keys(extra).length ? JSON.stringify(extra) : null
+function definedOnly(values) {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined && value !== null))
 }
 
-function withExtra(activity, json) {
-  if (!json) return activity
-  try {
-    return { ...activity, ...JSON.parse(json) }
-  } catch {
-    return activity
+function numOrNull(value) {
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+function record(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
+/**
+ * Sport figures of an incoming activity as they are stored in `metrics_json`. Flat swim keys from older app
+ * versions are read too. Strength sets are left out: they go to `sets_json`.
+ */
+function metricsOf(raw) {
+  const input = record(raw.metrics) ?? {}
+  const swim = definedOnly({
+    pace100: raw.sessionPace100 ?? input.swim?.pace100,
+    swolf: raw.sessionSwolf ?? input.swim?.swolf,
+    strokesPerLength: raw.sessionStrokesPerLength ?? input.swim?.strokesPerLength,
+  })
+  const out = {}
+  if (record(input.run)) out.run = input.run
+  if (record(input.ride)) out.ride = input.ride
+  if (Object.keys(swim).length) out.swim = swim
+  if (record(input.strength)) {
+    const { sets: _sets, ...totals } = input.strength
+    if (Object.keys(totals).length) out.strength = totals
   }
+  return Object.keys(out).length ? out : null
+}
+
+function setsOf(raw) {
+  const sets = raw.metrics?.strength?.sets
+  return Array.isArray(sets) && sets.length > 0 ? sets : null
 }
 
 const EMPTY_META = { profileVersion: 0, profileUpdatedAt: '', activitiesWatermark: '', activitiesCount: 0 }
@@ -158,7 +287,24 @@ export function writeProfile(userId, doc) {
   return { doc: payload, meta }
 }
 
+/** Columns of an activity summary, as the API names them. */
+const SUMMARY_COLUMNS = `id, name, type, sport, date, moving_sec AS movingSec, elapsed_sec AS elapsedSec,
+    distance_m AS distanceM, elevation_m AS elevationM, avg_hr AS avgHr, source, updated_at AS updatedAt,
+    sub_sport AS subSport, max_hr AS maxHr, avg_cadence AS avgCadence, pool_length_m AS poolLengthM,
+    pool_unit AS poolUnit, avg_power AS avgPower, metrics_json AS metricsJson`
+
+function hydrateSummary(row) {
+  const { metricsJson, ...rest } = row
+  if (!metricsJson) return rest
+  try {
+    return { ...rest, metrics: JSON.parse(metricsJson) }
+  } catch {
+    return rest
+  }
+}
+
 function summaryOf(activity) {
+  const metrics = metricsOf(activity)
   return {
     id: String(activity.id),
     name: String(activity.name || 'Session'),
@@ -172,21 +318,34 @@ function summaryOf(activity) {
     avgHr: activity.avgHr == null ? null : Number(activity.avgHr),
     source: activity.source ?? null,
     updatedAt: activity.updatedAt || new Date().toISOString(),
+    subSport: activity.subSport ?? null,
+    maxHr: numOrNull(activity.maxHr),
+    avgCadence: numOrNull(activity.avgCadence),
+    poolLengthM: numOrNull(activity.poolLengthM),
+    poolUnit: activity.poolUnit === 'yd' || activity.poolUnit === 'm' ? activity.poolUnit : null,
+    avgPower: numOrNull(activity.avgPower),
+    metricsJson: metrics ? JSON.stringify(metrics) : null,
   }
 }
 
+/** Metres per split. Only these sports get distance splits; swim, strength and other sports get none. */
+const SPLIT_M = { run: 1000, ride: 5000 }
+
 function replaceSplitLaps(db, summary, stream) {
-  db.prepare(`DELETE FROM activity_laps WHERE activity_id = ? AND kind = 'split_1k'`).run(summary.id)
-  const splits = distanceSplits(Array.isArray(stream) ? stream : [], 1000)
+  db.prepare(`DELETE FROM activity_laps WHERE activity_id = ? AND kind LIKE 'split_%'`).run(summary.id)
+  const splitM = SPLIT_M[summary.sport]
+  if (!splitM) return
+  const kind = splitM === 1000 ? 'split_1k' : 'split_5k'
+  const splits = distanceSplits(Array.isArray(stream) ? stream : [], splitM)
   const insert = db.prepare(`
     INSERT INTO activity_laps (
       id, activity_id, idx, name, type, sport, date, moving_sec, elapsed_sec, distance_m, elevation_m,
-      avg_hr, source, kind, partial, pace_sec_per_km, start_t_s, end_t_s, avg_cadence, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      avg_hr, source, kind, partial, pace_sec_per_km, start_t_s, end_t_s, avg_cadence, avg_power, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   splits.forEach((split, idx) => {
     insert.run(
-      `${summary.id}:split_1k:${idx}`,
+      `${summary.id}:${kind}:${idx}`,
       summary.id,
       idx,
       split.label,
@@ -199,12 +358,13 @@ function replaceSplitLaps(db, summary, stream) {
       split.elevationM,
       split.hr,
       summary.source,
-      'split_1k',
+      kind,
       split.partial ? 1 : 0,
-      split.pace,
+      summary.sport === 'run' ? split.pace : null,
       split.startT,
       split.endT,
       null,
+      split.power ?? null,
       summary.updatedAt,
     )
   })
@@ -214,8 +374,9 @@ export function upsertActivities(userId, activities) {
   const db = openUserDb(userId)
   const upsert = db.prepare(`
     INSERT INTO activities (
-      id, name, type, sport, date, moving_sec, elapsed_sec, distance_m, elevation_m, avg_hr, source, updated_at, import_report_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, name, type, sport, date, moving_sec, elapsed_sec, distance_m, elevation_m, avg_hr, source, updated_at, import_report_json,
+      sub_sport, max_hr, avg_cadence, pool_length_m, pool_unit, avg_power, metrics_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       type = excluded.type,
@@ -228,11 +389,23 @@ export function upsertActivities(userId, activities) {
       avg_hr = excluded.avg_hr,
       source = excluded.source,
       updated_at = excluded.updated_at,
-      import_report_json = COALESCE(excluded.import_report_json, activities.import_report_json)
+      import_report_json = COALESCE(excluded.import_report_json, activities.import_report_json),
+      sub_sport = excluded.sub_sport,
+      max_hr = excluded.max_hr,
+      avg_cadence = excluded.avg_cadence,
+      pool_length_m = excluded.pool_length_m,
+      pool_unit = excluded.pool_unit,
+      avg_power = excluded.avg_power,
+      metrics_json = excluded.metrics_json
   `)
   const detail = db.prepare(`
-    INSERT INTO activity_detail (activity_id, track_json, stream_json, extra_json) VALUES (?, ?, ?, ?)
-    ON CONFLICT(activity_id) DO UPDATE SET track_json = excluded.track_json, stream_json = excluded.stream_json, extra_json = excluded.extra_json
+    INSERT INTO activity_detail (activity_id, track_json, stream_json, extra_json, laps_json, sets_json) VALUES (?, ?, ?, NULL, ?, ?)
+    ON CONFLICT(activity_id) DO UPDATE SET
+      track_json = excluded.track_json,
+      stream_json = excluded.stream_json,
+      extra_json = NULL,
+      laps_json = excluded.laps_json,
+      sets_json = excluded.sets_json
   `)
   const getExisting = db.prepare('SELECT updated_at FROM activities WHERE id = ?')
 
@@ -257,11 +430,25 @@ export function upsertActivities(userId, activities) {
         summary.source,
         summary.updatedAt,
         raw.importReport ? JSON.stringify(raw.importReport) : null,
+        summary.subSport,
+        summary.maxHr,
+        summary.avgCadence,
+        summary.poolLengthM,
+        summary.poolUnit,
+        summary.avgPower,
+        summary.metricsJson,
       )
       const track = Array.isArray(raw.track) ? raw.track : []
       const stream = Array.isArray(raw.stream) ? raw.stream : []
-      if (raw.track !== undefined || raw.stream !== undefined || raw.laps !== undefined) {
-        detail.run(summary.id, JSON.stringify(track), JSON.stringify(stream), extraOf(raw))
+      const sets = setsOf(raw)
+      if (raw.track !== undefined || raw.stream !== undefined || raw.laps !== undefined || sets) {
+        detail.run(
+          summary.id,
+          JSON.stringify(track),
+          JSON.stringify(stream),
+          Array.isArray(raw.laps) ? JSON.stringify(raw.laps) : null,
+          sets ? JSON.stringify(sets) : null,
+        )
         replaceSplitLaps(db, summary, stream)
       }
       written += 1
@@ -291,12 +478,11 @@ export function listActivities(userId, { from, to, limit = 200, offset = 0, upda
     where.push('updated_at > ?')
     params.push(updatedSince)
   }
-  const sql = `SELECT id, name, type, sport, date, moving_sec AS movingSec, elapsed_sec AS elapsedSec,
-    distance_m AS distanceM, elevation_m AS elevationM, avg_hr AS avgHr, source, updated_at AS updatedAt
+  const sql = `SELECT ${SUMMARY_COLUMNS}
     FROM activities ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     ORDER BY date DESC LIMIT ? OFFSET ?`
   params.push(Math.min(Number(limit) || 200, 500), Number(offset) || 0)
-  return db.prepare(sql).all(...params)
+  return db.prepare(sql).all(...params).map(hydrateSummary)
 }
 
 export function listActivityIds(userId) {
@@ -305,35 +491,37 @@ export function listActivityIds(userId) {
     .all()
 }
 
+/** Laps, track, stream, strength sets: the parts of an activity that are not in the summary. */
+function readDetail(db, id) {
+  return db.prepare('SELECT track_json, stream_json, laps_json, sets_json FROM activity_detail WHERE activity_id = ?').get(id)
+}
+
+function withDetail(out, detail) {
+  out.track = detail ? JSON.parse(detail.track_json) : []
+  out.stream = detail ? JSON.parse(detail.stream_json) : []
+  if (detail?.laps_json) out.laps = JSON.parse(detail.laps_json)
+  if (detail?.sets_json) out.metrics = { ...out.metrics, strength: { ...out.metrics?.strength, sets: JSON.parse(detail.sets_json) } }
+  return out
+}
+
 export function getActivity(userId, id, { includeLaps = false, includeStream = false } = {}) {
   const db = openUserDb(userId)
-  const row = db
-    .prepare(
-      `SELECT id, name, type, sport, date, moving_sec AS movingSec, elapsed_sec AS elapsedSec,
-        distance_m AS distanceM, elevation_m AS elevationM, avg_hr AS avgHr, source, updated_at AS updatedAt
-       FROM activities WHERE id = ?`,
-    )
-    .get(id)
+  const row = db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM activities WHERE id = ?`).get(id)
   if (!row) return null
-  const out = { ...row }
+  const out = hydrateSummary(row)
   if (includeLaps) {
     out.laps = db
       .prepare(
         `SELECT id, activity_id AS activityId, idx, name, type, sport, date, moving_sec AS movingSec,
           elapsed_sec AS elapsedSec, distance_m AS distanceM, elevation_m AS elevationM, avg_hr AS avgHr,
           source, kind, partial, pace_sec_per_km AS paceSecPerKm, start_t_s AS startTS, end_t_s AS endTS,
-          avg_cadence AS avgCadence, updated_at AS updatedAt
+          avg_cadence AS avgCadence, avg_power AS avgPower, updated_at AS updatedAt
          FROM activity_laps WHERE activity_id = ? ORDER BY kind, idx`,
       )
       .all(id)
       .map((lap) => ({ ...lap, partial: Boolean(lap.partial) }))
   }
-  if (includeStream) {
-    const detail = db.prepare('SELECT track_json, stream_json, extra_json FROM activity_detail WHERE activity_id = ?').get(id)
-    out.track = detail ? JSON.parse(detail.track_json) : []
-    out.stream = detail ? JSON.parse(detail.stream_json) : []
-    return withExtra(out, detail?.extra_json)
-  }
+  if (includeStream) return withDetail(out, readDetail(db, id))
   return out
 }
 
@@ -391,20 +579,18 @@ export function importArchive(userId, archive) {
   return upsertActivities(userId, rows)
 }
 
-/** Batch full activities for device sync (summary + track + stream). */
+/** Batch full activities for device sync (summary + track + stream + laps + strength sets). */
 export function exportActivitiesBatch(userId, { limit = 20, offset = 0, updatedSince } = {}) {
   const summaries = listActivities(userId, { limit, offset, updatedSince })
   const db = openUserDb(userId)
-  const detail = db.prepare('SELECT track_json, stream_json, extra_json FROM activity_detail WHERE activity_id = ?')
-  return summaries.map((summary) => {
-    const row = detail.get(summary.id)
-    return withExtra(
-      {
-        ...summary,
-        track: row ? JSON.parse(row.track_json) : [],
-        stream: row ? JSON.parse(row.stream_json) : [],
-      },
-      row?.extra_json,
-    )
-  })
+  return summaries.map((summary) => withDetail({ ...summary }, readDetail(db, summary.id)))
 }
+
+/** Closes every open per-user connection. Used by tests, so their folders can be removed. */
+export function closeUserDbs() {
+  for (const db of openDbs.values()) db.close()
+  openDbs.clear()
+}
+
+/** Exposed for the migration script and tests. */
+export const __testing = { createBaseSchema, metricsOf, setsOf, summaryOf }

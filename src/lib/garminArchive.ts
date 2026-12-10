@@ -1,6 +1,6 @@
 import JSZip from 'jszip'
 import { t } from './i18n'
-import { GARMIN_TYPE, summaryPoolLength, swimSummaryFigures, withFit } from './garmin'
+import { GARMIN_TYPE, summaryFigures, summaryPoolLength, withFit } from './garmin'
 import { parseFit, sportFromType, type ImportProgress } from './strava'
 import type { Activity, ImportedUser, ImportReport } from '../types'
 
@@ -34,6 +34,11 @@ type Row = {
   avgSwolf?: number
   /** Average strokes per length, drill lengths left out. */
   avgStrokes?: number
+  avgPower?: number
+  maxPower?: number
+  normPower?: number
+  totalSets?: number
+  totalReps?: number
 }
 
 type Draft = { activity: Activity; gmtSec: number }
@@ -73,7 +78,16 @@ export function activityOf(row: Row): Draft | null {
       avgHr: row.avgHr && row.avgHr > 0 ? row.avgHr : null,
       maxHr: row.maxHr && row.maxHr > 0 ? row.maxHr : null,
       poolLengthM: summaryPoolLength(row.poolLength, row.unitOfPoolLength),
-      ...swimSummaryFigures(sport, { speedMps: row.avgSpeed === undefined ? undefined : row.avgSpeed * 10, swolf: row.avgSwolf, strokesPerLength: row.avgStrokes }),
+      ...summaryFigures(sport, {
+        speedMps: row.avgSpeed === undefined ? undefined : row.avgSpeed * 10,
+        swolf: row.avgSwolf,
+        strokesPerLength: row.avgStrokes,
+        avgPower: row.avgPower,
+        maxPower: row.maxPower,
+        normPower: row.normPower,
+        totalSets: row.totalSets,
+        totalReps: row.totalReps,
+      }),
       track: [],
       stream: [],
       source: 'garmin-export',

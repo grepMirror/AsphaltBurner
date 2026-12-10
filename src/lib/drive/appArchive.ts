@@ -1,3 +1,4 @@
+import { normalizeActivities } from '../activityModel'
 import { t } from '../i18n'
 import { readStravaZip } from '../strava'
 import type { Activity, ImportReport } from '../../types'
@@ -19,7 +20,10 @@ export type AppArchive = {
 /** What a window needs to say about an archive. Dates are ISO strings, null when the archive is empty. */
 export type ArchiveInfo = { source: ArchiveSource; sessions: number; from: string | null; to: string | null }
 
+/** The schema this build writes. */
 const SCHEMA = 1
+/** Schemas this build reads. Rows of any of them are brought to the current shape by `normalizeActivities`. */
+const READABLE_SCHEMAS: number[] = [1, 2]
 
 export const isGarminRow = (activity: Activity): boolean => activity.source === 'garmin' || activity.source === 'garmin-export'
 export const isCorosRow = (activity: Activity): boolean => activity.source === 'coros'
@@ -59,6 +63,8 @@ function packed(activity: Activity): Activity {
       hr: point.hr,
       cad: point.cad,
       speed: point.speed === null ? null : round(point.speed, 2),
+      // Watts only when the device recorded them: most activities have none, and the file stays small.
+      ...(point.power === undefined || point.power === null ? {} : { power: round(point.power, 0) }),
     })),
   }
 }
@@ -104,8 +110,8 @@ export async function readArchive(blob: Blob): Promise<AppArchive> {
   } catch {
     throw new Error(t('This file is not an AsphaltBurner archive.'))
   }
-  if (raw.schema !== SCHEMA) throw new Error(t('This archive comes from a newer version of the app.'))
-  const activities = cleanActivities(raw.activities)
+  if (!READABLE_SCHEMAS.includes(raw.schema as number)) throw new Error(t('This archive comes from a newer version of the app.'))
+  const activities = normalizeActivities(cleanActivities(raw.activities))
   return {
     schema: SCHEMA,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',

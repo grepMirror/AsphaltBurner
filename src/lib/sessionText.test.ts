@@ -96,7 +96,7 @@ describe('sessionText for a pool swim', () => {
   })
 
   it('writes the Garmin pace, SWOLF and strokes per length in the header when the summary has them', () => {
-    const header = sessionText({ ...swim, sessionPace100: 124, sessionSwolf: 44, sessionStrokesPerLength: 12.5 }).split('\n')[2]
+    const header = sessionText({ ...swim, metrics: { swim: { pace100: 124, swolf: 44, strokesPerLength: 12.5 } } }).split('\n')[2]
     expect(header).toContain('**Avg Pace:** 2:04 /100m')
     expect(header).toContain('**Avg SWOLF:** 44 | **Avg Strokes/Len:** 12.5')
   })

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { FitData } from 'fit-file-parser'
-import { summaryPoolLength, swimSummaryFigures, withFit } from './garmin'
+import { summaryFigures, summaryPoolLength, withFit } from './garmin'
 import { activityOf } from './garminArchive'
-import { fitDetail, fitSummary, type TrackFile } from './strava'
+import { fitDetail, fitSummary, sportFromType, strengthSetsOf, strengthTotals, type TrackFile } from './strava'
 import type { Activity } from '../types'
 
 const start = new Date('2026-12-02T12:09:00Z')
@@ -77,16 +77,64 @@ describe('fitDetail', () => {
     ])
   })
 
-  it('keeps the watch session pace of a pool swim', () => {
+  it('keeps the watch session pace of a pool swim under metrics.swim', () => {
     // A real file: enhanced_avg_speed 0.806 m/s is 2:04 per 100 m.
     const detail = fitDetail({ ...poolSwim, sessions: [{ ...poolSwim.sessions![0], enhanced_avg_speed: 0.806 }] })
-    expect(detail.sessionPace100).toBeCloseTo(124.07, 2)
-    expect(fitDetail({ ...poolSwim, sessions: [{ ...poolSwim.sessions![0], avg_speed: 0.5 }] }).sessionPace100).toBeCloseTo(200, 5)
+    expect(detail.metrics?.swim?.pace100).toBeCloseTo(124.07, 2)
+    expect(fitDetail({ ...poolSwim, sessions: [{ ...poolSwim.sessions![0], avg_speed: 0.5 }] }).metrics?.swim?.pace100).toBeCloseTo(200, 5)
   })
 
   it('leaves the session pace empty when the file has none, and for land activities', () => {
-    expect(fitDetail(poolSwim).sessionPace100).toBeNull()
-    expect(fitDetail({ sessions: [{ start_time: start, sport: 'running', avg_speed: 3 }], laps: [] }).sessionPace100).toBeNull()
+    expect(fitDetail(poolSwim).metrics?.swim).toBeUndefined()
+    expect(fitDetail({ sessions: [{ start_time: start, sport: 'running', avg_speed: 3 }], laps: [] }).metrics?.swim).toBeUndefined()
+  })
+
+  it('reads the power of a ride: session figures, work in kJ, lap power, indoor flag', () => {
+    const ride = fitDetail({
+      sessions: [{ start_time: start, sport: 'cycling', sub_sport: 'indoor_cycling', avg_power: 210, max_power: 480, normalized_power: 225, total_work: 1080000, intensity_factor: 0.8, training_stress_score: 65 }],
+      laps: [{ start_time: at(0), total_timer_time: 600, total_distance: 5000, avg_power: 200, max_power: 400, sport: 'cycling' }],
+    })
+    expect(ride.avgPower).toBe(210)
+    expect(ride.metrics?.ride).toEqual({ maxPower: 480, normalizedPower: 225, workKj: 1080, intensityFactor: 0.8, tss: 65, indoor: true })
+    expect(ride.laps?.[0]).toMatchObject({ avgPower: 200, maxPower: 400 })
+    expect(ride.metrics?.run).toBeUndefined()
+  })
+
+  it('reads the running power and leaves the bike figures out of a run', () => {
+    const run = fitDetail({ sessions: [{ start_time: start, sport: 'running', avg_power: 260, max_power: 510, normalized_power: 275 }], laps: [] })
+    expect(run.avgPower).toBe(260)
+    expect(run.metrics).toEqual({ run: { maxPower: 510, normalizedPower: 275 } })
+  })
+
+  it('reads a strength session: set messages count active sets only, rest sets stay in the list', () => {
+    const strength = fitDetail({
+      sessions: [{ start_time: start, sport: 'training', sub_sport: 'strength_training' }],
+      laps: [],
+      sets: [
+        { start_time: at(0), duration: 40, repetitions: 8, weight: 60, set_type: 'active', category: 'bench_press' },
+        { start_time: at(40), duration: 90, set_type: 'rest' },
+        { start_time: at(130), duration: 35, repetitions: 6, weight: 62.5, set_type: 1, category: 'bench_press' },
+      ],
+    })
+    expect(strength.metrics?.strength).toMatchObject({ totalSets: 2, totalReps: 14, totalVolumeKg: 855 })
+    expect(strength.metrics?.strength?.sets).toEqual([
+      { index: 0, exercise: 'bench_press', category: 'bench_press', kind: 'active', reps: 8, weightKg: 60, durationSec: 40, startSec: 0 },
+      { index: 1, exercise: 'Exercise', category: null, kind: 'rest', reps: null, weightKg: null, durationSec: 90, startSec: 40 },
+      { index: 2, exercise: 'bench_press', category: 'bench_press', kind: 'active', reps: 6, weightKg: 62.5, durationSec: 35, startSec: 130 },
+    ])
+  })
+
+  it('reads no strength figures from a file without set messages', () => {
+    expect(fitDetail({ sessions: [{ start_time: start, sport: 'training', sub_sport: 'strength_training' }], laps: [] }).metrics).toEqual({})
+    expect(strengthSetsOf({})).toEqual([])
+    expect(strengthTotals([])).toEqual({ totalSets: 0, totalReps: 0, totalVolumeKg: 0, sets: [] })
+  })
+
+  it('maps the strength names of Strava, Garmin and French exports to strength', () => {
+    for (const name of ['WeightTraining', 'Workout', 'CrossFit', 'StrengthTraining', 'FunctionalStrengthTraining', 'Renforcement musculaire', 'Musculation', 'Gainage']) {
+      expect(sportFromType(name)).toBe('strength')
+    }
+    expect(sportFromType('Hike')).toBe('other')
   })
 
   it('gives an empty lap list for a file without laps', () => {
@@ -144,28 +192,50 @@ describe('withFit', () => {
   })
 
   it('keeps the summary swim figures and takes the FIT pace only when the summary has none', () => {
-    const garmin = { ...summary, sessionPace100: 124, sessionSwolf: 44, sessionStrokesPerLength: 12.5 }
-    expect(withFit(garmin, parsed({ laps: [], sessionPace100: 130 }))).toMatchObject({ sessionPace100: 124, sessionSwolf: 44, sessionStrokesPerLength: 12.5 })
-    expect(withFit(summary, parsed({ laps: [], sessionPace100: 130 })).sessionPace100).toBe(130)
+    const garmin = { ...summary, metrics: { swim: { pace100: 124, swolf: 44, strokesPerLength: 12.5 } } } as Activity
+    expect(withFit(garmin, parsed({ laps: [], metrics: { swim: { pace100: 130 } } })).metrics?.swim).toEqual({ pace100: 124, swolf: 44, strokesPerLength: 12.5 })
+    expect(withFit(summary, parsed({ laps: [], metrics: { swim: { pace100: 130 } } })).metrics?.swim?.pace100).toBe(130)
+  })
+
+  it('keeps the summary power and adds the FIT power where the summary has none', () => {
+    const garminRide = { ...summary, sport: 'ride', type: 'Ride', avgPower: 210, metrics: { ride: { maxPower: 480 } } } as Activity
+    const next = withFit(garminRide, parsed({ laps: [], avgPower: 199, metrics: { ride: { maxPower: 470, normalizedPower: 225, workKj: 1080 } } }))
+    expect(next.avgPower).toBe(210)
+    expect(next.metrics?.ride).toEqual({ maxPower: 480, normalizedPower: 225, workKj: 1080 })
+    expect(withFit(summary, parsed({ laps: [], avgPower: 199 })).avgPower).toBe(199)
   })
 })
 
-describe('swimSummaryFigures', () => {
+describe('summaryFigures', () => {
   it('reads the Garmin averages of a swim: pace from m/s, SWOLF, strokes per length', () => {
     // The real swim of 2026-12-02: 0.806 m/s, SWOLF 44, 12.5 strokes per length.
-    expect(swimSummaryFigures('swim', { speedMps: 0.806, swolf: 44, strokesPerLength: 12.5 })).toMatchObject({ sessionSwolf: 44, sessionStrokesPerLength: 12.5 })
-    expect(swimSummaryFigures('swim', { speedMps: 0.806 }).sessionPace100).toBeCloseTo(124.07, 2)
+    expect(summaryFigures('swim', { speedMps: 0.806, swolf: 44, strokesPerLength: 12.5 }).metrics?.swim).toEqual({ pace100: expect.any(Number), swolf: 44, strokesPerLength: 12.5 })
+    expect(summaryFigures('swim', { speedMps: 0.806 }).metrics?.swim?.pace100).toBeCloseTo(124.07, 2)
   })
 
-  it('keeps missing and zero values out, and ignores other sports', () => {
-    expect(swimSummaryFigures('swim', { speedMps: 0, swolf: 0 })).toEqual({ sessionPace100: null, sessionSwolf: null, sessionStrokesPerLength: null })
-    expect(swimSummaryFigures('run', { speedMps: 3, swolf: 44 })).toEqual({})
+  it('keeps missing and zero values out as null, so the computed figure is used', () => {
+    expect(summaryFigures('swim', { speedMps: 0, swolf: 0 }).metrics?.swim).toEqual({ pace100: null, swolf: null, strokesPerLength: null })
+    expect(summaryFigures('run', { speedMps: 3, swolf: 44 })).toEqual({ avgPower: null })
+  })
+
+  it('reads power for a run or ride, and the totals of a strength session', () => {
+    expect(summaryFigures('ride', { avgPower: 210, maxPower: 480, normPower: 225 })).toEqual({ avgPower: 210, metrics: { ride: { maxPower: 480, normalizedPower: 225 } } })
+    expect(summaryFigures('run', { maxPower: 510 }).metrics).toEqual({ run: { maxPower: 510, normalizedPower: null } })
+    expect(summaryFigures('strength', { totalSets: 12, totalReps: 96 }).metrics).toEqual({ strength: { totalSets: 12, totalReps: 96 } })
   })
 
   it('reads the export, where speed is cm per ms', () => {
     const row = { activityId: 1, activityType: 'lap_swimming', startTimeGmt: start.getTime(), startTimeLocal: start.getTime(), duration: 2438000, distance: 147500, avgSpeed: 0.0806, avgSwolf: 44, avgStrokes: 12.5, poolLength: 2500 }
     const { activity } = activityOf(row)!
-    expect(activity.sessionPace100).toBeCloseTo(124.07, 2)
-    expect(activity).toMatchObject({ sessionSwolf: 44, sessionStrokesPerLength: 12.5, poolLengthM: 25 })
+    expect(activity.metrics?.swim?.pace100).toBeCloseTo(124.07, 2)
+    expect(activity.metrics?.swim).toMatchObject({ swolf: 44, strokesPerLength: 12.5 })
+    expect(activity).toMatchObject({ poolLengthM: 25 })
+  })
+
+  it('reads a Garmin strength export: type, sport and totals', () => {
+    const row = { activityId: 2, activityType: 'strength_training', startTimeGmt: start.getTime(), startTimeLocal: start.getTime(), duration: 2700000, distance: 0, totalSets: 12, totalReps: 96 }
+    const { activity } = activityOf(row)!
+    expect(activity).toMatchObject({ type: 'StrengthTraining', sport: 'strength' })
+    expect(activity.metrics?.strength).toEqual({ totalSets: 12, totalReps: 96 })
   })
 })

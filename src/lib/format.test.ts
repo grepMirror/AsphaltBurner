@@ -28,7 +28,7 @@ describe('formatPaceOrSpeed for a swim', () => {
   it('shows the Garmin session pace first, as the session page does', () => {
     // 1600 m in 35:43 moving is 2:14 /100 m; Garmin's own average (0.833 m/s) is 2:00.
     expect(pace(swim({}))).toBe('2:14 /100 m')
-    expect(pace(swim({ sessionPace100: 100 / 0.833 }))).toBe('2:00 /100 m')
+    expect(pace(swim({ metrics: { swim: { pace100: 100 / 0.833 } } }))).toBe('2:00 /100 m')
   })
 
   it('falls back to the laps without drill intervals, then to the moving time', () => {

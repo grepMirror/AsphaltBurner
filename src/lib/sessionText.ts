@@ -10,6 +10,7 @@ const SPORT_NAME: Record<Activity['sport'], string> = {
   run: 'Running',
   swim: 'Swimming',
   ride: 'Cycling',
+  strength: 'Strength training',
   other: 'Other',
 }
 
@@ -194,7 +195,36 @@ function swimLengthLines(activity: Activity, laps: Lap[]): string[] {
  * each 25 m / 50 m length is listed individually. Activities without laps fall back to 1 km splits of the stream.
  * `number` is the session number in the title, for pasting several sessions one after another.
  */
+/**
+ * A strength session: a header with the totals, then one line per working set. Rest sets are left out.
+ * The sets are only there when the FIT file had them; otherwise the header alone is written.
+ */
+function strengthText(activity: Activity, number: number): string {
+  const totals = activity.metrics?.strength
+  const header = join([
+    field('Date', stamp(activity.date)),
+    field('Sport', sportText(activity)),
+    field('Active Time', clock(activity.movingSec)),
+    field('Elapsed', clock(activity.elapsedSec || activity.movingSec)),
+    field('HR', heartText(activity)),
+    field('Sets', totals?.totalSets == null ? null : String(totals.totalSets)),
+    field('Reps', totals?.totalReps == null ? null : String(totals.totalReps)),
+    field('Volume', totals?.totalVolumeKg == null ? null : `${Math.round(totals.totalVolumeKg)} kg`),
+  ])
+  const working = (totals?.sets ?? []).filter((set) => set.kind === 'active')
+  const lines = working.map((set, index) =>
+    `- #${index + 1} [${set.exercise}] ${join([
+      set.reps === null ? null : `${set.reps} reps`,
+      set.weightKg === null ? null : `${set.weightKg} kg`,
+      set.durationSec > 0 ? clock(set.durationSec) : null,
+    ])}`,
+  )
+  return [`Session ${number}: ${activity.name}`, '', header, ...lines].join('\n')
+}
+
 export function sessionText(activity: Activity, number = 1, mode: SessionTextMode = 'laps'): string {
+  // Strength has no distance, so the land layout (km, pace) does not apply.
+  if (activity.sport === 'strength') return strengthText(activity, number)
   const swim = isSwim(activity)
   const { laps, fromStream } = lapsOrSplits(activity)
   const header = swim ? swimHeader(activity) : landHeader(activity)

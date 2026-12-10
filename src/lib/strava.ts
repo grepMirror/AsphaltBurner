@@ -1,11 +1,14 @@
 import FitParser, { type FitData, type FitLap, type FitLength } from 'fit-file-parser'
 import JSZip from 'jszip'
 import { t } from './i18n'
-import type { Activity, ImportReport, ImportedUser, Lap, Sport, StreamPoint, SwimLength, SwimStroke } from '../types'
+import type { Activity, ActivityMetrics, ImportReport, ImportedUser, Lap, Sport, StrengthSet, StreamPoint, SwimLength, SwimStroke } from '../types'
+import { mergeMetrics } from './activityModel'
 
 const RUN = new Set(['run', 'virtualrun', 'trailrun', 'snowshoe', 'trail'])
 const SWIM = new Set(['swim', 'swimming', 'openwaterswim', 'poolswim'])
 const RIDE = new Set(['ride', 'virtualride', 'mountainbikeride', 'gravelride', 'ebikeride', 'emountainbikeride', 'velomobile', 'handcycle'])
+/** Gym and strength sessions: Strava and Garmin type names, folded. `workout` is Strava's generic gym type. */
+const STRENGTH = new Set(['weighttraining', 'strength', 'strengthtraining', 'functionalstrengthtraining', 'crossfit', 'workout', 'hiit'])
 
 const TRACK_EXTENSIONS = ['.gpx', '.gpx.gz', '.fit', '.fit.gz']
 
@@ -18,7 +21,7 @@ export type ImportProgress = {
 type Draft = Activity & { file: string }
 
 /** What a FIT file adds to an activity besides the map and the stream. */
-export type FitDetail = Pick<Activity, 'laps' | 'poolLengthM' | 'poolUnit' | 'subSport' | 'maxHr' | 'avgCadence' | 'sessionPace100'>
+export type FitDetail = Pick<Activity, 'laps' | 'poolLengthM' | 'poolUnit' | 'subSport' | 'maxHr' | 'avgCadence' | 'avgPower' | 'metrics'>
 
 /** Session-level totals from a FIT file (used by live connectors that do not have a Strava CSV). */
 export type FitSummary = {
@@ -112,10 +115,12 @@ export function sportFromType(type: string): Sport {
   if (RUN.has(key)) return 'run'
   if (SWIM.has(key)) return 'swim'
   if (RIDE.has(key)) return 'ride'
+  if (STRENGTH.has(key)) return 'strength'
   // French exports: "Course à pied", "Course sur sentier", "Vélo", "Sortie à vélo gravel", "Natation"... Hikes ("Randonnée") are not runs.
   if (key.startsWith('course')) return 'run'
   if (key.startsWith('natation')) return 'swim'
   if (key.startsWith('velo') || key.startsWith('sortieavelo') || key.startsWith('vtt') || key.startsWith('sortieenvtt')) return 'ride'
+  if (key.startsWith('renforcement') || key.startsWith('musculation') || key.startsWith('gainage')) return 'strength'
   return 'other'
 }
 
@@ -377,6 +382,8 @@ export function fitDetail(data: FitData): FitDetail {
       avgSpeed: optionalNumber(lap.enhanced_avg_speed ?? lap.avg_speed, false),
       avgCadence: cadenceOf(lap.avg_cadence, lap.avg_fractional_cadence),
       ascentM: optionalNumber(lap.total_ascent),
+      avgPower: optionalNumber(lap.avg_power, false),
+      maxPower: optionalNumber(lap.max_power, false),
       stroke: swim && !rest ? swimStroke(lap.swim_stroke) : null,
       lengths: rest ? null : counts.lengths,
       strokes: rest ? null : counts.strokes,
@@ -387,6 +394,7 @@ export function fitDetail(data: FitData): FitDetail {
   const statute = session?.pool_length_unit === 'statute' || session?.pool_length_unit === 1
   // The watch's own average pace, used before anything computed from the laps. It leaves rests and drill intervals out.
   const speed = optionalNumber(session?.enhanced_avg_speed ?? session?.avg_speed, false)
+  const metrics = sportMetricsOf(data, sport)
   return {
     laps,
     poolLengthM: swim && pool !== null ? pool : null,
@@ -394,7 +402,68 @@ export function fitDetail(data: FitData): FitDetail {
     subSport: session?.sub_sport ?? null,
     maxHr: optionalNumber(session?.max_heart_rate, false),
     avgCadence: cadenceOf(session?.avg_cadence, session?.avg_fractional_cadence),
-    sessionPace100: swim && speed !== null ? 100 / speed : null,
+    avgPower: optionalNumber(session?.avg_power, false),
+    metrics: swim && speed !== null ? { ...metrics, swim: { pace100: 100 / speed } } : metrics,
+  }
+}
+
+/** Sport figures of a session that the FIT file gives: power and training load for rides and runs, work for rides, sets for strength. */
+function sportMetricsOf(data: FitData, sport: string | undefined): ActivityMetrics {
+  const session = data.sessions?.[0]
+  const power = {
+    maxPower: optionalNumber(session?.max_power, false),
+    normalizedPower: optionalNumber(session?.normalized_power, false),
+  }
+  const metrics: ActivityMetrics = {}
+  if (sport === 'running') metrics.run = power
+  if (sport === 'cycling') {
+    const work = optionalNumber(session?.total_work, false)
+    metrics.ride = {
+      ...power,
+      // FIT stores work in joules.
+      workKj: work === null ? null : work / 1000,
+      intensityFactor: optionalNumber(session?.intensity_factor, false),
+      tss: optionalNumber(session?.training_stress_score, false),
+      indoor: session?.sub_sport === 'indoor_cycling' ? true : null,
+    }
+  }
+  const sets = strengthSetsOf(data)
+  if (sets.length > 0) metrics.strength = strengthTotals(sets)
+  return metrics
+}
+
+/**
+ * Strength sets of a FIT file, from its `set` messages. Rest sets stay in the list for the timeline but do not count.
+ * The bundled parser does not decode `set` fields, so on today's files this returns no sets.
+ */
+export function strengthSetsOf(data: FitData): StrengthSet[] {
+  const session = data.sessions?.[0]
+  const origin = timeOf(session?.start_time)
+  return (data.sets ?? []).map((set, index) => {
+    const started = timeOf(set.start_time)
+    const rest = set.set_type === 'rest' || set.set_type === 0
+    const category = set.category === undefined || set.category === null ? null : String(set.category)
+    return {
+      index,
+      exercise: category ?? 'Exercise',
+      category,
+      kind: rest ? 'rest' : 'active',
+      reps: optionalNumber(set.repetitions, false),
+      weightKg: optionalNumber(set.weight, false),
+      durationSec: optionalNumber(set.duration) ?? 0,
+      startSec: started !== null && origin !== null ? Math.max(0, (started - origin) / 1000) : 0,
+    }
+  })
+}
+
+/** Totals of the active sets: count, reps and volume (reps times kg). */
+export function strengthTotals(sets: StrengthSet[]): NonNullable<ActivityMetrics['strength']> {
+  const active = sets.filter((set) => set.kind === 'active')
+  return {
+    totalSets: active.length,
+    totalReps: active.reduce((sum, set) => sum + (set.reps ?? 0), 0),
+    totalVolumeKg: active.reduce((sum, set) => sum + (set.reps ?? 0) * (set.weightKg ?? 0), 0),
+    sets,
   }
 }
 
@@ -448,6 +517,7 @@ export function parseFit(buffer: ArrayBuffer): Promise<TrackFile> {
           hr: optionalNumber(record.heart_rate, false),
           cad: optionalNumber(record.cadence, false),
           speed: optionalNumber(record.enhanced_speed ?? record.speed, false),
+          power: optionalNumber(record.power, false),
         })
       }
       const started = data.sessions?.[0]?.start_time
@@ -528,7 +598,8 @@ export async function readStravaZip(
       const parsed = await readTrack(await entry.async('arraybuffer'), filename)
       activity.track = parsed.track
       activity.stream = parsed.stream
-      Object.assign(activity, parsed.detail)
+      const { metrics, avgPower, ...detail } = parsed.detail
+      Object.assign(activity, detail, { avgPower: activity.avgPower ?? avgPower ?? null, metrics: mergeMetrics(metrics, activity.metrics) })
       if (activity.track.length >= 2) tracks += 1
     } catch {
       unreadable += 1
