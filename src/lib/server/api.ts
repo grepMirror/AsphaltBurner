@@ -138,6 +138,24 @@ export function createInvite() {
   return json<{ code: string }>('/api/me/invites', { method: 'POST', body: '{}' })
 }
 
+/** An AI-assistant connection. The token itself is only sent once, when it is created. */
+export type McpToken = { id: string; label: string; createdAt: string; lastUsedAt: string | null; expiresAt: string; expired: boolean }
+export type McpTokenList = { items: McpToken[] }
+export type McpTokenCreated = McpToken & McpTokenList & { token: string }
+
+export function fetchMcpTokens() {
+  return json<McpTokenList>('/api/me/mcp-tokens')
+}
+
+/** Creates a connection for the AI assistant. `token` in the answer is shown once; it is not stored in clear. */
+export function createMcpToken(label: string) {
+  return json<McpTokenCreated>('/api/me/mcp-tokens', { method: 'POST', body: JSON.stringify({ label }) })
+}
+
+export function revokeMcpToken(id: string) {
+  return json<McpTokenList>(`/api/me/mcp-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export function putActivities(activities: Activity[]) {
   return json<{ written: number; meta: ServerMeta }>('/api/me/activities', {
     method: 'PUT',

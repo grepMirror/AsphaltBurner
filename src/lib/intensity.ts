@@ -1,5 +1,9 @@
 import type { Activity } from '../types'
 import type { Key } from './i18n'
+import { DEFAULT_REST_HR, DEFAULT_ZONES, clampRestHr, heartRateZone, intensityFromHeartRate, reserveRest, type ZoneEdges } from '../../backend/shared/zones.js'
+
+export { DEFAULT_REST_HR, DEFAULT_ZONES, clampRestHr, heartRateZone, intensityFromHeartRate, reserveRest }
+export type { ZoneEdges }
 
 /** Z1–Z2 easy, Z3 medium, Z4–Z5 hard. */
 export type Intensity = 'easy' | 'medium' | 'hard'
@@ -44,20 +48,12 @@ export const INTENSITY_CELL: Record<Intensity, { bg: string; fg: string; accent:
 const RANK: Record<Intensity, number> = { easy: 0, medium: 1, hard: 2 }
 
 export const DEFAULT_MAX_HR = 200
-export const DEFAULT_REST_HR = 60
 const MAX_HR_KEY = 'asphaltburner.hrMax'
 const REST_HR_KEY = 'asphaltburner.hrRest'
 const METHOD_KEY = 'asphaltburner.hrMethod'
 const ZONE_KEY = 'asphaltburner.zoneEdges'
 const MAX_HR_MIN = 100
 const MAX_HR_MAX = 230
-const REST_HR_MIN = 30
-const REST_HR_MAX = 100
-
-/** Upper bounds, in percent of max heart rate, for Z1, Z2, Z3 and Z4. Z5 is everything above the last. */
-export type ZoneEdges = readonly [number, number, number, number]
-
-export const DEFAULT_ZONES: ZoneEdges = [60, 70, 80, 90]
 
 /** `max` is a percent of max heart rate. `karvonen` is a percent of heart-rate reserve. */
 export type HrMethod = 'max' | 'karvonen'
@@ -92,11 +88,6 @@ export function saveMaxHr(value: number): number {
   return next
 }
 
-export function clampRestHr(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_REST_HR
-  return Math.min(REST_HR_MAX, Math.max(REST_HR_MIN, Math.round(value)))
-}
-
 export function loadRestHr(): number {
   try {
     const raw = localStorage.getItem(REST_HR_KEY)
@@ -115,11 +106,6 @@ export function saveRestHr(value: number): number {
     /* the value still applies for this visit */
   }
   return next
-}
-
-/** Resting rate used for heart-rate reserve. Stays at least 30 bpm under max. */
-export function reserveRest(maxHr: number, restHr: number): number {
-  return Math.min(clampRestHr(restHr), maxHr - 30)
 }
 
 /** Karvonen is the default. `max` only applies when the user picked it, since it is only stored on an explicit choice. */
@@ -141,12 +127,6 @@ export function saveHrMethod(value: HrMethod): HrMethod {
     /* the value still applies for this visit */
   }
   return next
-}
-
-function zoneRatio(hr: number, maxHr: number, basis?: HrBasis): number {
-  if (basis?.method !== 'karvonen') return (hr / maxHr) * 100
-  const rest = reserveRest(maxHr, basis.restHr)
-  return ((hr - rest) / (maxHr - rest)) * 100
 }
 
 /** Upper bpm of Z1–Z4 for the active method. */
@@ -188,26 +168,6 @@ export function saveZones(values: readonly number[]): ZoneEdges {
     /* the value still applies for this visit */
   }
   return next
-}
-
-/** Zone from the configured percents. Karvonen uses heart-rate reserve instead of max. */
-export function heartRateZone(hr: number, maxHr: number, zones: ZoneEdges = DEFAULT_ZONES, basis?: HrBasis): number {
-  const ratio = zoneRatio(hr, maxHr, basis)
-  for (let index = 0; index < zones.length; index += 1) {
-    if (ratio < zones[index]) return index + 1
-  }
-  return 5
-}
-
-function intensityOfZone(zone: number): Intensity {
-  if (zone <= 2) return 'easy'
-  if (zone === 3) return 'medium'
-  return 'hard'
-}
-
-export function intensityFromHeartRate(hr: number, maxHr: number | null, zones: ZoneEdges = DEFAULT_ZONES, basis?: HrBasis): Intensity | null {
-  if (!maxHr || hr <= 0) return null
-  return intensityOfZone(heartRateZone(hr, maxHr, zones, basis))
 }
 
 /** A run is hard when Z4+Z5 is at least this share of its heart-rate time. */

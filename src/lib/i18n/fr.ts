@@ -332,5 +332,28 @@ export const frShell = {
   'Re-import the FIT file to get per-length splits.': 'Réimportez le fichier FIT pour obtenir les temps par longueur.',
   'No per-length data in this FIT file.': 'Aucune donnée par longueur dans ce fichier FIT.',
 
+  // ---- AI assistant (MCP) connector
+  'AI assistant (MCP)': 'Assistant IA (MCP)',
+  'Let an AI assistant read your training and discuss it with you. It can only read: it cannot change anything.':
+    'Laissez un assistant IA lire votre entraînement pour en discuter avec vous. Il peut seulement lire : il ne modifie rien.',
+  'Server address': 'Adresse du serveur',
+  'In the assistant, add a custom connector with this address and a Bearer token. Tokens expire after {days} days.':
+    'Dans l’assistant, ajoutez un connecteur personnalisé avec cette adresse et un jeton Bearer. Les jetons expirent après {days} jours.',
+  'Connection name': 'Nom de la connexion',
+  'Create token': 'Créer un jeton',
+  'Creating…': 'Création…',
+  'Could not create the connection.': 'Impossible de créer la connexion.',
+  'Could not load connections.': 'Impossible de charger les connexions.',
+  'Could not revoke the connection.': 'Impossible de révoquer la connexion.',
+  'Your new token': 'Votre nouveau jeton',
+  'Copy this token now. It will not be shown again.': 'Copiez ce jeton maintenant. Il ne sera plus affiché.',
+  'Copy token': 'Copier le jeton',
+  'Active connections': 'Connexions actives',
+  'No connection yet.': 'Aucune connexion pour l’instant.',
+  'Never used': 'Jamais utilisée',
+  'Last used {when}': 'Dernière utilisation {when}',
+  Expired: 'Expiré',
+  'Expires {when}': 'Expire le {when}',
+
   // @@ more
 } as const

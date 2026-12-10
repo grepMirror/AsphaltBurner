@@ -37,7 +37,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          rsync -az --delete --exclude='.env' \
+          rsync -az --delete --exclude='.env' --exclude='node_modules/' --exclude='data/' \
             -e "ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes" \
             ./backend/ "${VPS_USER}@${VPS_HOST}:/opt/asphaltburner/backend/"
 

@@ -3,9 +3,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { distanceSplits } from '../splits.js'
 import { ensureUserDir, metaPath, profilePath, userDbPath } from '../paths.js'
 import { credentialsPath } from './credentials.js'
+import { RECORD_DISTANCES_M, bestTimesOf } from '../../shared/bestTimes.js'
 
 /** Version of the per-user SQLite schema, stored in `PRAGMA user_version`. */
-export const USER_DB_VERSION = 1
+export const USER_DB_VERSION = 2
 /** Rows the backfill reads and writes per transaction. Keeps memory and lock time small on the 1 GB box. */
 export const MIGRATE_BATCH = 50
 
@@ -85,6 +86,20 @@ const DETAIL_COLUMNS = [
 ]
 const LAP_COLUMNS = [['avg_power', 'REAL']]
 
+/** Best time per record distance of each run (version 2). `date` repeats the activity's date so windows need no join. */
+const RECORDS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS activity_records (
+    id TEXT PRIMARY KEY,
+    activity_id TEXT NOT NULL,
+    distance_m REAL NOT NULL,
+    time_sec REAL NOT NULL,
+    date TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_records_activity ON activity_records(activity_id);
+  CREATE INDEX IF NOT EXISTS idx_records_distance ON activity_records(distance_m, time_sec);
+  CREATE INDEX IF NOT EXISTS idx_records_date ON activity_records(date);
+`
+
 export function userDbVersion(db) {
   return Number(db.prepare('PRAGMA user_version').get().user_version) || 0
 }
@@ -130,8 +145,15 @@ function backfillRow(db, row) {
  */
 export function migrateUserDb(db, { batchSize = MIGRATE_BATCH } = {}) {
   const from = userDbVersion(db)
-  if (from >= USER_DB_VERSION) return { from, to: from, migrated: 0 }
+  if (from >= USER_DB_VERSION) return { from, to: from, migrated: 0, records: 0 }
 
+  const migrated = from < 1 ? migrateToV1(db, batchSize) : 0
+  const records = from < 2 ? migrateToV2(db, batchSize) : 0
+  db.exec(`PRAGMA user_version = ${USER_DB_VERSION}`)
+  return { from, to: USER_DB_VERSION, migrated, records }
+}
+
+function migrateToV1(db, batchSize) {
   db.exec('BEGIN')
   try {
     addMissingColumns(db, 'activities', ACTIVITY_COLUMNS)
@@ -160,24 +182,63 @@ export function migrateUserDb(db, { batchSize = MIGRATE_BATCH } = {}) {
     migrated += rows.length
     after = rows[rows.length - 1].activity_id
   }
+  return migrated
+}
 
-  db.exec(`PRAGMA user_version = ${USER_DB_VERSION}`)
-  return { from, to: USER_DB_VERSION, migrated }
+/**
+ * Version 2: `activity_records`, the best time per record distance of every run. Filled from the stored streams in
+ * batches of `batchSize` runs, so the MCP tools can answer records without reading each activity.
+ */
+function migrateToV2(db, batchSize) {
+  db.exec('BEGIN')
+  try {
+    db.exec(RECORDS_SCHEMA)
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+
+  const select = db.prepare(`
+    SELECT a.id AS id, a.date AS date, d.stream_json AS streamJson
+    FROM activities a JOIN activity_detail d ON d.activity_id = a.id
+    WHERE a.sport = 'run' AND a.id > ? ORDER BY a.id LIMIT ?
+  `)
+  let after = ''
+  let records = 0
+  for (;;) {
+    const rows = select.all(after, batchSize)
+    if (rows.length === 0) break
+    db.exec('BEGIN')
+    try {
+      for (const row of rows) records += replaceRecords(db, row.id, row.date, parseStream(row.streamJson))
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    after = rows[rows.length - 1].id
+  }
+  return records
+}
+
+function parseStream(json) {
+  try {
+    const stream = JSON.parse(json)
+    return Array.isArray(stream) ? stream : []
+  } catch {
+    return []
+  }
 }
 
 function openUserDb(userId) {
   ensureUserDir(userId)
   let db = openDbs.get(userId)
   if (db) return db
-  const file = userDbPath(userId)
-  const existed = fs.existsSync(file)
-  db = new DatabaseSync(file)
+  db = new DatabaseSync(userDbPath(userId))
   createBaseSchema(db)
-  if (userDbVersion(db) < USER_DB_VERSION) {
-    // Keep the version 0 file once, so a bad migration can be undone by hand.
-    if (existed && !fs.existsSync(`${file}.bak-v0`)) fs.copyFileSync(file, `${file}.bak-v0`)
-    migrateUserDb(db)
-  }
+  // Each schema step runs in its own transaction, so a failed step rolls back and no file copy is kept.
+  if (userDbVersion(db) < USER_DB_VERSION) migrateUserDb(db)
   openDbs.set(userId, db)
   return db
 }
@@ -328,6 +389,22 @@ function summaryOf(activity) {
   }
 }
 
+/** Replaces the record rows of one run. Returns how many were written. Times are kept to 0.1 s. */
+function replaceRecords(db, activityId, date, stream) {
+  db.prepare('DELETE FROM activity_records WHERE activity_id = ?').run(activityId)
+  const hits = stream.length ? bestTimesOf({ stream }, RECORD_DISTANCES_M) : []
+  const insert = db.prepare('INSERT INTO activity_records (id, activity_id, distance_m, time_sec, date) VALUES (?, ?, ?, ?, ?)')
+  for (const hit of hits) {
+    insert.run(`${activityId}:${hit.meters}`, activityId, hit.meters, Math.round(hit.seconds * 10) / 10, date)
+  }
+  return hits.length
+}
+
+/** Removes the record rows of the given activities. `where` is a SQL condition on `activity_records`. */
+function deleteRecords(db, where, params = []) {
+  db.prepare(`DELETE FROM activity_records WHERE ${where}`).run(...params)
+}
+
 /** Metres per split. Only these sports get distance splits; swim, strength and other sports get none. */
 const SPLIT_M = { run: 1000, ride: 5000 }
 
@@ -451,6 +528,15 @@ export function upsertActivities(userId, activities) {
         )
         replaceSplitLaps(db, summary, stream)
       }
+      // Records come from the stream only, so a push without a stream keeps the stored records.
+      if (raw.stream !== undefined) {
+        if (summary.sport === 'run') replaceRecords(db, summary.id, summary.date, stream)
+        else deleteRecords(db, 'activity_id = ?', [summary.id])
+      } else if (summary.sport !== 'run') {
+        deleteRecords(db, 'activity_id = ?', [summary.id])
+      } else {
+        db.prepare('UPDATE activity_records SET date = ? WHERE activity_id = ?').run(summary.date, summary.id)
+      }
       written += 1
     }
     db.exec('COMMIT')
@@ -462,8 +548,11 @@ export function upsertActivities(userId, activities) {
   return { written, meta }
 }
 
-export function listActivities(userId, { from, to, limit = 200, offset = 0, updatedSince } = {}) {
-  const db = openUserDb(userId)
+/**
+ * WHERE clause on `activities` for a window. `from` / `to` compare raw `date` strings (the app's own sync uses them);
+ * `fromIso` (inclusive) and `toIso` (exclusive) are UTC timestamps, used for local-day windows.
+ */
+function windowWhere({ from, to, fromIso, toIso, sport, sports, updatedSince } = {}) {
   const where = []
   const params = []
   if (from) {
@@ -474,15 +563,84 @@ export function listActivities(userId, { from, to, limit = 200, offset = 0, upda
     where.push('date <= ?')
     params.push(to)
   }
+  if (fromIso) {
+    where.push('date >= ?')
+    params.push(fromIso)
+  }
+  if (toIso) {
+    where.push('date < ?')
+    params.push(toIso)
+  }
+  if (sport) {
+    where.push('sport = ?')
+    params.push(sport)
+  }
+  if (sports?.length) {
+    where.push(`sport IN (${sports.map(() => '?').join(', ')})`)
+    params.push(...sports)
+  }
   if (updatedSince) {
     where.push('updated_at > ?')
     params.push(updatedSince)
   }
-  const sql = `SELECT ${SUMMARY_COLUMNS}
-    FROM activities ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-    ORDER BY date DESC LIMIT ? OFFSET ?`
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params }
+}
+
+export function listActivities(userId, { limit = 200, offset = 0, ...window } = {}) {
+  const db = openUserDb(userId)
+  const { sql: where, params } = windowWhere(window)
+  const sql = `SELECT ${SUMMARY_COLUMNS} FROM activities ${where} ORDER BY date DESC LIMIT ? OFFSET ?`
   params.push(Math.min(Number(limit) || 200, 500), Number(offset) || 0)
   return db.prepare(sql).all(...params).map(hydrateSummary)
+}
+
+/** Number of activities in a window, to tell the caller whether there are more pages. */
+export function countActivities(userId, window = {}) {
+  const { sql: where, params } = windowWhere(window)
+  return openUserDb(userId).prepare(`SELECT COUNT(*) AS n FROM activities ${where}`).get(...params).n || 0
+}
+
+/** Every activity summary of a window, oldest first. For the training load, which needs them all. */
+export function activitiesBetween(userId, window = {}) {
+  const { sql: where, params } = windowWhere(window)
+  return openUserDb(userId)
+    .prepare(`SELECT ${SUMMARY_COLUMNS} FROM activities ${where} ORDER BY date`)
+    .all(...params)
+    .map(hydrateSummary)
+}
+
+/** Per sport: sessions, distance, moving time, elevation, first and last date, and total strength volume. */
+export function sportTotals(userId, window = {}) {
+  const { sql: where, params } = windowWhere(window)
+  return openUserDb(userId)
+    .prepare(
+      `SELECT sport, COUNT(*) AS sessions, COALESCE(SUM(distance_m), 0) AS distanceM, COALESCE(SUM(moving_sec), 0) AS movingSec,
+        COALESCE(SUM(elevation_m), 0) AS elevationM, MIN(date) AS firstDate, MAX(date) AS lastDate,
+        COALESCE(SUM(json_extract(metrics_json, '$.strength.totalVolumeKg')), 0) AS volumeKg
+       FROM activities ${where} GROUP BY sport ORDER BY sport`,
+    )
+    .all(...params)
+}
+
+/**
+ * Best run times per record distance, for activities whose `date` is in [from, to) (ISO timestamps, UTC).
+ * One row per activity and distance, oldest first. The caller picks the best of them.
+ */
+export function listRecordRows(userId, { from, to } = {}) {
+  const where = []
+  const params = []
+  if (from) {
+    where.push('date >= ?')
+    params.push(from)
+  }
+  if (to) {
+    where.push('date < ?')
+    params.push(to)
+  }
+  const sql = `SELECT activity_id AS activityId, distance_m AS distanceM, time_sec AS timeSec, date
+    FROM activity_records ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+    ORDER BY date, distance_m`
+  return openUserDb(userId).prepare(sql).all(...params)
 }
 
 export function listActivityIds(userId) {
@@ -525,10 +683,53 @@ export function getActivity(userId, id, { includeLaps = false, includeStream = f
   return out
 }
 
+/** The stream (time, distance, heart rate, ...) of one activity. Read one at a time, so long windows stay small in memory. */
+export function streamOf(userId, id) {
+  const row = openUserDb(userId).prepare('SELECT stream_json FROM activity_detail WHERE activity_id = ?').get(id)
+  return row ? parseStream(row.stream_json) : []
+}
+
+/**
+ * One activity split into its parts, for the MCP tools: summary, device laps, distance splits, strength sets,
+ * and (only when asked) the track and the stream. Null when the activity does not exist.
+ */
+export function activityParts(userId, id, { stream = false, track = false } = {}) {
+  const db = openUserDb(userId)
+  const row = db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM activities WHERE id = ?`).get(id)
+  if (!row) return null
+  const detail = readDetail(db, id)
+  const splits = db
+    .prepare(
+      `SELECT idx, name, kind, partial, moving_sec AS movingSec, elapsed_sec AS elapsedSec, distance_m AS distanceM,
+        elevation_m AS elevationM, avg_hr AS avgHr, pace_sec_per_km AS paceSecPerKm, start_t_s AS startTS, end_t_s AS endTS,
+        avg_power AS avgPower
+       FROM activity_laps WHERE activity_id = ? AND kind LIKE 'split_%' ORDER BY kind, idx`,
+    )
+    .all(id)
+    .map((split) => ({ ...split, partial: Boolean(split.partial) }))
+  const parse = (json, fallback) => {
+    if (!json) return fallback
+    try {
+      return JSON.parse(json)
+    } catch {
+      return fallback
+    }
+  }
+  return {
+    summary: hydrateSummary(row),
+    laps: parse(detail?.laps_json, []),
+    splits,
+    sets: parse(detail?.sets_json, []),
+    stream: stream ? parse(detail?.stream_json, []) : undefined,
+    track: track ? parse(detail?.track_json, []) : undefined,
+  }
+}
+
 export function deleteActivity(userId, id) {
   const db = openUserDb(userId)
   db.exec('BEGIN')
   try {
+    deleteRecords(db, 'activity_id = ?', [id])
     db.prepare('DELETE FROM activity_laps WHERE activity_id = ?').run(id)
     db.prepare('DELETE FROM activity_detail WHERE activity_id = ?').run(id)
     db.prepare('DELETE FROM activities WHERE id = ?').run(id)
@@ -543,6 +744,7 @@ export function deleteActivity(userId, id) {
 function deleteActivitiesWhere(db, where) {
   db.exec('BEGIN')
   try {
+    db.exec(`DELETE FROM activity_records WHERE activity_id IN (SELECT id FROM activities WHERE ${where})`)
     db.exec(`DELETE FROM activity_laps WHERE activity_id IN (SELECT id FROM activities WHERE ${where})`)
     db.exec(`DELETE FROM activity_detail WHERE activity_id IN (SELECT id FROM activities WHERE ${where})`)
     db.exec(`DELETE FROM activities WHERE ${where}`)

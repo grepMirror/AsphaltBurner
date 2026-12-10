@@ -1,5 +1,6 @@
 import type { Activity, StreamPoint } from '../types'
 import { num, type Key } from './i18n'
+import { farthest, fastest, segments } from '../../backend/shared/bestTimes.js'
 
 /** Riegel: T₂ = T₁ × (D₂/D₁)^1.06. The envelope is 1.04 (speed) to 1.08 (endurance). */
 const RIEGEL = 1.06
@@ -11,11 +12,6 @@ const MIN_R2 = 0.98
 const FIT_FROM = 120
 const FIT_TO = 1200
 const FRESH_MS = 90 * 24 * 60 * 60 * 1000
-const GAP_SEC = 180
-const PACE_MIN = 140
-const PACE_MAX = 900
-/** Usain Bolt's top speed (44.72 km/h) + 3 km/h. Faster than that is not running: the effort breaks there. */
-const MAX_SPEED = (44.72 + 3) / 3.6
 
 export type DistanceClass = 'short' | 'intermediate' | 'long' | 'veryLong'
 
@@ -121,9 +117,6 @@ export type SpeedModel = {
   now: number
 }
 
-type TimeHit = { seconds: number; hr: number | null }
-type SpanHit = { meters: number; hr: number | null }
-
 function activityDate(activity: Activity): string | null {
   const time = Date.parse(activity.date)
   return Number.isFinite(time) ? activity.date : null
@@ -140,119 +133,6 @@ function freshOf(date: string | null, now: number): Freshness {
   const time = Date.parse(date)
   if (!Number.isFinite(time)) return 'missing'
   return now - time <= FRESH_MS ? 'recent' : 'old'
-}
-
-function keptPace(seconds: number, meters: number): boolean {
-  if (meters <= 0 || seconds <= 0) return false
-  const pace = seconds / (meters / 1000)
-  return pace >= PACE_MIN && pace <= PACE_MAX
-}
-
-/** Breaks on a time gap, a distance step, or an impossible speed. The two sides are never joined, and a gap is never removed from the time. Stops stay inside the effort: elapsed time counts them. */
-function segments(stream: StreamPoint[]): StreamPoint[][] {
-  const out: StreamPoint[][] = []
-  let current: StreamPoint[] = []
-  for (const point of stream) {
-    const previous = current[current.length - 1]
-    const dt = previous ? point.t - previous.t : 0
-    const dd = previous ? point.d - previous.d : 0
-    const tooFast = (point.speed ?? 0) > MAX_SPEED || (dt > 0 && dd / dt > MAX_SPEED)
-    const broken = previous !== undefined && (dt <= 0 || dt > GAP_SEC || dd < 0 || tooFast)
-    if (broken) {
-      if (current.length >= 2) out.push(current)
-      current = [point]
-      continue
-    }
-    current.push(point)
-  }
-  if (current.length >= 2) out.push(current)
-  return out
-}
-
-/** Distance tolerance per record: 1 km exact, 5 km ±100 m, 10 km and longer ±200 m. */
-function toleranceM(meters: number): number {
-  if (meters < 5000) return 0
-  return meters < 10000 ? 100 : 200
-}
-
-function hrOf(segment: StreamPoint[], t0: number, t1: number): number | null {
-  let sum = 0
-  let weight = 0
-  for (let index = 0; index < segment.length - 1; index += 1) {
-    const start = segment[index]
-    const end = segment[index + 1]
-    const left = Math.max(start.t, t0)
-    const right = Math.min(end.t, t1)
-    if (right <= left || start.hr === null || start.hr < 40 || start.hr > 230) continue
-    sum += start.hr * (right - left)
-    weight += right - left
-  }
-  return weight > 0 ? Math.round(sum / weight) : null
-}
-
-/** Fastest continuous stretch covering exactly `covered` metres: time, pace over that distance, heart rate. */
-function fastestCovering(segment: StreamPoint[], covered: number): { seconds: number; pace: number; hr: number | null } | null {
-  let best: { seconds: number; pace: number; hr: number | null } | null = null
-  let end = 1
-  for (let start = 0; start < segment.length - 1; start += 1) {
-    const need = segment[start].d + covered
-    if (end < start + 1) end = start + 1
-    while (end < segment.length && segment[end].d < need) end += 1
-    if (end >= segment.length) break
-    const before = segment[end - 1]
-    const after = segment[end]
-    const span = after.d - before.d
-    if (span <= 0) continue
-    const tEnd = before.t + ((after.t - before.t) * (need - before.d)) / span
-    const seconds = tEnd - segment[start].t
-    if (seconds <= 0 || !keptPace(seconds, covered)) continue
-    const pace = seconds / (covered / 1000)
-    if (!best || pace < best.pace) best = { seconds, pace, hr: hrOf(segment, segment[start].t, tEnd) }
-  }
-  return best
-}
-
-/**
- * Fastest time to cover `meters` inside one unbroken segment.
- * A segment that reaches the distance is measured over exactly that distance.
- * One that stops short, but inside the tolerance, counts as a whole: its own pace, scaled to the nominal distance.
- * A shorter window is never searched, so tolerance cannot turn part of a longer run into an easier record.
- */
-function fastest(segment: StreamPoint[], meters: number): TimeHit | null {
-  const first = segment[0]
-  const last = segment[segment.length - 1]
-  const length = last.d - first.d
-  if (length >= meters) {
-    const hit = fastestCovering(segment, meters)
-    return hit ? { seconds: hit.pace * (meters / 1000), hr: hit.hr } : null
-  }
-  const tolerance = toleranceM(meters)
-  if (length < meters - tolerance) return null
-  const seconds = last.t - first.t
-  if (!keptPace(seconds, length)) return null
-  return { seconds: (seconds / length) * meters, hr: hrOf(segment, first.t, last.t) }
-}
-
-/** Farthest continuous distance covered in `seconds`. */
-function farthest(segment: StreamPoint[], seconds: number): SpanHit | null {
-  let best: SpanHit | null = null
-  let end = 1
-  for (let start = 0; start < segment.length - 1; start += 1) {
-    const tEnd = segment[start].t + seconds
-    if (segment[segment.length - 1].t < tEnd) break
-    if (end < start + 1) end = start + 1
-    while (end < segment.length && segment[end].t < tEnd) end += 1
-    if (end >= segment.length) break
-    const before = segment[end - 1]
-    const after = segment[end]
-    const span = after.t - before.t
-    if (span <= 0) continue
-    const dEnd = before.d + ((after.d - before.d) * (tEnd - before.t)) / span
-    const covered = dEnd - segment[start].d
-    if (!keptPace(seconds, covered)) continue
-    if (!best || covered > best.meters) best = { meters: covered, hr: hrOf(segment, segment[start].t, tEnd) }
-  }
-  return best
 }
 
 function paceAt(anchor: DistanceRecord, meters: number, exponent: number): number {
