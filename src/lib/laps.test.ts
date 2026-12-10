@@ -82,9 +82,7 @@ describe('swim lap figures', () => {
     // Garmin's session figures are shown before the ones computed from the laps.
     const fromGarmin = swimTotals({
       laps: [lap({ timerSec: 100, distanceM: 100, lengths: 4, strokes: 40 })],
-      sessionPace100: 90,
-      sessionSwolf: 44,
-      sessionStrokesPerLength: 9.5,
+      metrics: { swim: { pace100: 90, swolf: 44, strokesPerLength: 9.5 } },
     })
     expect(fromGarmin).toMatchObject({ pace100: 90, strokesPerLength: 9.5, swolf: 44 })
     expect(swimTotals({})).toBeNull()

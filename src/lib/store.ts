@@ -1,3 +1,4 @@
+import { normalizeActivities } from './activityModel'
 import { normalizeSport } from './format'
 import { DEFAULT_PROFILE_ID, corosKeyOf, garminKeyOf, type Profile } from './profiles'
 import { sportFromType } from './strava'
@@ -49,7 +50,7 @@ export async function loadBundle(key: string = SHARED_KEY): Promise<SavedBundle 
   return {
     ...bundle,
     // Re-derive from the type, so rows saved before a mapping fix (hiking counted as run) are corrected.
-    activities: bundle.activities.map((activity) => ({
+    activities: normalizeActivities(bundle.activities).map((activity) => ({
       ...activity,
       sport: activity.type ? sportFromType(activity.type) : normalizeSport(String(activity.sport)),
     })),

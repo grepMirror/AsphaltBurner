@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY package.json ./
 COPY src ./src
+COPY scripts ./scripts
 
 ENV DATA_DIR=/data
 VOLUME ["/data"]

@@ -48,10 +48,9 @@ export function distanceSplits(stream, splitM = 1000) {
     if (seconds <= 0) continue
     const pace = seconds / (distance / 1000)
     if (pace < 140 || pace > 1200) continue
-    const heart = stream
-      .filter((sample) => sample.d >= start && sample.d <= stop)
-      .map((sample) => sample.hr)
-      .filter((value) => typeof value === 'number' && value > 0)
+    const inside = stream.filter((sample) => sample.d >= start && sample.d <= stop)
+    const heart = inside.map((sample) => sample.hr).filter((value) => typeof value === 'number' && value > 0)
+    const watts = inside.map((sample) => sample.power).filter((value) => typeof value === 'number' && value > 0)
     const partial = distance < splitM * 0.98
     const startT = timeAtDistance(stream, start)
     const endT = timeAtDistance(stream, stop)
@@ -59,6 +58,7 @@ export function distanceSplits(stream, splitM = 1000) {
       label: partial ? String(Math.round((stop / 1000) * 10) / 10) : String(Math.round(stop / 1000)),
       pace,
       hr: heart.length ? heart.reduce((sum, value) => sum + value, 0) / heart.length : null,
+      power: watts.length ? watts.reduce((sum, value) => sum + value, 0) / watts.length : null,
       partial,
       distanceM: distance,
       movingSec: seconds,

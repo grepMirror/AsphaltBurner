@@ -12,6 +12,7 @@ declare module 'fit-file-parser' {
     enhanced_speed?: number
     heart_rate?: number
     cadence?: number
+    power?: number
   }
 
   export type FitLap = {
@@ -28,6 +29,8 @@ declare module 'fit-file-parser' {
     avg_cadence?: number
     avg_fractional_cadence?: number
     total_ascent?: number
+    avg_power?: number
+    max_power?: number
     intensity?: string | number
     swim_stroke?: string | number
     num_lengths?: number
@@ -45,6 +48,18 @@ declare module 'fit-file-parser' {
     length_type?: string | number
   }
 
+  /** One exercise set. Field names follow the FIT profile; the names are only read when the parser provides them. */
+  export type FitSet = {
+    start_time?: Date | string
+    duration?: number
+    repetitions?: number
+    weight?: number
+    set_type?: string | number
+    category?: string | number
+    category_subtype?: string | number
+    wkt_step_index?: number
+  }
+
   export type FitSession = {
     start_time?: Date | string
     sport?: string
@@ -57,6 +72,13 @@ declare module 'fit-file-parser' {
     max_heart_rate?: number
     avg_cadence?: number
     avg_fractional_cadence?: number
+    avg_power?: number
+    max_power?: number
+    normalized_power?: number
+    total_work?: number
+    intensity_factor?: number
+    training_stress_score?: number
+    total_training_effect?: number
     pool_length?: number
     pool_length_unit?: string | number
     avg_speed?: number
@@ -68,6 +90,8 @@ declare module 'fit-file-parser' {
     sessions?: FitSession[]
     laps?: FitLap[]
     lengths?: FitLength[]
+    /** FIT `set` messages (strength). The bundled parser does not decode their fields yet, so this is empty on real files. */
+    sets?: FitSet[]
   }
 
   export default class FitParser {

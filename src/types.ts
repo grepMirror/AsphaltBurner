@@ -1,4 +1,4 @@
-export type Sport = 'run' | 'swim' | 'ride' | 'other'
+export type Sport = 'run' | 'swim' | 'ride' | 'strength' | 'other'
 
 export type StreamPoint = {
   t: number
@@ -7,6 +7,8 @@ export type StreamPoint = {
   hr: number | null
   cad: number | null
   speed: number | null
+  /** Watts, when the device records power. */
+  power?: number | null
 }
 
 export type SwimStroke = 'freestyle' | 'backstroke' | 'breaststroke' | 'butterfly' | 'drill' | 'mixed' | 'im'
@@ -41,6 +43,48 @@ export type Lap = {
   strokes: number | null
   /** Per-length details of a pool swim lap, when the FIT file recorded length messages. */
   lengthItems?: SwimLength[]
+  /** Watts, when the device records power. */
+  avgPower?: number | null
+  maxPower?: number | null
+}
+
+/** One exercise set of a strength session (FIT `set` message, or a set the user logged). */
+export type StrengthSet = {
+  index: number
+  /** Exercise name, or the FIT exercise category when no name is given. */
+  exercise: string
+  category: string | null
+  kind: 'active' | 'rest'
+  reps: number | null
+  weightKg: number | null
+  durationSec: number
+  startSec: number
+}
+
+/** Sport figures that do not need a column. Stored in `activities.metrics_json`, `strength.sets` in `activity_detail.sets_json`. */
+export type ActivityMetrics = {
+  run?: { maxPower?: number | null; normalizedPower?: number | null }
+  ride?: {
+    maxPower?: number | null
+    normalizedPower?: number | null
+    workKj?: number | null
+    intensityFactor?: number | null
+    tss?: number | null
+    indoor?: boolean | null
+  }
+  /** Pool swim figures as Garmin reports them, or computed from the laps when the file has none. */
+  swim?: {
+    /** Seconds per 100 m. */
+    pace100?: number | null
+    swolf?: number | null
+    strokesPerLength?: number | null
+  }
+  strength?: {
+    totalSets?: number | null
+    totalReps?: number | null
+    totalVolumeKg?: number | null
+    sets?: StrengthSet[]
+  }
 }
 
 export type Activity = {
@@ -69,12 +113,10 @@ export type Activity = {
   maxHr?: number | null
   /** Session average cadence, FIT units (see `Lap.avgCadence`). */
   avgCadence?: number | null
-  /** Seconds per 100 m as Garmin reports it (FIT session or activity summary). Shown before the figure computed from the laps. */
-  sessionPace100?: number | null
-  /** Average SWOLF of a swim as the Garmin activity summary gives it. The FIT file has none. */
-  sessionSwolf?: number | null
-  /** Average strokes per length of a swim as the Garmin activity summary gives it (`avgStrokes`). The FIT file has none. */
-  sessionStrokesPerLength?: number | null
+  /** Session average power in watts. */
+  avgPower?: number | null
+  /** Sport-specific figures (swim SWOLF and pace, ride power and TSS, strength totals and sets). */
+  metrics?: ActivityMetrics
 }
 
 export type GarminState = {

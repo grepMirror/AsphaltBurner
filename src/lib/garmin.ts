@@ -1,5 +1,6 @@
 import JSZip from 'jszip'
-import type { Activity, GarminState } from '../types'
+import type { Activity, ActivityMetrics, GarminState } from '../types'
+import { mergeMetrics } from './activityModel'
 import { BACKEND_URL, backendOnline } from './backend'
 import { t } from './i18n'
 import { localWritesLocked } from './localWipe'
@@ -95,23 +96,49 @@ type Summary = {
   averageSwolf?: number
   /** Average strokes per length, drill lengths left out. */
   avgStrokes?: number
+  avgPower?: number
+  maxPower?: number
+  normPower?: number
+  totalSets?: number
+  totalReps?: number
+}
+
+/** The figures of a Garmin summary that a sport can use. The export and the live sync share the names, apart from units. */
+export type SummaryFigures = {
+  /** m/s. */
+  speedMps?: number
+  swolf?: number
+  strokesPerLength?: number
+  avgPower?: number
+  maxPower?: number
+  normPower?: number
+  totalSets?: number
+  totalReps?: number
 }
 
 /**
- * Garmin's own session averages of a swim, as its summaries give them (the export and the live sync use the same
- * names apart from the units). A missing or zero value stays null, so the figure computed from the laps is used.
+ * Garmin's own session figures for one sport, as its summaries give them. A missing or zero value stays null, so the
+ * figure computed from the laps (or the FIT file) is used. A swim's pace is 100 m divided by the average speed.
  */
-export function swimSummaryFigures(
-  sport: Activity['sport'],
-  figures: { speedMps?: number; swolf?: number; strokesPerLength?: number },
-): Pick<Activity, 'sessionPace100' | 'sessionSwolf' | 'sessionStrokesPerLength'> | Record<string, never> {
-  if (sport !== 'swim') return {}
+export function summaryFigures(sport: Activity['sport'], figures: SummaryFigures): Partial<Pick<Activity, 'avgPower' | 'metrics'>> {
   const positive = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
-  const speed = positive(figures.speedMps)
+  const metrics: ActivityMetrics = {}
+  if (sport === 'swim') {
+    const speed = positive(figures.speedMps)
+    metrics.swim = {
+      pace100: speed === null ? null : 100 / speed,
+      swolf: positive(figures.swolf),
+      strokesPerLength: positive(figures.strokesPerLength),
+    }
+  }
+  const power = { maxPower: positive(figures.maxPower), normalizedPower: positive(figures.normPower) }
+  const hasPower = power.maxPower !== null || power.normalizedPower !== null
+  if (sport === 'run' && hasPower) metrics.run = power
+  if (sport === 'ride' && hasPower) metrics.ride = power
+  if (sport === 'strength') metrics.strength = { totalSets: positive(figures.totalSets), totalReps: positive(figures.totalReps) }
   return {
-    sessionPace100: speed === null ? null : 100 / speed,
-    sessionSwolf: positive(figures.swolf),
-    sessionStrokesPerLength: positive(figures.strokesPerLength),
+    avgPower: positive(figures.avgPower),
+    ...(Object.keys(metrics).length > 0 ? { metrics } : {}),
   }
 }
 
@@ -138,6 +165,8 @@ export const GARMIN_TYPE: Record<string, string> = {
   indoor_cycling: 'VirtualRide',
   lap_swimming: 'Swim',
   open_water_swimming: 'Swim',
+  strength_training: 'StrengthTraining',
+  functional_strength_training: 'StrengthTraining',
   hiking: 'Hike',
   walking: 'Walk',
 }
@@ -242,7 +271,16 @@ function summaryActivity(summary: Summary, iso: string): Activity {
     avgHr: summary.averageHR ?? null,
     maxHr: summary.maxHR ?? null,
     poolLengthM: summaryPoolLength(summary.poolLength, summary.unitOfPoolLength),
-    ...swimSummaryFigures(sport, { speedMps: summary.averageSpeed, swolf: summary.averageSwolf, strokesPerLength: summary.avgStrokes }),
+    ...summaryFigures(sport, {
+      speedMps: summary.averageSpeed,
+      swolf: summary.averageSwolf,
+      strokesPerLength: summary.avgStrokes,
+      avgPower: summary.avgPower,
+      maxPower: summary.maxPower,
+      normPower: summary.normPower,
+      totalSets: summary.totalSets,
+      totalReps: summary.totalReps,
+    }),
     track: [],
     stream: [],
     source: 'garmin',
@@ -264,17 +302,18 @@ async function downloadFit(token: string, activityId: number | string): Promise<
 
 /**
  * What a FIT file adds to an activity. The FIT pool length wins over the summary's; a missing one keeps it.
- * The summary's session pace is kept when it has one (the FIT gives the same figure).
+ * The summary's own figures (session pace, average power, ...) are kept when they have one; the FIT gives the same figures.
  */
 export function withFit(activity: Activity, parsed: TrackFile): Activity {
-  const { poolLengthM, sessionPace100, ...detail } = parsed.detail
+  const { poolLengthM, metrics, avgPower, ...detail } = parsed.detail
   return {
     ...activity,
     track: parsed.track,
     stream: parsed.stream,
     ...detail,
     poolLengthM: poolLengthM ?? activity.poolLengthM ?? null,
-    sessionPace100: activity.sessionPace100 ?? sessionPace100 ?? null,
+    avgPower: activity.avgPower ?? avgPower ?? null,
+    metrics: mergeMetrics(metrics, activity.metrics),
   }
 }
 

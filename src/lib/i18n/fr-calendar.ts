@@ -4,6 +4,7 @@ export const frCalendar = {
   Run: 'Course à pied',
   Swim: 'Natation',
   Ride: 'Vélo',
+  Strength: 'Renforcement',
   Other: 'Autre',
   Others: 'Autres',
   Easy: 'Facile',

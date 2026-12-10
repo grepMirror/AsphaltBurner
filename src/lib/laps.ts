@@ -59,7 +59,7 @@ export type SwimTotals = {
 }
 
 /** Session figures of a pool swim, added up from its laps. Null when the activity has no laps. */
-export function swimTotals(activity: Pick<Activity, 'laps' | 'sessionPace100' | 'sessionSwolf' | 'sessionStrokesPerLength'>): SwimTotals | null {
+export function swimTotals(activity: Pick<Activity, 'laps' | 'metrics'>): SwimTotals | null {
   const laps = activity.laps ?? []
   if (laps.length === 0) return null
   const sum = (items: Lap[], pick: (lap: Lap) => number) => items.reduce((total, lap) => total + pick(lap), 0)
@@ -79,9 +79,9 @@ export function swimTotals(activity: Pick<Activity, 'laps' | 'sessionPace100' | 
     distanceM: sum(active, (lap) => lap.distanceM),
     lengths: sum(withLengths(active), (lap) => lap.lengths ?? 0),
     // Garmin's own session figures come first; the ones computed from the laps are the fallback.
-    pace100: activity.sessionPace100 ?? pacePer100(sum(basis, (lap) => lap.distanceM), sum(basis, (lap) => lap.timerSec)),
-    swolf: activity.sessionSwolf ?? (basisLengths > 0 ? Math.round(basisLengthSec / basisLengths + basisStrokes / basisLengths) : null),
-    strokesPerLength: activity.sessionStrokesPerLength ?? computedStrokes,
+    pace100: activity.metrics?.swim?.pace100 ?? pacePer100(sum(basis, (lap) => lap.distanceM), sum(basis, (lap) => lap.timerSec)),
+    swolf: activity.metrics?.swim?.swolf ?? (basisLengths > 0 ? Math.round(basisLengthSec / basisLengths + basisStrokes / basisLengths) : null),
+    strokesPerLength: activity.metrics?.swim?.strokesPerLength ?? computedStrokes,
   }
 }
 

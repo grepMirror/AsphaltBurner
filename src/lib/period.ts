@@ -153,7 +153,7 @@ export function buildBuckets(
 
   return starts.map((start) => {
     const next = addStep(start, grain)
-    const values: Record<Sport, number> = { run: 0, swim: 0, ride: 0, other: 0 }
+    const values: Record<Sport, number> = { run: 0, swim: 0, ride: 0, strength: 0, other: 0 }
     let km = 0
     let hours = 0
     let sessions = 0
