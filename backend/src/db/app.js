@@ -49,8 +49,24 @@ export function openAppDb() {
       created_at TEXT NOT NULL,
       PRIMARY KEY (owner_id, grantee_id)
     );
+    CREATE TABLE IF NOT EXISTS mcp_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      expires_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
   `)
   return db
+}
+
+/** Closes the app database connection. Used by tests, so their folders can be removed. */
+export function closeAppDb() {
+  if (db) db.close()
+  db = undefined
 }
 
 export function ensureBootstrapInvite() {
@@ -131,7 +147,84 @@ export function changePassword(userId, { currentPassword, newPassword }) {
     throw Object.assign(new Error('Current password is incorrect'), { status: 401 })
   }
   database.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), userId)
+  // A changed password ends every AI-assistant connection of the account, as a safety net against a leaked token.
+  database.prepare('DELETE FROM mcp_tokens WHERE user_id = ?').run(userId)
   return { ok: true }
+}
+
+/** Default lifetime of an AI-assistant token, and the longest one can be asked for. */
+export const MCP_TOKEN_DAYS = 90
+export const MCP_TOKEN_MAX_DAYS = 365
+/** Each account may hold this many AI-assistant tokens at once. */
+const MCP_TOKEN_LIMIT = 10
+const MCP_TOKEN_PREFIX = 'ab_mcp_'
+/** Minimum gap between two `last_used_at` writes, so a busy client does not write on every request. */
+const LAST_USED_WRITE_MS = 60 * 60 * 1000
+
+function tokenRow(row) {
+  return {
+    id: row.id,
+    label: row.label,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at ?? null,
+    expiresAt: row.expires_at,
+    expired: Date.parse(row.expires_at) < Date.now(),
+  }
+}
+
+/** Creates a token for `userId`. The plain token is returned once; only its SHA-256 hash is stored. */
+export function createMcpToken(userId, { label, days = MCP_TOKEN_DAYS } = {}) {
+  const database = openAppDb()
+  const active = database.prepare('SELECT COUNT(*) AS n FROM mcp_tokens WHERE user_id = ?').get(userId).n
+  if (active >= MCP_TOKEN_LIMIT) throw Object.assign(new Error('Too many AI assistant connections'), { status: 409 })
+  const lifetime = Math.min(MCP_TOKEN_MAX_DAYS, Math.max(1, Math.round(Number(days) || MCP_TOKEN_DAYS)))
+  const token = `${MCP_TOKEN_PREFIX}${crypto.randomBytes(32).toString('hex')}`
+  const now = new Date()
+  const row = {
+    id: crypto.randomUUID(),
+    label: String(label || 'AI assistant').trim().slice(0, 60) || 'AI assistant',
+    created_at: now.toISOString(),
+    last_used_at: null,
+    expires_at: new Date(now.getTime() + lifetime * 24 * 60 * 60 * 1000).toISOString(),
+  }
+  database
+    .prepare('INSERT INTO mcp_tokens (id, user_id, label, token_hash, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(row.id, userId, row.label, hashToken(token), row.created_at, row.last_used_at, row.expires_at)
+  return { token, ...tokenRow(row) }
+}
+
+/** The account's AI-assistant tokens, newest first. Never includes the token itself. */
+export function listMcpTokens(userId) {
+  return openAppDb()
+    .prepare('SELECT id, label, created_at, last_used_at, expires_at FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC')
+    .all(userId)
+    .map(tokenRow)
+}
+
+/** Revokes one token of `userId`. Returns false when no such token exists for that account. */
+export function revokeMcpToken(userId, id) {
+  const result = openAppDb().prepare('DELETE FROM mcp_tokens WHERE id = ? AND user_id = ?').run(String(id), userId)
+  return Number(result.changes) > 0
+}
+
+/** The account behind a valid, unexpired AI-assistant bearer token, or null. */
+export function userFromMcpAuth(header) {
+  if (!header || typeof header !== 'string' || !header.toLowerCase().startsWith('bearer ')) return null
+  const token = header.slice(7).trim()
+  if (!token.startsWith(MCP_TOKEN_PREFIX)) return null
+  const database = openAppDb()
+  const row = database
+    .prepare(
+      `SELECT t.id AS id, t.user_id AS userId, t.expires_at AS expires_at, t.last_used_at AS last_used_at, u.username AS username
+       FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?`,
+    )
+    .get(hashToken(token))
+  if (!row || Date.parse(row.expires_at) < Date.now()) return null
+  const last = row.last_used_at ? Date.parse(row.last_used_at) : 0
+  if (Date.now() - last > LAST_USED_WRITE_MS) {
+    database.prepare('UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?').run(new Date().toISOString(), row.id)
+  }
+  return { id: row.userId, username: row.username, tokenId: row.id }
 }
 
 export function userFromAuth(header) {
@@ -195,6 +288,20 @@ export function sharedAthlete(granteeId, ownerId) {
          WHERE s.owner_id = ? AND s.grantee_id = ?`,
       )
       .get(ownerId, granteeId) ?? null
+  )
+}
+
+/** Same as `sharedAthlete`, but the athlete is named by username (what an AI client passes in). */
+export function sharedAthleteByName(granteeId, username) {
+  const name = String(username || '').trim().toLowerCase()
+  if (!name) return null
+  return (
+    openAppDb()
+      .prepare(
+        `SELECT u.id AS id, u.username AS username FROM shares s JOIN users u ON u.id = s.owner_id
+         WHERE u.username = ? AND s.grantee_id = ?`,
+      )
+      .get(name, granteeId) ?? null
   )
 }
 

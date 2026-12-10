@@ -5,7 +5,9 @@ import { garmin } from './connectors/garmin.js'
 import {
   addShare,
   changePassword,
+  createMcpToken,
   ensureBootstrapInvite,
+  listMcpTokens,
   listShares,
   loginUser,
   logoutToken,
@@ -13,9 +15,11 @@ import {
   openAppDb,
   registerUser,
   removeShare,
+  revokeMcpToken,
   sharedAthlete,
   userFromAuth,
 } from './db/app.js'
+import { handleMcpHttp } from './mcp/handler.js'
 import { deleteCredential, putCredential, readCredentials } from './db/credentials.js'
 import {
   deleteActivity,
@@ -169,12 +173,45 @@ async function handleShares(req, res, url, actor) {
   return true
 }
 
+/** AI-assistant tokens of the signed-in account. Like sharing, always the account itself, never an athlete it acts as. */
+async function handleMcpTokens(req, res, url, actor) {
+  if (url.pathname !== '/api/me/mcp-tokens' && !url.pathname.startsWith('/api/me/mcp-tokens/')) return false
+  try {
+    if (req.method === 'GET' && url.pathname === '/api/me/mcp-tokens') {
+      sendJson(res, 200, { items: listMcpTokens(actor.id) }, CORS)
+      return true
+    }
+    if (req.method === 'POST' && url.pathname === '/api/me/mcp-tokens') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const created = createMcpToken(actor.id, { label: body.label, days: body.days })
+      // The plain token is in this one response only. The list never contains it.
+      sendJson(res, 201, { ...created, items: listMcpTokens(actor.id) }, CORS)
+      return true
+    }
+    const match = url.pathname.match(/^\/api\/me\/mcp-tokens\/([^/]+)$/)
+    if (req.method === 'DELETE' && match) {
+      if (!revokeMcpToken(actor.id, decodeURIComponent(match[1]))) {
+        sendJson(res, 404, { error: 'Unknown token' }, CORS)
+        return true
+      }
+      sendJson(res, 200, { items: listMcpTokens(actor.id) }, CORS)
+      return true
+    }
+  } catch (error) {
+    sendJson(res, error.status || 500, { error: error.message || 'Token request failed' }, CORS)
+    return true
+  }
+  sendJson(res, 404, { error: 'Unknown mcp-tokens route' }, CORS)
+  return true
+}
+
 async function handleMe(req, res, url) {
   if (!url.pathname.startsWith('/api/me')) return false
   const actor = requireUser(req, res)
   if (!actor) return true
 
   if (await handleShares(req, res, url, actor)) return true
+  if (await handleMcpTokens(req, res, url, actor)) return true
 
   // Acting as an athlete (`x-act-as: <athlete id>`): every data route below runs on the athlete's data.
   const askedAthlete = req.headers['x-act-as']
@@ -455,6 +492,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (url.pathname === '/mcp') {
+      await handleMcpHttp(req, res)
+      return
+    }
     if (await handleAuth(req, res, url)) return
     if (await handleMe(req, res, url)) return
     if (await handleConnector(req, res, url)) return

@@ -1,6 +1,9 @@
 import type { Activity, DateWindow, Sport } from '../types'
 import { fmtDate, t, weekdayName, type Key } from './i18n'
-import { heartRateZone, intensityFromHeartRate, INTENSITY_COLOR, type HrBasis, type ZoneEdges, DEFAULT_ZONES } from './intensity'
+import { INTENSITY_COLOR, type HrBasis, type ZoneEdges, DEFAULT_ZONES } from './intensity'
+import { zoneFractions } from '../../backend/shared/zones.js'
+
+export { zoneFractions }
 import { formatDayInput, formatWindow, parseDay, startOfWeek, windowBounds } from './period'
 
 export type LoadRange = 'current' | '4w' | '8w' | '12w' | 'custom'
@@ -58,8 +61,6 @@ export type ZoneShare = {
   value: number
 }
 
-const GAP_CAP_SEC = 180
-
 /**
  * Sports the training load counts. Swim metres would swell the km bars (and rides the hours), so only runs
  * count for now; add a sport here to count it again.
@@ -89,37 +90,6 @@ export function loadBounds(range: LoadRange, custom: DateWindow | null, now = ne
 export function loadWindowLabel(range: LoadRange, custom: DateWindow | null, now = new Date()): string {
   const bounds = loadBounds(range, custom, now)
   return formatWindow({ start: formatDayInput(new Date(bounds.start)), end: formatDayInput(new Date(bounds.end)) })
-}
-
-function bandSlot(hr: number, maxHr: number, style: ZoneStyle, zones: ZoneEdges, basis?: HrBasis): number {
-  if (style === '5') return heartRateZone(hr, maxHr, zones, basis) - 1
-  const level = intensityFromHeartRate(hr, maxHr, zones, basis)
-  if (level === 'medium') return 1
-  if (level === 'hard') return 2
-  return 0
-}
-
-/** Share of the session in each displayed band. A session with only an average heart rate counts entirely in that band. */
-export function zoneFractions(activity: Activity, maxHr: number, style: ZoneStyle = '5', zones: ZoneEdges = DEFAULT_ZONES, basis?: HrBasis): number[] | null {
-  const weights = style === '5' ? [0, 0, 0, 0, 0] : [0, 0, 0]
-  const stream = activity.stream ?? []
-  for (let index = 0; index < stream.length - 1; index += 1) {
-    const current = stream[index]
-    const next = stream[index + 1]
-    const span = next.t - current.t
-    if (span <= 0 || span > GAP_CAP_SEC) continue
-    const hr = current.hr ?? next.hr
-    if (hr === null || hr <= 0) continue
-    weights[bandSlot(hr, maxHr, style, zones, basis)] += span
-  }
-  const total = weights.reduce((sum, value) => sum + value, 0)
-  if (total > 0) return weights.map((value) => value / total)
-  if (activity.avgHr && activity.avgHr > 0) {
-    const only = weights.map(() => 0)
-    only[bandSlot(activity.avgHr, maxHr, style, zones, basis)] = 1
-    return only
-  }
-  return null
 }
 
 function metricAmount(activity: Activity, metric: LoadMetric): number {

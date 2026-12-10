@@ -72,8 +72,8 @@ describe('migrateUserDb', () => {
 
     // run-1 has no extra_json, so only the two rows that had one are backfilled.
     const result = userDb.migrateUserDb(db)
-    expect(result).toEqual({ from: 0, to: 1, migrated: 2 })
-    expect(userDb.userDbVersion(db)).toBe(1)
+    expect(result).toEqual({ from: 0, to: 2, migrated: 2, records: 0 })
+    expect(userDb.userDbVersion(db)).toBe(2)
 
     const swim = db.prepare('SELECT sub_sport, pool_length_m, pool_unit, max_hr, metrics_json FROM activities WHERE id = ?').get('swim-1')
     expect(swim).toEqual({
@@ -87,8 +87,20 @@ describe('migrateUserDb', () => {
     expect(JSON.parse(detail.laps_json)).toEqual(legacyRows()[0].extra.laps)
     expect(detail.extra_json).toBeNull()
 
-    expect(userDb.migrateUserDb(db)).toEqual({ from: 1, to: 1, migrated: 0 })
+    expect(userDb.migrateUserDb(db)).toEqual({ from: 2, to: 2, migrated: 0, records: 0 })
     db.close()
+  })
+
+  it('fills activity_records from the stored streams when moving to version 2', () => {
+    const file = path.join(dataDir, 'records-migrate.sqlite')
+    const old = seedVersionZero(file, [{ id: 'run-r', date: '2026-11-20T07:00:00.000Z', sport: 'run', type: 'Run', extra: null }])
+    old.prepare('UPDATE activity_detail SET stream_json = ? WHERE activity_id = ?').run(JSON.stringify(runStream()), 'run-r')
+    expect(userDb.migrateUserDb(old, { batchSize: 1 })).toEqual({ from: 0, to: 2, migrated: 0, records: 2 })
+    expect(old.prepare('SELECT distance_m AS distanceM, time_sec AS timeSec FROM activity_records ORDER BY distance_m').all()).toEqual([
+      { distanceM: 1000, timeSec: 360 },
+      { distanceM: 5000, timeSec: 1800 },
+    ])
+    old.close()
   })
 
   it('backfills in batches of the given size', () => {
@@ -100,6 +112,11 @@ describe('migrateUserDb', () => {
     batched.close()
   })
 })
+
+/** 51 points, one every 100 m, 36 s apart: a steady 10 km/h run of 5 km. */
+function runStream() {
+  return Array.from({ length: 51 }, (_, index) => ({ t: index * 36, d: index * 100, alt: 100, hr: 140, cad: null, speed: 2.8 }))
+}
 
 describe('upsert and read back', () => {
   const at = (minute) => new Date(Date.UTC(2026, 11, 2, 10, minute)).toISOString()
@@ -194,8 +211,8 @@ describe('upsert and read back', () => {
         elevationM: 20,
         avgHr: 140,
         track: [],
-        // One point every 100 m, 36 s apart: 5 km of 1 km splits.
-        stream: Array.from({ length: 51 }, (_, index) => ({ t: index * 36, d: index * 100, alt: 100, hr: 140, cad: null, speed: 2.8 })),
+        // 5 km of 1 km splits.
+        stream: runStream(),
         updatedAt: at(7),
       },
     ])
@@ -241,10 +258,29 @@ describe('upsert and read back', () => {
     expect(splits('swim-2')).toEqual([])
     expect(splits('gym-1')).toEqual([])
   })
+
+  it('keeps best run times per record distance, only for runs', () => {
+    const rows = userDb.listRecordRows(USER).filter((row) => row.activityId === 'run-3')
+    expect(rows.map((row) => [row.distanceM, row.timeSec])).toEqual([
+      [1000, 360],
+      [5000, 1800],
+    ])
+    expect(userDb.listRecordRows(USER).some((row) => ['ride-1', 'swim-2', 'gym-1'].includes(row.activityId))).toBe(false)
+  })
+
+  it('keeps the stored records when a push has no stream, and refreshes the date', () => {
+    userDb.upsertActivities(USER, [{ id: 'run-3', name: 'Easy', type: 'Run', sport: 'run', date: at(6), movingSec: 1800, elapsedSec: 1800, distanceM: 5000, elevationM: 20, avgHr: 140, updatedAt: at(9) }])
+    expect(userDb.listRecordRows(USER, { from: at(0), to: at(59) }).filter((row) => row.activityId === 'run-3')).toHaveLength(2)
+  })
+
+  it('removes the records with the activity', () => {
+    userDb.deleteActivity(USER, 'run-3')
+    expect(userDb.listRecordRows(USER).some((row) => row.activityId === 'run-3')).toBe(false)
+  })
 })
 
 describe('lazy migration on first open', () => {
-  it('backs up a version 0 file and migrates it when the account is opened', () => {
+  it('migrates a version 0 file when the account is opened, without keeping a copy', () => {
     const dir = path.join(dataDir, 'users', LAZY_USER)
     fs.mkdirSync(dir, { recursive: true })
     const file = path.join(dir, 'user.sqlite')
@@ -252,10 +288,10 @@ describe('lazy migration on first open', () => {
 
     const list = userDb.listActivities(LAZY_USER, { limit: 10 })
     expect(list.find((row) => row.id === 'swim-1').poolLengthM).toBe(25)
-    expect(fs.existsSync(`${file}.bak-v0`)).toBe(true)
+    expect(fs.readdirSync(dir).filter((name) => name.includes('.bak'))).toEqual([])
 
     const check = new DatabaseSync(file, { readOnly: true })
-    expect(userDb.userDbVersion(check)).toBe(1)
+    expect(userDb.userDbVersion(check)).toBe(2)
     check.close()
   })
 })
