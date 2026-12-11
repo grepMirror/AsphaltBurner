@@ -204,6 +204,42 @@ describe('withFit', () => {
     expect(next.metrics?.ride).toEqual({ maxPower: 480, normalizedPower: 225, workKj: 1080 })
     expect(withFit(summary, parsed({ laps: [], avgPower: 199 })).avgPower).toBe(199)
   })
+
+  it('scales the FIT stream and laps when Connect summary distance disagrees with the file', () => {
+    const run = { ...summary, sport: 'run', type: 'Run', distanceM: 4760, poolLengthM: null } as Activity
+    const file: TrackFile = {
+      track: [],
+      stream: [
+        { t: 0, d: 0, alt: null, hr: 140, cad: null, speed: 4 },
+        { t: 800, d: 3100, alt: null, hr: 150, cad: null, speed: 4 },
+        { t: 1600, d: 6212, alt: null, hr: 160, cad: null, speed: 4 },
+      ],
+      startedAt: start.getTime(),
+      detail: {
+        laps: [
+          {
+            kind: 'active',
+            startSec: 0,
+            timerSec: 800,
+            elapsedSec: 800,
+            distanceM: 3100,
+            avgHr: 145,
+            maxHr: null,
+            avgSpeed: 3.875,
+            avgCadence: null,
+            ascentM: null,
+            stroke: null,
+            lengths: null,
+            strokes: null,
+          },
+        ],
+      },
+    }
+    const next = withFit(run, file)
+    expect(next.stream[next.stream.length - 1].d).toBeCloseTo(4760, 5)
+    expect(next.laps?.[0].distanceM).toBeCloseTo((3100 * 4760) / 6212, 5)
+    expect(next.stream[1].speed).toBeCloseTo((4 * 4760) / 6212, 5)
+  })
 })
 
 describe('summaryFigures', () => {

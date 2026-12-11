@@ -109,6 +109,11 @@ export const frCalendar = {
   'Read laps from Garmin': 'Lire les tours depuis Garmin',
   'Reading…': 'Lecture…',
   'Garmin has no readable file for this session.': 'Garmin n’a pas de fichier lisible pour cette séance.',
+  'Re-sync from watch': 'Resynchroniser depuis la montre',
+  'Re-sync': 'Resynchroniser',
+  'This activity will be synced and replaced from Garmin or COROS. Are you sure?':
+    'Cette activité va être synchronisée puis remplacée par l’activité depuis Garmin ou Coros, êtes-vous sûr\u00a0?',
+  'This activity could not be refreshed from the watch.': 'Impossible de resynchroniser cette activité depuis la montre.',
   'Copy the session as text': 'Copier la séance en texte',
   'Copy failed': 'Échec de la copie',
   'Interval {n}': 'Intervalle {n}',

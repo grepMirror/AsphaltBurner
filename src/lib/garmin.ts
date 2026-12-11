@@ -2,6 +2,7 @@ import JSZip from 'jszip'
 import type { Activity, ActivityMetrics, GarminState } from '../types'
 import { mergeMetrics } from './activityModel'
 import { BACKEND_URL, backendOnline } from './backend'
+import { localDayKey } from './calendar'
 import { t } from './i18n'
 import { localWritesLocked } from './localWipe'
 import { parseFit, sportFromType, type TrackFile } from './strava'
@@ -301,16 +302,42 @@ async function downloadFit(token: string, activityId: number | string): Promise<
 }
 
 /**
+ * When Connect edits the session distance, the summary updates but the FIT stream often keeps the old metres.
+ * Scale stream (and FIT lap) distances so the end matches the summary when they disagree by more than 2% or 50 m.
+ */
+function alignDistances<T extends { d: number; speed?: number | null }>(
+  stream: T[],
+  laps: Activity['laps'] | undefined,
+  targetM: number,
+): { stream: T[]; laps: Activity['laps'] | undefined } {
+  const end = stream.length ? stream[stream.length - 1].d : 0
+  if (!(targetM > 0) || !(end > 0)) return { stream, laps }
+  const gap = Math.abs(end - targetM)
+  if (gap <= Math.max(50, targetM * 0.02)) return { stream, laps }
+  const factor = targetM / end
+  return {
+    stream: stream.map((point) => ({
+      ...point,
+      d: point.d * factor,
+      speed: point.speed == null ? point.speed : point.speed * factor,
+    })),
+    laps: laps?.map((lap) => ({ ...lap, distanceM: lap.distanceM * factor, avgSpeed: lap.avgSpeed == null ? lap.avgSpeed : lap.avgSpeed * factor })),
+  }
+}
+
+/**
  * What a FIT file adds to an activity. The FIT pool length wins over the summary's; a missing one keeps it.
  * The summary's own figures (session pace, average power, ...) are kept when they have one; the FIT gives the same figures.
  */
 export function withFit(activity: Activity, parsed: TrackFile): Activity {
   const { poolLengthM, metrics, avgPower, ...detail } = parsed.detail
+  const aligned = alignDistances(parsed.stream, detail.laps, activity.distanceM)
   return {
     ...activity,
     track: parsed.track,
-    stream: parsed.stream,
+    stream: aligned.stream,
     ...detail,
+    laps: aligned.laps,
     poolLengthM: poolLengthM ?? activity.poolLengthM ?? null,
     avgPower: activity.avgPower ?? avgPower ?? null,
     metrics: mergeMetrics(metrics, activity.metrics),
@@ -326,15 +353,45 @@ async function toActivity(token: string, summary: Summary, iso: string): Promise
 }
 
 /**
- * Reads the FIT file of an activity synced before laps were kept, and returns it with its laps.
- * Null when Garmin has no readable file for it.
+ * Re-downloads one Garmin activity and replaces the local copy.
+ * Prefers a fresh list summary for that day (name, distance, times), then the FIT for stream/laps.
+ * Null when Garmin has neither a readable summary nor a FIT file for it.
  */
 export async function refreshGarminActivity(state: GarminState, profileId: string, activity: Activity): Promise<Activity | null> {
   const garminId = activity.id.startsWith('garmin:') ? activity.id.slice('garmin:'.length) : null
   if (!garminId) return null
   const { token } = await resolveBearer(state, profileId)
+  const day = localDayKey(activity.date)
+  let summary: Summary | null = null
+  if (day) {
+    for (let start = 0; ; ) {
+      const page = await listPage(token, start, { startDate: day, endDate: day })
+      if (page.length === 0) break
+      summary = page.find((row) => String(row.activityId) === garminId) ?? null
+      if (summary) break
+      start += page.length
+      if (page.length < PAGE) break
+      await pause(PAUSE_MS)
+    }
+  }
   const parsed = await downloadFit(token, garminId)
-  return parsed ? withFit(activity, parsed) : null
+  if (summary) {
+    const at = startOf(summary)
+    const base = summaryActivity(summary, at?.iso ?? activity.date)
+    return parsed ? withFit(base, parsed) : base
+  }
+  if (!parsed) return null
+  const next = withFit(activity, parsed)
+  const fit = parsed.summary
+  if (!fit?.distanceM || fit.distanceM <= 0) return next
+  return {
+    ...next,
+    distanceM: fit.distanceM,
+    movingSec: fit.movingSec ?? next.movingSec,
+    elapsedSec: fit.elapsedSec ?? next.elapsedSec,
+    elevationM: fit.elevationM ?? next.elevationM,
+    avgHr: next.avgHr ?? (fit.avgHr ? Math.round(fit.avgHr) : null),
+  }
 }
 
 async function listPage(token: string, start: number, range: { startDate?: string; endDate?: string }): Promise<Summary[]> {

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
+import { useActivities } from '../lib/activities'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
 import { fmtDate, num, t as tr, useT } from '../lib/i18n'
 import { DEFAULT_HR_METHOD, DEFAULT_REST_HR, DEFAULT_ZONES, INTENSITY_COLOR, heartRateZone, intensityFromHeartRate, zoneCutBpm, type HrMethod, type ZoneEdges } from '../lib/intensity'
@@ -11,7 +12,10 @@ import { clock } from '../lib/sessionText'
 import type { Activity, Lap } from '../types'
 import { BAND_ACTIVE, BAND_REST, CROSSHAIR, GRID, SERIES, TICK } from './chartChrome'
 import { ChartFrame, svgLocalPoint } from './ChartFrame'
+import { RefreshIcon } from './icons'
 import { LapsBoard } from './LapsBoard'
+import { Modal } from './Modal'
+import { BTN_PRIMARY, BTN_SECONDARY, ROUND_ICON } from './ui'
 
 type Axis = 'time' | 'distance'
 
@@ -108,27 +112,85 @@ export function SessionView({
   )
   const renderRunTip = useCallback((row: StreamRow) => <RunTip row={row} />, [])
   const pool = poolLabel(activity, '\u00a0')
+  const { garmin, coros, garminBusy, corosBusy, refreshFromWatch } = useActivities()
+  const canRefresh =
+    ((activity.source === 'garmin' || activity.source === 'garmin-export' || activity.id.startsWith('garmin:')) && Boolean(garmin)) ||
+    ((activity.source === 'coros' || activity.id.startsWith('coros:')) && Boolean(coros))
+  const [confirmRefresh, setConfirmRefresh] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
 
   useEffect(() => {
     window.scrollTo(0, 0)
     setHover(null)
+    setConfirmRefresh(false)
+    setRefreshError(null)
   }, [activity.id])
+
+  const runRefresh = async () => {
+    setRefreshing(true)
+    setRefreshError(null)
+    try {
+      if (!(await refreshFromWatch(activity.id))) {
+        setRefreshError(t('This activity could not be refreshed from the watch.'))
+        return
+      }
+      setConfirmRefresh(false)
+    } catch (cause) {
+      setRefreshError(cause instanceof Error ? cause.message : t('This activity could not be refreshed from the watch.'))
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   return (
     <div className="space-y-4">
       <button type="button" onClick={onBack} className="-my-2 py-2 text-sm text-slate-900/60 hover:text-slate-900">
         {backLabel ?? t('← Back to activities')}
       </button>
-      <header>
-        <h1 className="font-display text-2xl font-semibold">{activity.name}</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          {activity.type} · {pool ? `${t('{length} pool', { length: pool })} · ` : ''}
-          {swim ? `${num(Math.round(activity.distanceM))}\u00a0m` : formatDistance(activity.distanceM)} ·{' '}
-          {Number.isNaN(when.getTime())
-            ? activity.date
-            : fmtDate(when, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-        </p>
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-semibold">{activity.name}</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            {activity.type} · {pool ? `${t('{length} pool', { length: pool })} · ` : ''}
+            {swim ? `${num(Math.round(activity.distanceM))}\u00a0m` : formatDistance(activity.distanceM)} ·{' '}
+            {Number.isNaN(when.getTime())
+              ? activity.date
+              : fmtDate(when, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+          </p>
+        </div>
+        {canRefresh ? (
+          <button
+            type="button"
+            aria-label={t('Re-sync from watch')}
+            title={t('Re-sync from watch')}
+            disabled={refreshing || garminBusy || corosBusy}
+            onClick={() => {
+              setRefreshError(null)
+              setConfirmRefresh(true)
+            }}
+            className={`${ROUND_ICON} -mr-1.5 shrink-0 text-slate-400 disabled:opacity-50`}
+          >
+            <RefreshIcon size={16} className={refreshing ? 'animate-spin' : undefined} />
+          </button>
+        ) : null}
       </header>
+      {confirmRefresh ? (
+        <Modal title={t('Re-sync from watch')} onClose={() => { if (!refreshing) setConfirmRefresh(false) }}>
+          <p className="text-sm leading-relaxed text-slate-600">
+            {t('This activity will be synced and replaced from Garmin or COROS. Are you sure?')}
+          </p>
+          {refreshError ? <p className="mt-3 text-xs text-rose-600">{refreshError}</p> : null}
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button type="button" disabled={refreshing} onClick={() => setConfirmRefresh(false)} className={`${BTN_SECONDARY} disabled:opacity-50`}>
+              {t('Cancel')}
+            </button>
+            <button type="button" disabled={refreshing || garminBusy || corosBusy} onClick={() => void runRefresh()} className={`${BTN_PRIMARY} disabled:opacity-50`}>
+              {refreshing ? t('Reading…') : t('Re-sync')}
+            </button>
+          </div>
+        </Modal>
+      ) : null}
 
       {swim ? (
         <>

@@ -287,7 +287,7 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
             <span className="text-slate-400">{t('No {type} planned last week', { type: label })}</span>
           )}
         </InfoCard>
-        <InfoCard label={t('Zone 1 · 90 days')}>
+        <InfoCard label={t('Estimated EF pace')}>
           {pace ? (
             <span className="tabular-nums">
               {paceText(pace.low)} – {paceText(pace.high)} <span className="text-slate-400">/km</span>

@@ -624,6 +624,31 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
 }
 
 /**
+ * Re-downloads one COROS activity and replaces the local copy.
+ * Looks up the sport record around the activity day, then rebuilds from FIT / detail.
+ * Null when COROS has no matching record.
+ */
+export async function refreshCorosActivity(state: CorosState, activity: Activity): Promise<Activity | null> {
+  const labelId = activity.id.startsWith('coros:') ? activity.id.slice('coros:'.length) : null
+  if (!labelId) return null
+  const day = activity.date.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
+  const access = await ensureAccess(state)
+  const session = await mcpInit(access.host, access.accessToken)
+  const center = ymd(new Date(`${day}T12:00:00`))
+  const startCompact = addDays(center, -3)
+  const endCompact = addDays(center, 3)
+  const text = await mcpCall(session, 10, 'querySportRecords', {
+    startDate: startCompact,
+    endDate: endCompact,
+    limit: 50,
+  })
+  const hit = parseRecords(text).find((row) => row.labelId === labelId)
+  if (!hit) return null
+  return recordToActivity(session, hit)
+}
+
+/**
  * Pulls COROS activities through official MCP tools.
  * Walks newest windows first; stops cleanly on FIT quota / auth errors.
  */

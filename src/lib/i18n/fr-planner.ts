@@ -167,7 +167,7 @@ export const frPlanner = {
   '{count} done': '{count} réalisées',
   planned: 'prévu',
   'No {type} planned last week': 'Rien de prévu en {type} la semaine dernière',
-  'Zone 1 · 90 days': 'Zone 1 · 90 jours',
+  'Estimated EF pace': 'Allure EF estimé',
   'Import runs with heart rate': 'Importez des sorties avec fréquence cardiaque',
   Measure: 'Mesure',
   '5 minutes less': '5 minutes de moins',

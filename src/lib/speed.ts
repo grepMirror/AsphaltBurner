@@ -117,6 +117,110 @@ export type SpeedModel = {
   now: number
 }
 
+/** Pace band in km/h. Same shape as the planner ZonePace. */
+export type PaceBand = { low: number; mid: number; high: number }
+
+/**
+ * Performance-based training paces. EF is the band used by the planner today;
+ * tempo, threshold, VMA and rep are kept for later targets.
+ */
+export type PaceZones = {
+  ef: PaceBand
+  tempo: number
+  threshold: number
+  vma: PaceBand
+  rep: number
+  source: 'vdot' | 'cs'
+  vdot: number | null
+  csKmh: number | null
+}
+
+/** Daniels–Gilbert oxygen cost of running at v m/min (ml/kg/min). */
+function oxygenCost(vMPerMin: number): number {
+  return -4.6 + 0.182258 * vMPerMin + 0.000104 * vMPerMin * vMPerMin
+}
+
+/** Share of VO2max sustainable for t minutes (Daniels–Gilbert). */
+function sustainableShare(tMin: number): number {
+  return 0.8 + 0.1894393 * Math.exp(-0.012778 * tMin) + 0.2989558 * Math.exp(-0.1932605 * tMin)
+}
+
+/** VDOT from a race or maximal effort. Daniels & Gilbert, Oxygen Power (1979). */
+export function vdotFromEffort(meters: number, seconds: number): number {
+  if (!(meters > 0) || !(seconds > 0)) return 0
+  const tMin = seconds / 60
+  const vMPerMin = meters / tMin
+  return oxygenCost(vMPerMin) / sustainableShare(tMin)
+}
+
+/** Speed in km/h whose oxygen cost equals vo2 ml/kg/min. */
+export function speedFromVo2(vo2: number): number {
+  const a = 0.000104
+  const b = 0.182258
+  const c = -(4.6 + vo2)
+  const disc = b * b - 4 * a * c
+  if (disc <= 0) return 0
+  const vMPerMin = (-b + Math.sqrt(disc)) / (2 * a)
+  return (vMPerMin * 60) / 1000
+}
+
+function bandFromPercents(vdot: number, lo: number, hi: number): PaceBand {
+  const low = speedFromVo2(lo * vdot)
+  const high = speedFromVo2(hi * vdot)
+  return { low, mid: speedFromVo2(((lo + hi) / 2) * vdot), high }
+}
+
+function bandFromCs(csKmh: number, lo: number, hi: number): PaceBand {
+  return { low: csKmh * lo, mid: csKmh * ((lo + hi) / 2), high: csKmh * hi }
+}
+
+/** Interval pace minus 6 s per 400 m (15 s/km faster). */
+function repFromInterval(intervalKmh: number): number {
+  const paceSecPerKm = 3600 / intervalKmh
+  return 3600 / (paceSecPerKm - 15)
+}
+
+/**
+ * Training paces from a SpeedModel. Caller must pass a model built from the last 90 days only.
+ * Prefers the highest VDOT among records ≥ 5 km; otherwise uses Critical Speed when the fit is valid.
+ */
+export function estimatePaceZones(model: SpeedModel): PaceZones | null {
+  let best: { vdot: number; record: DistanceRecord } | null = null
+  for (const record of model.records) {
+    if (record.meters < 5000) continue
+    const vdot = vdotFromEffort(record.meters, record.seconds)
+    if (!best || vdot > best.vdot) best = { vdot, record }
+  }
+  if (best) {
+    const { vdot } = best
+    const interval = speedFromVo2(0.975 * vdot)
+    const vmaHigh = speedFromVo2(vdot)
+    return {
+      ef: bandFromPercents(vdot, 0.59, 0.74),
+      tempo: speedFromVo2(0.8 * vdot),
+      threshold: speedFromVo2(0.88 * vdot),
+      vma: { low: interval, mid: speedFromVo2(0.9875 * vdot), high: vmaHigh },
+      rep: repFromInterval(interval),
+      source: 'vdot',
+      vdot,
+      csKmh: model.critical?.kmh ?? null,
+    }
+  }
+  const cs = model.critical
+  if (!cs || !(cs.kmh > 0)) return null
+  const csKmh = cs.kmh
+  return {
+    ef: bandFromCs(csKmh, 0.75, 0.83),
+    tempo: csKmh * 0.89,
+    threshold: csKmh * 0.985,
+    vma: bandFromCs(csKmh, 1.05, 1.12),
+    rep: csKmh * 1.15,
+    source: 'cs',
+    vdot: null,
+    csKmh,
+  }
+}
+
 function activityDate(activity: Activity): string | null {
   const time = Date.parse(activity.date)
   return Number.isFinite(time) ? activity.date : null
@@ -426,4 +530,27 @@ if (entry?.endsWith('speed.ts')) {
   const bursty = buildSpeedProfile([run('burst', recent, burst)], now).records.find((record) => record.meters === 1000)
   // Without the cap, half a km at 15 m/s would make a 1 km at about 2:38/km. Only the 4 m/s running counts: 250 s/km.
   if (!bursty || Math.abs(bursty.pace - 250) > 1) throw new Error(`burst pace ${bursty?.pace}`)
+  // Daniels–Gilbert: 10 km in 50:00 is VDOT 40.0; EF is 59–74% of that VDOT.
+  const v40 = vdotFromEffort(10000, 50 * 60)
+  if (Math.abs(v40 - 40) > 0.05) throw new Error(`vdot 10k50 ${v40}`)
+  const fromVdot = estimatePaceZones({
+    records: [{ meters: 10000, label: '10 km', klass: 'intermediate', seconds: 50 * 60, pace: 300, date: recent, hr: null, activityId: 'v' }],
+    efforts: [],
+    critical: null,
+    now,
+  })
+  if (!fromVdot || fromVdot.source !== 'vdot' || Math.abs(fromVdot.vdot! - 40) > 0.05) throw new Error(`zones vdot ${fromVdot?.vdot}`)
+  const efLo = speedFromVo2(0.59 * 40)
+  const efHi = speedFromVo2(0.74 * 40)
+  if (Math.abs(fromVdot.ef.low - efLo) > 0.05 || Math.abs(fromVdot.ef.high - efHi) > 0.05) throw new Error(`ef band ${fromVdot.ef.low} ${fromVdot.ef.high}`)
+  if (Math.abs(fromVdot.threshold - speedFromVo2(0.88 * 40)) > 0.05) throw new Error(`threshold ${fromVdot.threshold}`)
+  // No ≥ 5 km record: Critical Speed fills the zones.
+  const fromCs = estimatePaceZones({
+    records: [{ meters: 1000, label: '1 km', klass: 'short', seconds: 210, pace: 210, date: recent, hr: null, activityId: 's' }],
+    efforts: [],
+    critical: { metersPerSec: 4, kmh: 14.4, pace: 250, r2: 0.99 },
+    now,
+  })
+  if (!fromCs || fromCs.source !== 'cs' || Math.abs(fromCs.ef.mid - 14.4 * 0.79) > 0.05) throw new Error(`cs zones ${fromCs?.ef.mid}`)
+  if (estimatePaceZones({ records: [], efforts: [], critical: null, now }) !== null) throw new Error('empty zones')
 }

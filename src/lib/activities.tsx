@@ -1,7 +1,7 @@
 import JSZip from 'jszip'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { localDayKey } from './calendar'
-import { beginCorosConnect, finishCorosConnect, syncCoros as runCorosSync } from './coros'
+import { beginCorosConnect, finishCorosConnect, refreshCorosActivity, syncCoros as runCorosSync } from './coros'
 import { isLiveRow, isWatchRow, mergeActivities, type AppArchive } from './drive/appArchive'
 import { clearGarminSession, connectGarmin as createGarminState, refreshGarminActivity, syncGarmin as runGarminSync } from './garmin'
 import { isGarminZip, readGarminZip } from './garminArchive'
@@ -119,6 +119,11 @@ type ActivitiesContextValue = {
   disconnectGarmin: () => Promise<void>
   /** Reads again the Garmin FIT of an activity saved before laps were kept. Resolves false when Garmin had no readable file. */
   refreshFromGarmin: (id: string) => Promise<boolean>
+  /**
+   * Re-syncs one watch activity from Garmin or COROS and replaces the local copy.
+   * Resolves false when the matching connector is missing or the source has no readable file.
+   */
+  refreshFromWatch: (id: string) => Promise<boolean>
   coros: CorosState | null
   corosSyncing: boolean
   corosBusy: boolean
@@ -539,6 +544,28 @@ export function ActivitiesProvider({
     [persist],
   )
 
+  const refreshFromWatch = useCallback(
+    async (id: string) => {
+      const activity = bundleRef.current.activities.find((item) => item.id === id)
+      if (!activity) return false
+      if (activity.source === 'garmin' || activity.source === 'garmin-export' || activity.id.startsWith('garmin:')) {
+        return refreshFromGarmin(id)
+      }
+      if (activity.source === 'coros' || activity.id.startsWith('coros:')) {
+        const state = corosRef.current
+        if (!state) return false
+        const next = await refreshCorosActivity(state, activity)
+        if (!next) return false
+        const [stamped] = withUpdatedAt([next])
+        await persist({ activities: bundleRef.current.activities.map((item) => (item.id === id ? stamped : item)), report: bundleRef.current.report })
+        notifyBundleChanged()
+        return true
+      }
+      return false
+    },
+    [persist, refreshFromGarmin],
+  )
+
   const connectCoros = useCallback(async () => {
     if (loadActingAs()) return
     setCorosError(null)
@@ -657,6 +684,7 @@ export function ActivitiesProvider({
         syncGarmin: runGarmin,
         disconnectGarmin,
         refreshFromGarmin,
+        refreshFromWatch,
         coros,
         corosSyncing: syncingId === connectorOwner && syncKind === 'coros',
         corosBusy: busy,

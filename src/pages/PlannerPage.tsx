@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 import { PAGE_INNER, PAGE_TOOLS } from '../components/layout'
 import { SkyPillSubtabs } from '../components/SkyPillSubtabs'
 import { ContextMenu, menuPoint } from '../components/ContextMenu'
@@ -33,12 +33,16 @@ import {
   type PlannedSession,
   type WeekFacts,
 } from '../lib/plan'
+import { buildSpeedProfile, estimatePaceZones } from '../lib/speed'
 import { formatDayInput, parseDay, startOfWeek } from '../lib/period'
 import { activePlan, addPlan, loadBook, raceText, removePlan, saveBook, selectPlan, updatePlan, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
 import type { Activity } from '../types'
 
 type Pane = 'week' | 'stats'
 type Open = { mode: 'edit' | 'view'; session: PlannedSession; isNew: boolean }
+
+/** Same threshold as MonthCalendar: a clear sideways glide changes the week. */
+const WEEK_SWIPE_MIN_PX = 56
 
 /** What the week list needs to show block tags, and to change them. */
 type Tagging = {
@@ -93,7 +97,8 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
       const time = new Date(activity.date).getTime()
       return time >= cutoff && time <= now
     })
-    return zone1Pace(buildPaceCost(recent).points, zoneCutBpm(maxHr, split, { restHr, method })[0])
+    // Prefer VDOT / Critical Speed from the last 90 days; fall back to HR zone 1 when neither fits.
+    return estimatePaceZones(buildSpeedProfile(recent, now))?.ef ?? zone1Pace(buildPaceCost(recent).points, zoneCutBpm(maxHr, split, { restHr, method })[0])
   }, [ready, activities, maxHr, restHr, method, split])
   const kmh = pace?.mid ?? null
   const byId = useMemo(() => new Map(activities.map((activity) => [activity.id, activity])), [activities])
@@ -146,6 +151,22 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
     if (!follow) return
     const monday = parseDay(next)
     setShown({ year: monday.getFullYear(), month: monday.getMonth() })
+  }
+  const weekTouch = useRef<{ x: number; y: number } | null>(null)
+  const onWeekTouchStart = (event: ReactTouchEvent) => {
+    const touch = event.touches[0]
+    weekTouch.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY } : null
+  }
+  const onWeekTouchEnd = (event: ReactTouchEvent) => {
+    const start = weekTouch.current
+    const touch = event.changedTouches[0]
+    weekTouch.current = null
+    if (!start || !touch) return
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) < WEEK_SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    // Swiping left brings the next week, swiping right the previous one.
+    goWeek(shiftWeek(week, dx < 0 ? 1 : -1))
   }
   const shiftMonth = (delta: number) => {
     const date = new Date(shown.year, shown.month + delta, 1)
@@ -248,7 +269,14 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
             </aside>
             <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             <PhoneWeekFacts week={week} km={dailyKm(activities, week)} facts={facts} />
-            <section className="space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sky-sm sm:space-y-5 sm:p-6">
+            <section
+              onTouchStart={onWeekTouchStart}
+              onTouchEnd={onWeekTouchEnd}
+              onTouchCancel={() => {
+                weekTouch.current = null
+              }}
+              className="touch-pan-y space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sky-sm sm:space-y-5 sm:p-6"
+            >
               <WeekHeader week={week} km={dailyKm(activities, week)} facts={facts} onWeek={goWeek} onOpenCalendar={() => setCalendarOpen(true)} />
               <div className="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 sm:flex">
                 <div>
