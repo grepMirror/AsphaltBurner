@@ -190,6 +190,10 @@ export function putActivities(activities: Activity[]) {
   })
 }
 
+export function deleteActivity(id: string) {
+  return json<{ meta: ServerMeta }>(`/api/me/activities/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 /** Removes the imported-zip history from the account. Live Garmin / COROS activities stay. */
 export function deleteArchive() {
   return json<{ meta: ServerMeta }>('/api/me/activities?scope=archive', { method: 'DELETE' })

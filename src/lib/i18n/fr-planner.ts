@@ -150,6 +150,7 @@ export const frPlanner = {
   'Edit session': 'Modifier la séance',
   'Add to week': 'Ajouter à la semaine',
   'Delete session': 'Supprimer la séance',
+  'Delete this strength session?': 'Supprimer cette séance de musculation\u00a0?',
   Completed: 'Réalisée',
   'No activity linked': 'Aucune activité liée',
   'Activity realized': 'Activité réalisée',

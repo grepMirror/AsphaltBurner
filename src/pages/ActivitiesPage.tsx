@@ -82,7 +82,14 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
 
   if (detail) {
     if (detail.sport === 'strength') {
-      return <StrengthActivityView activity={detail} backLabel={t('← Back to activities')} onBack={() => setDetailId(null)} />
+      return (
+        <StrengthActivityView
+          activity={detail}
+          backLabel={t('← Back to activities')}
+          onBack={() => setDetailId(null)}
+          onDeleted={() => setDetailId(null)}
+        />
+      )
     }
     return <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} onBack={() => setDetailId(null)} />
   }

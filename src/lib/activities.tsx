@@ -141,6 +141,8 @@ type ActivitiesContextValue = {
   saveConnectors: () => Promise<void>
   /** Saves a strength session logged in the app, locally and on the account. */
   recordActivity: (activity: Activity) => Promise<void>
+  /** Removes one activity locally and on the account. */
+  removeActivity: (id: string) => Promise<void>
 }
 
 const ActivitiesContext = createContext<ActivitiesContextValue | null>(null)
@@ -679,6 +681,20 @@ export function ActivitiesProvider({
     [persist],
   )
 
+  const removeActivity = useCallback(
+    async (id: string) => {
+      const rest = bundleRef.current.activities.filter((item) => item.id !== id)
+      await persist({ activities: rest, report: bundleRef.current.report })
+      if (!loadToken()) return
+      try {
+        await api.deleteActivity(id)
+      } catch {
+        /* the next account sync drops the row */
+      }
+    },
+    [persist],
+  )
+
   const busy = syncingId !== null
 
   return (
@@ -714,6 +730,7 @@ export function ActivitiesProvider({
         hydrateConnectors,
         saveConnectors,
         recordActivity,
+        removeActivity,
       }}
     >
       {children}

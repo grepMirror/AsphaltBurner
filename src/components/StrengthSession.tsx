@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useActivities } from '../lib/activities'
 import { formatWhen } from '../lib/format'
 import { useT } from '../lib/i18n'
+import { loadPlan, savePlan, type StrengthLoggedSet, type StrengthSessionExercise } from '../lib/plan'
+import { loadProfiles } from '../lib/profiles'
 import { createExercise, deleteExercise, fetchExercises, updateExercise, type ExerciseDraft } from '../lib/server/api'
 import { MUSCLE_GROUPS, MUSCLE_LABEL, exercisesFromActivity, lastDone, strengthLoad, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
-import type { StrengthLoggedSet, StrengthSessionExercise } from '../lib/plan'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
 import { Field } from './PlanSession'
@@ -366,11 +368,22 @@ function ExercisePicker({
 }) {
   const t = useT()
   const [query, setQuery] = useState('')
+  const [group, setGroup] = useState<MuscleGroup | 'all'>('all')
   const press = useRef<{ id: string; pointerId: number; timer: number; x: number; y: number } | null>(null)
   const suppressClick = useRef(false)
+  const chipScroll = useRef<HTMLDivElement>(null)
+  const chipDrag = useRef<{ pointerId: number; startX: number; startLeft: number; moved: boolean } | null>(null)
+  const skipChipClick = useRef(false)
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [chipDragging, setChipDragging] = useState(false)
   const needle = query.trim().toLowerCase()
-  const choices = library.filter((item) => !needle || item.name.toLowerCase().includes(needle))
+  const groupsInLibrary = useMemo(
+    () => MUSCLE_GROUPS.filter((id) => library.some((item) => item.muscleGroup === id)),
+    [library],
+  )
+  const choices = library.filter(
+    (item) => (group === 'all' || item.muscleGroup === group) && (!needle || item.name.toLowerCase().includes(needle)),
+  )
 
   useEffect(
     () => () => {
@@ -378,6 +391,58 @@ function ExercisePicker({
     },
     [],
   )
+
+  useEffect(() => {
+    const el = chipScroll.current
+    if (!el) return
+    const onWheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+      event.preventDefault()
+      el.scrollLeft += event.deltaY
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [groupsInLibrary.length])
+
+  const pickGroup = (next: MuscleGroup | 'all') => {
+    if (skipChipClick.current) {
+      skipChipClick.current = false
+      return
+    }
+    setGroup(next)
+  }
+
+  const onChipStripPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    chipDrag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startLeft: event.currentTarget.scrollLeft,
+      moved: false,
+    }
+  }
+
+  const onChipStripPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = chipDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const dx = event.clientX - drag.startX
+    if (!drag.moved) {
+      if (Math.abs(dx) < 6) return
+      drag.moved = true
+      skipChipClick.current = true
+      setChipDragging(true)
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    event.currentTarget.scrollLeft = drag.startLeft - dx
+  }
+
+  const onChipStripPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = chipDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    chipDrag.current = null
+    setChipDragging(false)
+  }
 
   const openMenu = (id: string, x: number, y: number) => {
     suppressClick.current = true
@@ -422,6 +487,38 @@ function ExercisePicker({
           autoFocus
           className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-sky-300"
         />
+        {groupsInLibrary.length > 0 ? (
+          <div
+            ref={chipScroll}
+            onPointerDown={onChipStripPointerDown}
+            onPointerMove={onChipStripPointerMove}
+            onPointerUp={onChipStripPointerEnd}
+            onPointerCancel={onChipStripPointerEnd}
+            className={`-mx-1 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${chipDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          >
+            <div className="flex w-max gap-1.5">
+              <button
+                type="button"
+                aria-pressed={group === 'all'}
+                onClick={() => pickGroup('all')}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${group === 'all' ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600'}`}
+              >
+                {t('All')}
+              </button>
+              {groupsInLibrary.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={group === id}
+                  onClick={() => pickGroup(id)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${group === id ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600'}`}
+                >
+                  {t(MUSCLE_LABEL[id])}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {choices.length === 0 ? <p className="text-sm text-slate-400">{library.length === 0 ? t('No exercises yet') : t('No matching exercise')}</p> : null}
         <ul className="max-h-64 overflow-y-auto">
           {choices.map((item) => {
@@ -631,10 +728,42 @@ export function StrengthReadout({ exercises }: { exercises: StrengthSessionExerc
 }
 
 /** Calendar / activity list detail for a strength log: the session content, not a FIT stream. */
-export function StrengthActivityView({ activity, onBack, backLabel }: { activity: Activity; onBack: () => void; backLabel: string }) {
+export function StrengthActivityView({
+  activity,
+  onBack,
+  backLabel,
+  onDeleted,
+}: {
+  activity: Activity
+  onBack: () => void
+  backLabel: string
+  onDeleted?: () => void
+}) {
   const t = useT()
+  const { removeActivity } = useActivities()
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
   const exercises = exercisesFromActivity(activity)
   const load = strengthLoad(exercises)
+
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await removeActivity(activity.id)
+      const profileId = loadProfiles().activeId
+      const sessions = loadPlan(profileId)
+      const linked = sessions.map((session) =>
+        session.activityId === activity.id ? { ...session, status: 'planned' as const, activityId: null } : session,
+      )
+      if (linked.some((session, index) => session !== sessions[index])) savePlan(profileId, linked)
+      setConfirm(false)
+      onDeleted?.()
+      onBack()
+    } catch {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-2xl">
       <button type="button" onClick={onBack} className="text-sm font-semibold text-sky-700 hover:text-sky-900">
@@ -653,6 +782,24 @@ export function StrengthActivityView({ activity, onBack, backLabel }: { activity
       <div className="mt-6">
         <StrengthReadout exercises={exercises} />
       </div>
+      <button type="button" onClick={() => setConfirm(true)} className="mt-8 w-full py-2 text-sm text-slate-400 hover:text-rose-500">
+        {t('Delete session')}
+      </button>
+      {confirm ? (
+        <Modal title={t('Delete session')} onClose={() => { if (!busy) setConfirm(false) }}>
+          <p className="px-5 text-sm text-slate-900">
+            {t('Delete this strength session?')} {t('This cannot be undone.')}
+          </p>
+          <div className="mt-5 flex justify-end gap-2 px-5 pb-5">
+            <button type="button" disabled={busy} autoFocus onClick={() => setConfirm(false)} className="rounded-full px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-sky-50 disabled:opacity-50">
+              {t('Keep it')}
+            </button>
+            <button type="button" disabled={busy} onClick={() => void remove()} className="rounded-full bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+              {t('Delete session')}
+            </button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   )
 }

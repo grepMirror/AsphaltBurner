@@ -103,14 +103,16 @@ function daysWithSession(count: number): string {
   return plural(count, '{count} day with a session', '{count} days with a session')
 }
 
-/** Up to three different sports, longest distance first. */
+/** Up to three different sports: more sessions first, then longer distance (strength has 0 m). */
 function sportsOnDay(sessions: Activity[]): Sport[] {
   const meters = new Map<Sport, number>()
+  const counts = new Map<Sport, number>()
   for (const activity of sessions) {
     meters.set(activity.sport, (meters.get(activity.sport) ?? 0) + activity.distanceM)
+    counts.set(activity.sport, (counts.get(activity.sport) ?? 0) + 1)
   }
-  return [...meters.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || (meters.get(b[0]) ?? 0) - (meters.get(a[0]) ?? 0) || a[0].localeCompare(b[0]))
     .slice(0, 3)
     .map(([sport]) => sport)
 }
@@ -167,7 +169,8 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
       const future = date.getTime() > todayStart.getTime()
       const isToday = key === todayKey
       if (isToday) isCurrent = true
-      const sessions = future ? [] : (byDay.get(key) ?? [])
+      // Logged activities stay visible even on future days (e.g. strength added from the calendar +).
+      const sessions = byDay.get(key) ?? []
       const head = fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })
 
       if (sessions.length === 0) {
@@ -202,9 +205,22 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
       })
       const sports = sportsOnDay(sessions)
       const level = intensityOf(lead, maxHr, zones, basis)
-      const palette = level ? INTENSITY_CELL[level] : null
+      const strengthOnly = sessions.every((activity) => activity.sport === 'strength')
+      const palette = level
+        ? INTENSITY_CELL[level]
+        : strengthOnly
+          ? { bg: '#FDF2F8', fg: '#9D174D', accent: '#F472B6', bars: null as [number, number, number] | null }
+          : null
       const totals = sum(sessions)
-      const km = num(totals.meters / 1000, 1)
+      const strengthExercises = sessions
+        .filter((activity) => activity.sport === 'strength')
+        .reduce((n, activity) => {
+          const sets = activity.metrics?.strength?.sets ?? []
+          const ids = new Set(sets.map((set) => set.exerciseId || set.exercise).filter(Boolean))
+          return n + (ids.size || (sets.length ? 1 : 0))
+        }, 0)
+      const km = strengthOnly ? String(strengthExercises || sessions.length) : num(totals.meters / 1000, 1)
+      const unit = strengthOnly ? 'Exo' : 'km'
       weekActivities.push(...sessions)
       if (inMonth) {
         monthTotals.seconds += totals.seconds
@@ -214,6 +230,9 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
         monthTotals.days += 1
         if (level) intensityDays[level] += 1
       }
+      const tipExtra = strengthOnly
+        ? plural(strengthExercises || sessions.length, '{count} exercise', '{count} exercises')
+        : `${km} km · ${formatHm(totals.seconds)} · ${Math.round(totals.elevation)} m`
       days.push({
         key,
         day: date.getDate(),
@@ -223,11 +242,11 @@ export function buildMonthCalendar(activities: Activity[], year: number, month: 
         fg: palette ? palette.fg : '#334155',
         accent: palette ? palette.accent : '#CBD5E1',
         ring: isToday ? 'inset 0 0 0 2px #0EA5E9' : 'none',
-        bars: palette ? palette.bars : null,
+        bars: palette?.bars ?? null,
         sports,
         km,
-        unit: 'km',
-        tip: `${head} · ${sports.map((sport) => t(SPORT_LABEL[sport])).join(', ')}${level ? ` · ${t(INTENSITY_LABEL[level])}` : ''} · ${km} km · ${formatHm(totals.seconds)} · ${Math.round(totals.elevation)} m`,
+        unit,
+        tip: `${head} · ${sports.map((sport) => t(SPORT_LABEL[sport])).join(', ')}${level ? ` · ${t(INTENSITY_LABEL[level])}` : ''} · ${tipExtra}`,
         sessions,
       })
     }

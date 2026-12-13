@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type TouchEvent } from 'react'
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent } from 'react'
+import { ContextMenu, menuPoint } from './ContextMenu'
 import { SportIcon } from './SportIcon'
 import type { DayCell, MonthCalendar as MonthModel } from '../lib/calendar'
 import { HARD_SHARE, MEDIUM_SHARE } from '../lib/intensity'
@@ -21,9 +22,11 @@ type MonthCalendarProps = {
   onNext: () => void
   onToday: () => void
   onSelectDay: (day: DayCell) => void
+  /** Opens the strength session editor for this calendar day. */
+  onAddStrength?: (day: DayCell) => void
 }
 
-export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actions, rail, onPrev, onNext, onToday, onSelectDay }: MonthCalendarProps) {
+export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actions, rail, onPrev, onNext, onToday, onSelectDay, onAddStrength }: MonthCalendarProps) {
   const t = useT()
   const [showTotals, setShowTotals] = useState(loadWeekTotals)
   const toggleTotals = () => {
@@ -145,7 +148,13 @@ export function MonthCalendar({ model, sports, onToggleSport, selectedKey, actio
               <div key={week.id} className="cal-week">
                 <div className="cal-days">
                   {week.days.map((day) => (
-                    <DayCellView key={day.key} day={day} selected={day.key === selectedKey} onSelect={() => onSelectDay(day)} />
+                    <DayCellView
+                      key={day.key}
+                      day={day}
+                      selected={day.key === selectedKey}
+                      onSelect={() => onSelectDay(day)}
+                      onAddStrength={onAddStrength ? () => onAddStrength(day) : undefined}
+                    />
                   ))}
                 </div>
                 {showTotals ? (
@@ -243,8 +252,21 @@ function Legend({ items }: { items: MonthModel['legend'] }) {
   )
 }
 
-function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: boolean; onSelect: () => void }) {
+function DayCellView({
+  day,
+  selected,
+  onSelect,
+  onAddStrength,
+}: {
+  day: DayCell
+  selected: boolean
+  onSelect: () => void
+  onAddStrength?: () => void
+}) {
   const t = useT()
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const press = useRef<{ pointerId: number; timer: number; x: number; y: number } | null>(null)
+  const suppressClick = useRef(false)
   const hasSession = day.sessions.length > 0
   const depth = hasSession && day.accent ? `2px 3px 0 0 ${day.accent}` : undefined
   const ring = selected ? 'inset 0 0 0 2px #0EA5E9' : day.ring === 'none' ? undefined : day.ring
@@ -254,8 +276,103 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
     boxShadow: [ring, depth].filter(Boolean).join(', ') || undefined,
     borderLeft: hasSession && day.accent ? `2px solid ${day.accent}` : undefined,
   }
-  const body = (
-    <>
+
+  useEffect(
+    () => () => {
+      if (press.current) window.clearTimeout(press.current.timer)
+    },
+    [],
+  )
+
+  const openMenu = (x: number, y: number, fromHold = false) => {
+    if (!onAddStrength) return
+    if (fromHold) suppressClick.current = true
+    setMenu({ x, y })
+  }
+
+  const onPointerDown = (event: ReactPointerEvent) => {
+    if (!onAddStrength || event.button !== 0) return
+    const pointerId = event.pointerId
+    const timer = window.setTimeout(() => {
+      const current = press.current
+      if (!current || current.pointerId !== pointerId) return
+      press.current = null
+      openMenu(current.x, current.y, true)
+    }, 450)
+    press.current = { pointerId, timer, x: event.clientX, y: event.clientY }
+  }
+
+  const onPointerMove = (event: ReactPointerEvent) => {
+    const current = press.current
+    if (!current || current.pointerId !== event.pointerId) return
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > 10) {
+      window.clearTimeout(current.timer)
+      press.current = null
+    }
+  }
+
+  const onPointerEnd = (event: ReactPointerEvent) => {
+    const current = press.current
+    if (!current || current.pointerId !== event.pointerId) return
+    window.clearTimeout(current.timer)
+    press.current = null
+  }
+
+  const onCellClick = () => {
+    if (suppressClick.current) {
+      suppressClick.current = false
+      return
+    }
+    onSelect()
+  }
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className={`cal-cell group relative ${hasSession ? 'cal-cell-session' : ''}`}
+      title={day.tip}
+      aria-pressed={selected}
+      aria-label={day.tip}
+      style={style}
+      onClick={onCellClick}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onCellClick()
+        }
+      }}
+      onContextMenu={
+        onAddStrength
+          ? (event) => {
+              event.preventDefault()
+              openMenu(event.clientX, event.clientY)
+            }
+          : undefined
+      }
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+    >
+      {onAddStrength ? (
+        <button
+          type="button"
+          aria-label={t('Add strength session')}
+          title={t('Add strength session')}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const point = menuPoint(event, event.currentTarget)
+            openMenu(point.x, point.y)
+          }}
+          className={`absolute bottom-1.5 right-1.5 z-10 grid h-6 w-6 place-items-center rounded-full bg-white/90 text-sm font-bold leading-none text-sky-700 shadow-sm ring-1 ring-slate-200 transition-opacity hover:bg-sky-50 focus-visible:opacity-100 focus-visible:pointer-events-auto group-hover:opacity-100 group-hover:pointer-events-auto ${
+            selected ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          +
+        </button>
+      ) : null}
       <div className="cal-head flex items-start justify-between gap-1">
         <span className="cal-day text-[13px] font-semibold leading-none">{day.day}</span>
         {day.bars ? (
@@ -279,21 +396,22 @@ function DayCellView({ day, selected, onSelect }: { day: DayCell; selected: bool
           {day.unit ? <small>{day.unit}</small> : null}
         </span>
       </div>
-    </>
-  )
-
-  if (!hasSession) {
-    return (
-      <div className="cal-cell" title={day.tip} style={style}>
-        {body}
-      </div>
-    )
-  }
-
-  return (
-    <button type="button" className="cal-cell cal-cell-session" title={day.tip} aria-pressed={selected} aria-label={day.tip} onClick={onSelect} style={style}>
-      {body}
-    </button>
+      {menu && onAddStrength ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={t('Add strength session')}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: t('Add strength session'),
+              icon: <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />,
+              onSelect: onAddStrength,
+            },
+          ]}
+        />
+      ) : null}
+    </div>
   )
 }
 
