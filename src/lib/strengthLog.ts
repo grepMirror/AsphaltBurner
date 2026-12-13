@@ -123,6 +123,33 @@ function loggedFrom(set: StrengthSet): StrengthLoggedSet {
   }
 }
 
+/**
+ * Groups the sets of a manual strength activity into the same shape the planner session viewer uses.
+ * Strength has no watch file to open; the calendar detail is this logged session.
+ */
+export function exercisesFromActivity(activity: Activity): StrengthSessionExercise[] {
+  const sets = (activity.metrics?.strength?.sets ?? []).filter((set) => set.kind === 'active')
+  const notes = new Map((activity.metrics?.strength?.exerciseNotes ?? []).map((note) => [note.exerciseId ?? note.name, note.note]))
+  const order: string[] = []
+  const byKey = new Map<string, StrengthSessionExercise>()
+  for (const set of sets) {
+    const key = set.exerciseId || set.exercise
+    let exercise = byKey.get(key)
+    if (!exercise) {
+      exercise = {
+        exerciseId: set.exerciseId || key,
+        name: set.exercise,
+        note: notes.get(set.exerciseId || '') ?? notes.get(set.exercise) ?? null,
+        sets: [],
+      }
+      byKey.set(key, exercise)
+      order.push(key)
+    }
+    exercise.sets.push(loggedFrom(set))
+  }
+  return order.map((key) => byKey.get(key)!)
+}
+
 /** The latest manual (or imported) performance of one library exercise, so the next session can start from it. */
 export function lastDone(activities: Activity[], exerciseId: string): { date: string; sets: StrengthLoggedSet[] } | null {
   let best: Activity | null = null

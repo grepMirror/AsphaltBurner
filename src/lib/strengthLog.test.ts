@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizePlan } from './plan'
-import { defaultDoneDay, lastDone, strengthActivity, strengthLoad } from './strengthLog'
+import { defaultDoneDay, exercisesFromActivity, lastDone, strengthActivity, strengthLoad } from './strengthLog'
 import type { Activity } from '../types'
 
 describe('strength log', () => {
@@ -53,5 +53,46 @@ describe('strength log', () => {
     const activity = strengthActivity(session, '2026-12-09')
     const found = lastDone([activity as Activity], 'ex1')
     expect(found?.sets[0]).toMatchObject({ reps: 5, weightKg: 80, rir: 1 })
+  })
+
+  it('rebuilds the planned exercise list from a logged strength activity', () => {
+    const [session] = normalizePlan([
+      {
+        id: 's1',
+        week: '2026-12-07',
+        sport: 'strength',
+        blocks: [],
+        strength: [
+          {
+            exerciseId: 'ex1',
+            name: 'Squat',
+            note: 'deep',
+            sets: [
+              { reps: 5, durationSec: null, weightKg: 80, rir: 1 },
+              { reps: 5, durationSec: null, weightKg: 80, rir: 0 },
+            ],
+          },
+          { exerciseId: 'ex2', name: 'Plongeur', note: null, sets: [{ reps: 8, durationSec: null, weightKg: 12, rir: null }] },
+        ],
+      },
+    ])
+    const activity = strengthActivity(session, '2026-12-09')
+    expect(exercisesFromActivity(activity as Activity)).toEqual([
+      {
+        exerciseId: 'ex1',
+        name: 'Squat',
+        note: 'deep',
+        sets: [
+          { reps: 5, durationSec: null, weightKg: 80, rir: 1 },
+          { reps: 5, durationSec: null, weightKg: 80, rir: 0 },
+        ],
+      },
+      {
+        exerciseId: 'ex2',
+        name: 'Plongeur',
+        note: null,
+        sets: [{ reps: 8, durationSec: null, weightKg: 12, rir: null }],
+      },
+    ])
   })
 })

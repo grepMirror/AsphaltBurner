@@ -237,6 +237,7 @@ export const frPlanner = {
   'No exercises yet': 'Aucun exercice pour l’instant',
   'No matching exercise': 'Aucun exercice correspondant',
   'Create exercise': 'Créer un exercice',
+  'Edit exercise': 'Modifier l’exercice',
   'Delete exercise': 'Supprimer l’exercice',
   'Could not delete exercise': 'Impossible de supprimer l’exercice',
   Exercise: 'Exercice',

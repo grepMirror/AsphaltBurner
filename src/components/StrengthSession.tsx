@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { formatWhen } from '../lib/format'
 import { useT } from '../lib/i18n'
-import { createExercise, deleteExercise, fetchExercises, type ExerciseDraft } from '../lib/server/api'
-import { MUSCLE_GROUPS, MUSCLE_LABEL, lastDone, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
+import { createExercise, deleteExercise, fetchExercises, updateExercise, type ExerciseDraft } from '../lib/server/api'
+import { MUSCLE_GROUPS, MUSCLE_LABEL, exercisesFromActivity, lastDone, strengthLoad, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
 import type { StrengthLoggedSet, StrengthSessionExercise } from '../lib/plan'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
@@ -70,6 +70,7 @@ export function StrengthEditor({
   const [error, setError] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<LibraryExercise | null>(null)
   const [rirHelpFor, setRirHelpFor] = useState<string | null>(null)
 
   useEffect(() => {
@@ -313,16 +314,32 @@ export function StrengthEditor({
             setCreating(true)
           }}
           onDelete={(id) => void removeFromLibrary(id)}
+          onEdit={(item) => {
+            setPickerOpen(false)
+            setEditing(item)
+          }}
         />
       ) : null}
 
       {creating ? (
         <ExerciseForm
           onClose={() => setCreating(false)}
-          onCreated={(item) => {
+          onSaved={(item) => {
             setLibrary((current) => [...current, item].sort((a, b) => a.name.localeCompare(b.name)))
             addExercise(item)
             setCreating(false)
+          }}
+        />
+      ) : null}
+
+      {editing ? (
+        <ExerciseForm
+          initial={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(item) => {
+            setLibrary((current) => current.map((row) => (row.id === item.id ? item : row)).sort((a, b) => a.name.localeCompare(b.name)))
+            onChange(exercises.map((row) => (row.exerciseId === item.id ? { ...row, name: item.name } : row)))
+            setEditing(null)
           }}
         />
       ) : null}
@@ -337,6 +354,7 @@ function ExercisePicker({
   onPick,
   onCreate,
   onDelete,
+  onEdit,
 }: {
   library: LibraryExercise[]
   taken: Set<string>
@@ -344,6 +362,7 @@ function ExercisePicker({
   onPick: (item: LibraryExercise) => void
   onCreate: () => void
   onDelete: (id: string) => void
+  onEdit: (item: LibraryExercise) => void
 }) {
   const t = useT()
   const [query, setQuery] = useState('')
@@ -449,6 +468,13 @@ function ExercisePicker({
           onClose={() => setMenu(null)}
           items={[
             {
+              label: t('Edit exercise'),
+              onSelect: () => {
+                const item = library.find((row) => row.id === menu.id)
+                if (item) onEdit(item)
+              },
+            },
+            {
               label: t('Delete exercise'),
               danger: true,
               icon: <TrashIcon />,
@@ -461,9 +487,21 @@ function ExercisePicker({
   )
 }
 
-function ExerciseForm({ onClose, onCreated }: { onClose: () => void; onCreated: (item: LibraryExercise) => void }) {
+function ExerciseForm({
+  initial,
+  onClose,
+  onSaved,
+}: {
+  initial?: LibraryExercise | null
+  onClose: () => void
+  onSaved: (item: LibraryExercise) => void
+}) {
   const t = useT()
-  const [draft, setDraft] = useState(emptyDraft)
+  const [draft, setDraft] = useState<ExerciseDraft>(() =>
+    initial
+      ? { name: initial.name, description: initial.description, muscleGroup: initial.muscleGroup as MuscleGroup, mode: initial.mode, legs: initial.legs }
+      : emptyDraft(),
+  )
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [help, setHelp] = useState<'mode' | 'stance' | null>(null)
@@ -471,9 +509,10 @@ function ExerciseForm({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const save = async () => {
     setBusy(true)
     setError(null)
+    const body = { ...draft, name: draft.name.trim(), description: draft.description?.trim() || null }
     try {
-      const created = await createExercise({ ...draft, name: draft.name.trim(), description: draft.description?.trim() || null })
-      onCreated(created as LibraryExercise)
+      const saved = initial ? await updateExercise(initial.id, body) : await createExercise(body)
+      onSaved(saved as LibraryExercise)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('Could not save exercise'))
       setBusy(false)
@@ -481,7 +520,7 @@ function ExerciseForm({ onClose, onCreated }: { onClose: () => void; onCreated: 
   }
 
   return (
-    <Modal title={t('Create exercise')} onClose={onClose}>
+    <Modal title={initial ? t('Edit exercise') : t('Create exercise')} onClose={onClose}>
       <div className="flex flex-col gap-3 px-5 pb-5">
         <label className="flex flex-col gap-1 text-xs text-slate-500">
           {t('Exercise name')}
@@ -588,5 +627,32 @@ export function StrengthReadout({ exercises }: { exercises: StrengthSessionExerc
         </li>
       ))}
     </ol>
+  )
+}
+
+/** Calendar / activity list detail for a strength log: the session content, not a FIT stream. */
+export function StrengthActivityView({ activity, onBack, backLabel }: { activity: Activity; onBack: () => void; backLabel: string }) {
+  const t = useT()
+  const exercises = exercisesFromActivity(activity)
+  const load = strengthLoad(exercises)
+  return (
+    <div className="mx-auto w-full max-w-2xl">
+      <button type="button" onClick={onBack} className="text-sm font-semibold text-sky-700 hover:text-sky-900">
+        {backLabel}
+      </button>
+      <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
+        {t('Strength')}
+      </div>
+      <p className="mt-1 text-lg font-semibold text-slate-900">{activity.name}</p>
+      <p className="mt-1 text-xs text-slate-400">
+        {formatWhen(activity.date)}
+        {load.sets > 0 ? ` · ${t('{sets} sets', { sets: load.sets })}` : ''}
+        {load.volumeKg > 0 ? ` · ${t('{volume} kg', { volume: load.volumeKg })}` : ''}
+      </p>
+      <div className="mt-6">
+        <StrengthReadout exercises={exercises} />
+      </div>
+    </div>
   )
 }

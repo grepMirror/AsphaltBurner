@@ -5,12 +5,14 @@ import { OpenIcon } from '../components/icons'
 import { ActivityMap } from '../components/ActivityMap'
 import { MonthCalendar } from '../components/MonthCalendar'
 import { SessionView } from '../components/SessionView'
+import { StrengthActivityView } from '../components/StrengthSession'
 import { SportIcon } from '../components/SportIcon'
+import { strengthLoad, exercisesFromActivity } from '../lib/strengthLog'
 import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import { buildMonthCalendar, monthOfLatest, type DayCell } from '../lib/calendar'
 import { SPORT_LABEL, formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
-import { capitalize, fmtDate, getLang, useT } from '../lib/i18n'
+import { capitalize, fmtDate, getLang, plural, useT } from '../lib/i18n'
 import type { Activity, Sport } from '../types'
 
 export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
@@ -75,7 +77,11 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
     return (
       <div className="calendar-page min-h-[calc(100vh-3.5rem)] px-4 py-5 sm:px-8 sm:py-8">
         <div className={PAGE_INNER}>
-          <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} backLabel={t('← Back to calendar')} onBack={() => setDetailId(null)} />
+          {detail.sport === 'strength' ? (
+            <StrengthActivityView activity={detail} backLabel={t('← Back to calendar')} onBack={() => setDetailId(null)} />
+          ) : (
+            <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} backLabel={t('← Back to calendar')} onBack={() => setDetailId(null)} />
+          )}
         </div>
       </div>
     )
@@ -237,6 +243,9 @@ function DaySessions({
           {day.sessions.map((activity) => {
             const stamp = new Date(activity.date)
             const time = Number.isNaN(stamp.getTime()) ? '' : fmtDate(stamp, { hour: '2-digit', minute: '2-digit' })
+            const strength = activity.sport === 'strength'
+            const exercises = strength ? exercisesFromActivity(activity) : []
+            const load = strength ? strengthLoad(exercises) : null
             return (
               <li key={activity.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
@@ -246,16 +255,28 @@ function DaySessions({
                     <span>
                       {t(SPORT_LABEL[activity.sport])}
                       {time ? ` · ${time}` : ''}
-                      {` · ${Math.round(activity.elevationM)} m`}
-                      {activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}
+                      {strength
+                        ? load && load.sets > 0
+                          ? ` · ${plural(exercises.length, '{count} exercise', '{count} exercises')}`
+                          : ''
+                        : ` · ${Math.round(activity.elevationM)} m${activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}`}
                     </span>
                   </p>
                 </div>
                 <p className="shrink-0 text-right text-xs text-slate-400">
-                  <span className="cal-num block text-sm font-semibold text-slate-900">{formatDistance(activity.distanceM)}</span>
-                  <span className="whitespace-nowrap">
-                    {formatDuration(activity.movingSec)} · {formatPaceOrSpeed(activity)}
-                  </span>
+                  {strength && load ? (
+                    <>
+                      <span className="cal-num block text-sm font-semibold text-slate-900">{t('{sets} sets', { sets: load.sets })}</span>
+                      <span className="whitespace-nowrap">{t('{volume} kg', { volume: load.volumeKg })}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="cal-num block text-sm font-semibold text-slate-900">{formatDistance(activity.distanceM)}</span>
+                      <span className="whitespace-nowrap">
+                        {formatDuration(activity.movingSec)} · {formatPaceOrSpeed(activity)}
+                      </span>
+                    </>
+                  )}
                 </p>
                 <button
                   type="button"
