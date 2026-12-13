@@ -21,6 +21,7 @@ import {
 } from './db/app.js'
 import { handleMcpHttp } from './mcp/handler.js'
 import { deleteCredential, putCredential, readCredentials } from './db/credentials.js'
+import { createExercise, deleteExercise, deleteUserExercises, listExercises, updateExercise } from './db/exercises.js'
 import {
   deleteActivity,
   deleteAllUserData,
@@ -112,8 +113,10 @@ async function handleAuth(req, res, url) {
 
 /** Routes a coach may call while acting as an athlete: reads (including credentials for watch sync), profile write (planner + HR only), and live watch activity pushes. */
 function isActingRoute(method, pathname) {
-  if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities', '/api/me/credentials'].includes(pathname)) return true
+  if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities', '/api/me/credentials', '/api/me/exercises'].includes(pathname)) return true
   if (method === 'GET' && /^\/api\/me\/activities\/[^/]+$/.test(pathname)) return true
+  if (pathname === '/api/me/exercises' && method === 'POST') return true
+  if (/^\/api\/me\/exercises\/[^/]+$/.test(pathname) && (method === 'PUT' || method === 'DELETE')) return true
   return method === 'PUT' && (pathname === '/api/me/profile' || pathname === '/api/me/activities')
 }
 
@@ -202,6 +205,46 @@ async function handleMcpTokens(req, res, url, actor) {
     return true
   }
   sendJson(res, 404, { error: 'Unknown mcp-tokens route' }, CORS)
+  return true
+}
+
+/** The signed-in account's exercise library, or the athlete's when acting as them. */
+async function handleExercises(req, res, url, user) {
+  if (url.pathname !== '/api/me/exercises' && !url.pathname.startsWith('/api/me/exercises/')) return false
+  try {
+    if (req.method === 'GET' && url.pathname === '/api/me/exercises') {
+      sendJson(res, 200, { items: listExercises(user.id) }, CORS)
+      return true
+    }
+    if (req.method === 'POST' && url.pathname === '/api/me/exercises') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      sendJson(res, 201, createExercise(user.id, body), CORS)
+      return true
+    }
+    const match = url.pathname.match(/^\/api\/me\/exercises\/([^/]+)$/)
+    if (match && req.method === 'PUT') {
+      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const updated = updateExercise(user.id, decodeURIComponent(match[1]), body)
+      if (!updated) {
+        sendJson(res, 404, { error: 'Unknown exercise' }, CORS)
+        return true
+      }
+      sendJson(res, 200, updated, CORS)
+      return true
+    }
+    if (match && req.method === 'DELETE') {
+      if (!deleteExercise(user.id, decodeURIComponent(match[1]))) {
+        sendJson(res, 404, { error: 'Unknown exercise' }, CORS)
+        return true
+      }
+      sendJson(res, 200, { ok: true }, CORS)
+      return true
+    }
+  } catch (error) {
+    sendJson(res, error.status || 500, { error: error.message || 'Exercise request failed' }, CORS)
+    return true
+  }
+  sendJson(res, 404, { error: 'Unknown exercises route' }, CORS)
   return true
 }
 
@@ -311,8 +354,8 @@ async function handleMe(req, res, url) {
   if (req.method === 'PUT' && url.pathname === '/api/me/activities') {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
     const raw = Array.isArray(body.activities) ? body.activities : Array.isArray(body) ? body : []
-    // While acting as an athlete, only live watch rows (Garmin/COROS) may be pushed; archive/local rows stay blocked.
-    const activities = owner ? raw.filter((item) => item && (item.source === 'garmin' || item.source === 'coros')) : raw
+    // While acting as an athlete, only live watch rows and strength sessions logged in the app may be pushed.
+    const activities = owner ? raw.filter((item) => item && (item.source === 'garmin' || item.source === 'coros' || item.source === 'manual')) : raw
     sendJson(res, 200, upsertActivities(user.id, activities), CORS)
     return true
   }
@@ -326,11 +369,14 @@ async function handleMe(req, res, url) {
     return true
   }
 
-  // Everything the account stored (activities, profile, connector logins). The login stays.
+  // Everything the account stored (activities, profile, connector logins, exercise library). The login stays.
   if (req.method === 'DELETE' && url.pathname === '/api/me/data') {
+    deleteUserExercises(user.id)
     sendJson(res, 200, { meta: deleteAllUserData(user.id) }, CORS)
     return true
   }
+
+  if (await handleExercises(req, res, url, user)) return true
 
   const one = url.pathname.match(/^\/api\/me\/activities\/([^/]+)$/)
   if (one) {

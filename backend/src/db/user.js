@@ -290,7 +290,7 @@ const EMPTY_META = { profileVersion: 0, profileUpdatedAt: '', activitiesWatermar
  * Activities that came from an imported zip (Strava, Garmin export) or from before connectors existed.
  * Rows from the live Garmin / COROS sync are not the archive.
  */
-const ARCHIVE_WHERE = `(source IS NULL OR source NOT IN ('garmin', 'coros'))`
+const ARCHIVE_WHERE = `(source IS NULL OR source NOT IN ('garmin', 'coros', 'manual'))`
 
 function countArchiveActivities(userId) {
   return openUserDb(userId).prepare(`SELECT COUNT(*) AS n FROM activities WHERE ${ARCHIVE_WHERE}`).get().n || 0

@@ -217,6 +217,7 @@ function strengthText(activity: Activity, number: number): string {
       set.reps === null ? null : `${set.reps} reps`,
       set.weightKg === null ? null : `${set.weightKg} kg`,
       set.durationSec > 0 ? clock(set.durationSec) : null,
+      set.rir != null ? `RIR ${set.rir}` : null,
     ])}`,
   )
   return [`Session ${number}: ${activity.name}`, '', header, ...lines].join('\n')

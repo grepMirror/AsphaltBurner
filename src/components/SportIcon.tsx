@@ -6,8 +6,7 @@ const ICON: Record<Sport, string> = {
   run: `${iconBase}icons/run.png`,
   swim: `${iconBase}icons/swim.png`,
   ride: `${iconBase}icons/ride.png`,
-  // No strength icon yet: strength uses the generic one.
-  strength: `${iconBase}icons/other.png`,
+  strength: `${iconBase}icons/strength.svg`,
   other: `${iconBase}icons/other.png`,
 }
 

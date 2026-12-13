@@ -1,36 +1,49 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+
 import { PAGE_INNER } from '../components/layout'
 import { BOARD } from '../components/ui'
 import { OpenIcon } from '../components/icons'
 import { ActivityMap } from '../components/ActivityMap'
 import { MonthCalendar } from '../components/MonthCalendar'
 import { SessionView } from '../components/SessionView'
+import { StrengthActivityView } from '../components/StrengthSession'
 import { SportIcon } from '../components/SportIcon'
+import { exercisesFromActivity, strengthActivity } from '../lib/strengthLog'
+import { SessionEditor } from '../components/PlanSession'
+import { loadPlan, newSession, savePlan, weekOf, type PlannedSession } from '../lib/plan'
+import { parseDay } from '../lib/period'
+import { activePlan, loadBook } from '../lib/plans'
+import { loadProfiles } from '../lib/profiles'
 import { useActivities } from '../lib/activities'
 import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import { buildMonthCalendar, monthOfLatest, type DayCell } from '../lib/calendar'
 import { SPORT_LABEL, formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
-import { capitalize, fmtDate, getLang, useT } from '../lib/i18n'
+import { capitalize, fmtDate, getLang, plural, useT } from '../lib/i18n'
 import type { Activity, Sport } from '../types'
 
 export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
   const t = useT()
-  const { ready, activities } = useActivities()
+  const { ready, activities, recordActivity } = useActivities()
+  const profileId = loadProfiles().activeId
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
     return { year: now.getFullYear(), month: now.getMonth() }
   })
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
-  const [sports, setSports] = useState<Set<Sport>>(() => new Set(['run']))
+  const [sports, setSports] = useState<Set<Sport>>(() => new Set(['run', 'strength']))
+  const [draft, setDraft] = useState<{ session: PlannedSession; day: string } | null>(null)
+  const [planTick, setPlanTick] = useState(0)
 
+  const bootRef = useRef(false)
   useEffect(() => {
+    if (bootRef.current) return
+    if (!ready || activities.length === 0) return
+    bootRef.current = true
     const runs = activities.filter((activity) => activity.sport === 'run')
     const latest = monthOfLatest(runs.length > 0 ? runs : activities)
     if (latest) setCursor(latest)
-    setSelectedKey(null)
-    setDetailId(null)
-  }, [activities])
+  }, [ready, activities])
 
   const visible = useMemo(() => activities.filter((activity) => sports.has(activity.sport)), [activities, sports])
   const model = useMemo(
@@ -39,6 +52,12 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
   )
   const selectedDay = model.weeks.flatMap((week) => week.days).find((day) => day.key === selectedKey) ?? null
   const detail = activities.find((activity) => activity.id === detailId) ?? null
+  const byId = useMemo(() => new Map(activities.map((activity) => [activity.id, activity])), [activities])
+  const plan = useMemo(() => {
+    void planTick
+    const info = activePlan(loadBook(profileId))
+    return loadPlan(profileId).filter((session) => session.planId === info.id)
+  }, [profileId, planTick])
 
   const lastRun = useMemo(() => {
     const sorted = [...visible].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -67,15 +86,65 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
     setSelectedKey(null)
   }
 
+  const beginStrength = (day: DayCell) => {
+    const info = activePlan(loadBook(profileId))
+    const week = weekOf(parseDay(day.key))
+    setDraft({
+      day: day.key,
+      session: { ...newSession(week, 'ef', info.id), sport: 'strength', blocks: [], strength: [] },
+    })
+  }
+
   if (!ready) {
     return <p className="calendar-page px-10 py-10 text-sm text-slate-400">{t('Loading saved sessions…')}</p>
+  }
+
+  if (draft) {
+    return (
+      <div className="calendar-page min-h-[calc(100vh-3.5rem)] px-4 py-5 sm:px-8 sm:py-8">
+        <div className={PAGE_INNER}>
+          <SessionEditor
+            key={draft.session.id}
+            initial={draft.session}
+            isNew
+            plan={plan}
+            pace={null}
+            activities={byId}
+            onBack={() => setDraft(null)}
+            onSave={(session) => {
+              const day = draft.day
+              const logged = strengthActivity({ ...session, status: 'done' }, day)
+              const next: PlannedSession = { ...session, sport: 'strength', blocks: [], status: 'done', activityId: logged.id }
+              const info = activePlan(loadBook(profileId))
+              const all = loadPlan(profileId)
+              savePlan(profileId, [...all.filter((item) => item.planId !== info.id), ...plan.filter((item) => item.id !== next.id), { ...next, planId: info.id }])
+              setSports((current) => new Set(current).add('strength'))
+              setSelectedKey(day)
+              setPlanTick((tick) => tick + 1)
+              setDraft(null)
+              void recordActivity(logged)
+            }}
+            onDelete={() => setDraft(null)}
+          />
+        </div>
+      </div>
+    )
   }
 
   if (detail) {
     return (
       <div className="calendar-page min-h-[calc(100vh-3.5rem)] px-4 py-5 sm:px-8 sm:py-8">
         <div className={PAGE_INNER}>
-          <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} backLabel={t('← Back to calendar')} onBack={() => setDetailId(null)} />
+          {detail.sport === 'strength' ? (
+            <StrengthActivityView
+              activity={detail}
+              backLabel={t('← Back to calendar')}
+              onBack={() => setDetailId(null)}
+              onDeleted={() => setDetailId(null)}
+            />
+          ) : (
+            <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} backLabel={t('← Back to calendar')} onBack={() => setDetailId(null)} />
+          )}
         </div>
       </div>
     )
@@ -109,6 +178,7 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
             setSelectedKey(null)
           }}
           onSelectDay={(day) => setSelectedKey((current) => (current === day.key ? null : day.key))}
+          onAddStrength={beginStrength}
         />
         {ready && activities.length === 0 ? <p className="mt-4 text-sm text-slate-400">{t('No activity found')}</p> : null}
       </div>
@@ -237,6 +307,8 @@ function DaySessions({
           {day.sessions.map((activity) => {
             const stamp = new Date(activity.date)
             const time = Number.isNaN(stamp.getTime()) ? '' : fmtDate(stamp, { hour: '2-digit', minute: '2-digit' })
+            const strength = activity.sport === 'strength'
+            const exercises = strength ? exercisesFromActivity(activity) : []
             return (
               <li key={activity.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
@@ -246,16 +318,25 @@ function DaySessions({
                     <span>
                       {t(SPORT_LABEL[activity.sport])}
                       {time ? ` · ${time}` : ''}
-                      {` · ${Math.round(activity.elevationM)} m`}
-                      {activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}
+                      {strength
+                        ? ''
+                        : ` · ${Math.round(activity.elevationM)} m${activity.track.length < 2 ? ` · ${t('no GPS track')}` : ''}`}
                     </span>
                   </p>
                 </div>
                 <p className="shrink-0 text-right text-xs text-slate-400">
-                  <span className="cal-num block text-sm font-semibold text-slate-900">{formatDistance(activity.distanceM)}</span>
-                  <span className="whitespace-nowrap">
-                    {formatDuration(activity.movingSec)} · {formatPaceOrSpeed(activity)}
-                  </span>
+                  {strength ? (
+                    <span className="cal-num block text-sm font-semibold text-slate-900">
+                      {plural(exercises.length, '{count} exercise', '{count} exercises')}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="cal-num block text-sm font-semibold text-slate-900">{formatDistance(activity.distanceM)}</span>
+                      <span className="whitespace-nowrap">
+                        {formatDuration(activity.movingSec)} · {formatPaceOrSpeed(activity)}
+                      </span>
+                    </>
+                  )}
                 </p>
                 <button
                   type="button"

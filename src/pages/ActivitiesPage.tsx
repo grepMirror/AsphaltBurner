@@ -3,6 +3,7 @@ import { ActivityMap } from '../components/ActivityMap'
 import { Collapse } from '../components/Collapse'
 import { LED_GREEN, TITLE } from '../components/layout'
 import { SessionView } from '../components/SessionView'
+import { StrengthActivityView } from '../components/StrengthSession'
 import { SportIcon } from '../components/SportIcon'
 import { VolumeChart } from '../components/VolumeChart'
 import { BOARD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
@@ -80,6 +81,16 @@ export function ActivitiesPage({ maxHr, restHr, method, split }: { maxHr: number
   }
 
   if (detail) {
+    if (detail.sport === 'strength') {
+      return (
+        <StrengthActivityView
+          activity={detail}
+          backLabel={t('← Back to activities')}
+          onBack={() => setDetailId(null)}
+          onDeleted={() => setDetailId(null)}
+        />
+      )
+    }
     return <SessionView activity={detail} maxHr={maxHr} split={split} restHr={restHr} method={method} onBack={() => setDetailId(null)} />
   }
 

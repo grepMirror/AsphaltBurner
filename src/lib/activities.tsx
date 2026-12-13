@@ -139,6 +139,10 @@ type ActivitiesContextValue = {
   hydrateConnectors: (remote: { garmin: GarminState | null; coros: CorosState | null }) => Promise<void>
   /** Uploads this device's Garmin / COROS logins and progress to the account store when it is ahead. Throws on failure. */
   saveConnectors: () => Promise<void>
+  /** Saves a strength session logged in the app, locally and on the account. */
+  recordActivity: (activity: Activity) => Promise<void>
+  /** Removes one activity locally and on the account. */
+  removeActivity: (id: string) => Promise<void>
 }
 
 const ActivitiesContext = createContext<ActivitiesContextValue | null>(null)
@@ -150,7 +154,7 @@ const ActivitiesContext = createContext<ActivitiesContextValue | null>(null)
 function zipDaysOf(activities: Activity[]): Set<string> {
   const days = new Set<string>()
   for (const activity of activities) {
-    if (activity.source === 'garmin' || activity.source === 'coros') continue
+    if (activity.source === 'garmin' || activity.source === 'coros' || activity.source === 'manual') continue
     const day = localDayKey(activity.date)
     if (day) days.add(day)
   }
@@ -415,6 +419,7 @@ export function ActivitiesProvider({
     // Replacing the history also drops the rows of an earlier Garmin export; only the live sync survives.
     const keeps = replaceHistory ? isLiveRow : isWatchRow
     return bundleRef.current.activities.filter((activity) => {
+      if (activity.source === 'manual' && !ids.has(activity.id)) return true
       if (!keeps(activity) || ids.has(activity.id)) return false
       const day = localDayKey(activity.date)
       return day !== null && !zipDays.has(day)
@@ -447,7 +452,7 @@ export function ActivitiesProvider({
     async (zip: JSZip, replaceHistory: boolean) => {
       const result = await readGarminZip(zip, setProgress)
       // Replacing starts from the live rows only, so the old history cannot block the days of the new one.
-      const base = replaceHistory ? bundleRef.current.activities.filter(isLiveRow) : bundleRef.current.activities
+      const base = replaceHistory ? bundleRef.current.activities.filter((activity) => isLiveRow(activity) || activity.source === 'manual') : bundleRef.current.activities
       const zipDays = zipDaysOf(base)
       const added = result.activities.filter((activity) => {
         const day = localDayKey(activity.date)
@@ -661,6 +666,35 @@ export function ActivitiesProvider({
     if (corosState && JSON.stringify(corosState) !== JSON.stringify(remote.coros)) await mirrorCoros(corosState)
   }, [])
 
+  const recordActivity = useCallback(
+    async (activity: Activity) => {
+      const stamped = { ...activity, updatedAt: new Date().toISOString() }
+      const rest = bundleRef.current.activities.filter((item) => item.id !== stamped.id)
+      await persist({ activities: [...rest, stamped], report: bundleRef.current.report })
+      if (!loadToken()) return
+      try {
+        await api.putActivities([stamped])
+      } catch {
+        /* the next account sync pushes the row */
+      }
+    },
+    [persist],
+  )
+
+  const removeActivity = useCallback(
+    async (id: string) => {
+      const rest = bundleRef.current.activities.filter((item) => item.id !== id)
+      await persist({ activities: rest, report: bundleRef.current.report })
+      if (!loadToken()) return
+      try {
+        await api.deleteActivity(id)
+      } catch {
+        /* the next account sync drops the row */
+      }
+    },
+    [persist],
+  )
+
   const busy = syncingId !== null
 
   return (
@@ -695,6 +729,8 @@ export function ActivitiesProvider({
         disconnectCoros,
         hydrateConnectors,
         saveConnectors,
+        recordActivity,
+        removeActivity,
       }}
     >
       {children}

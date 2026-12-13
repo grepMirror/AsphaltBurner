@@ -156,11 +156,42 @@ export function revokeMcpToken(id: string) {
   return json<McpTokenList>(`/api/me/mcp-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+export type LibraryExercise = {
+  id: string
+  name: string
+  description: string | null
+  muscleGroup: string
+  mode: 'reps' | 'isometric'
+  legs: 'bipodal' | 'unipodal'
+}
+
+export type ExerciseDraft = Omit<LibraryExercise, 'id'>
+
+export function fetchExercises() {
+  return json<{ items: LibraryExercise[] }>('/api/me/exercises')
+}
+
+export function createExercise(draft: ExerciseDraft) {
+  return json<LibraryExercise>('/api/me/exercises', { method: 'POST', body: JSON.stringify(draft) })
+}
+
+export function updateExercise(id: string, draft: ExerciseDraft) {
+  return json<LibraryExercise>(`/api/me/exercises/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(draft) })
+}
+
+export function deleteExercise(id: string) {
+  return json<{ ok: boolean }>(`/api/me/exercises/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export function putActivities(activities: Activity[]) {
   return json<{ written: number; meta: ServerMeta }>('/api/me/activities', {
     method: 'PUT',
     body: JSON.stringify({ activities }),
   })
+}
+
+export function deleteActivity(id: string) {
+  return json<{ meta: ServerMeta }>(`/api/me/activities/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 /** Removes the imported-zip history from the account. Live Garmin / COROS activities stay. */

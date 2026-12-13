@@ -262,16 +262,20 @@ export function plannerOf(doc, { from, to, planId }) {
   const sessions = (doc?.sessions ?? [])
     .filter((session) => planIds.has(session.planId) && session.week >= first && session.week <= to)
     .sort((a, b) => (a.week < b.week ? -1 : a.week > b.week ? 1 : 0))
-    .map((session) => ({
-      id: session.id,
-      planId: session.planId,
-      week: session.week,
-      sport: session.sport,
-      tag: session.tag,
-      status: session.status,
-      activityId: session.activityId ?? null,
-      blocks: session.blocks ?? [],
-    }))
+    .map((session) => {
+      const out = {
+        id: session.id,
+        planId: session.planId,
+        week: session.week,
+        sport: session.sport,
+        tag: session.tag,
+        status: session.status,
+        activityId: session.activityId ?? null,
+        blocks: session.blocks ?? [],
+      }
+      if (session.sport === 'strength') out.strength = Array.isArray(session.strength) ? session.strength : []
+      return out
+    })
   const tags = {}
   for (const plan of plans) {
     const weeks = doc?.blocks?.tags?.[plan.id] ?? {}
