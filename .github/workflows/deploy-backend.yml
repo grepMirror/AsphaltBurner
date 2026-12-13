@@ -49,6 +49,14 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${VPS_USER}@${VPS_HOST}" \
             "cd /opt/asphaltburner/backend && docker compose up -d --build --remove-orphans"
 
+      - name: Migrate Lapanik strength (idempotent)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes "${VPS_USER}@${VPS_HOST}" \
+            "cd /opt/asphaltburner/backend && docker compose exec -T backend node --experimental-sqlite scripts/migrate-lapanik-strength.js"
+
       - name: Health check
         env:
           BACKEND_URL: ${{ vars.VITE_BACKEND_URL || 'https://api.89.167.19.65.nip.io' }}
