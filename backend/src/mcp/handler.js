@@ -20,7 +20,7 @@ const INSTRUCTIONS = [
   'Read-only access to one athlete\'s training log in AsphaltBurner.',
   'Start with get_athlete_overview: it gives the heart-rate settings, lifetime totals per sport, recent weeks, records and plans.',
   'Then use list_activities (by local day range, optional sport) to find activity ids, and get_activity_detail for laps, splits, strength sets, or the stream on request.',
-  'Use get_training_load for load over weeks or months (sports, optional heart-rate zones), get_records for best run times, get_planner for planned sessions, and get_hr_profile for heart-rate zones.',
+  'Use get_training_load for load over weeks or months (sports, optional heart-rate zones), get_records for best run times, get_planner for planned sessions, get_exercises for the strength exercise library, and get_hr_profile for heart-rate zones.',
   'Units: distances in metres, durations in seconds, heart rate in bpm, power in watts, weight in kg, elevation in metres, pace in seconds per km, swim SWOLF as reported by the watch.',
   'Dates are local calendar days YYYY-MM-DD in the athlete\'s time zone. Date windows (from, to) include both days.',
   'The optional athlete argument reads an athlete who shared their training with this account, by username.',

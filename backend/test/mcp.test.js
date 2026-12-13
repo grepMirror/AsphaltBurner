@@ -229,7 +229,7 @@ describe('protocol', () => {
 
     const list = await rpc(athleteToken, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
     const names = list.body.result.tools.map((tool) => tool.name).sort()
-    expect(names).toEqual(['get_activity_detail', 'get_athlete_overview', 'get_hr_profile', 'get_planner', 'get_records', 'get_training_load', 'list_activities'])
+    expect(names).toEqual(['get_activity_detail', 'get_athlete_overview', 'get_exercises', 'get_hr_profile', 'get_planner', 'get_records', 'get_training_load', 'list_activities'])
     for (const tool of list.body.result.tools) {
       expect(tool.annotations.readOnlyHint).toBe(true)
       expect(tool.description.length).toBeGreaterThan(40)

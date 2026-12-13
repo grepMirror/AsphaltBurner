@@ -1,0 +1,592 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { formatWhen } from '../lib/format'
+import { useT } from '../lib/i18n'
+import { createExercise, deleteExercise, fetchExercises, type ExerciseDraft } from '../lib/server/api'
+import { MUSCLE_GROUPS, MUSCLE_LABEL, lastDone, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
+import type { StrengthLoggedSet, StrengthSessionExercise } from '../lib/plan'
+import type { Activity } from '../types'
+import { ContextMenu, menuPoint } from './ContextMenu'
+import { Field } from './PlanSession'
+import { Modal } from './Modal'
+import { SportIcon } from './SportIcon'
+
+const emptyDraft = (): ExerciseDraft => ({
+  name: '',
+  description: null,
+  muscleGroup: 'other',
+  mode: 'reps',
+  legs: 'bipodal',
+})
+
+function blankSet(mode: LibraryExercise['mode']): StrengthLoggedSet {
+  return mode === 'isometric' ? { reps: null, durationSec: 30, weightKg: 0, rir: null } : { reps: 8, durationSec: null, weightKg: 0, rir: null }
+}
+
+function setLine(set: StrengthLoggedSet, repsLabel: string): string {
+  const work = set.reps != null ? `${set.reps} ${repsLabel}` : `${set.durationSec ?? 0}s`
+  const parts = [work, `${set.weightKg} kg`]
+  if (set.rir != null) parts.push(`RIR ${set.rir}`)
+  return parts.join(' · ')
+}
+
+/** The circle-i used next to the heart-rate method, copied here so RIR can explain itself the same way. */
+function InfoMark({ open, label, onToggle }: { open: boolean; label: string; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={open}
+      onClick={onToggle}
+      className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full ring-1 ring-inset ${open ? 'text-sky-700 ring-sky-400' : 'text-slate-400 ring-slate-300 hover:text-slate-700'}`}
+    >
+      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />
+        <path d="M8 7.2v4" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+        <circle cx="8" cy="4.6" r="0.75" fill="currentColor" />
+      </svg>
+    </button>
+  )
+}
+
+function TrashIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.5 4.5h9M6.2 4.4V3.2h3.6v1.2M4.4 4.5l.5 8.2h6.2l.5-8.2" />
+    </svg>
+  )
+}
+
+export function StrengthEditor({
+  exercises,
+  activities,
+  onChange,
+}: {
+  exercises: StrengthSessionExercise[]
+  activities: Activity[]
+  onChange: (next: StrengthSessionExercise[]) => void
+}) {
+  const t = useT()
+  const [library, setLibrary] = useState<LibraryExercise[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [rirHelpFor, setRirHelpFor] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    fetchExercises()
+      .then((body) => {
+        if (live) setLibrary(body.items as LibraryExercise[])
+      })
+      .catch((cause: unknown) => {
+        if (live) setError(cause instanceof Error ? cause.message : t('Could not load exercises'))
+      })
+    return () => {
+      live = false
+    }
+  }, [t])
+
+  const byId = useMemo(() => new Map(library.map((item) => [item.id, item])), [library])
+
+  const addExercise = (item: LibraryExercise) => {
+    onChange([...exercises, { exerciseId: item.id, name: item.name, note: null, sets: [blankSet(item.mode)] }])
+    setPickerOpen(false)
+  }
+
+  const patch = (exerciseId: string, next: StrengthSessionExercise) => onChange(exercises.map((item) => (item.exerciseId === exerciseId ? next : item)))
+
+  const removeFromLibrary = async (id: string) => {
+    try {
+      await deleteExercise(id)
+      setLibrary((current) => current.filter((item) => item.id !== id))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('Could not delete exercise'))
+    }
+  }
+
+  return (
+    <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
+      {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+      {exercises.map((logged) => {
+        const known = byId.get(logged.exerciseId)
+        const mode = known?.mode ?? (logged.sets.some((set) => set.durationSec != null && set.reps == null) ? 'isometric' : 'reps')
+        const previous = lastDone(activities, logged.exerciseId)
+        const showRir = logged.trackRir === true || logged.sets.some((set) => set.rir != null)
+        return (
+          <section key={logged.exerciseId} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
+                  <span className="truncate">{logged.name}</span>
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {known ? t(MUSCLE_LABEL[known.muscleGroup]) : null}
+                  {known ? ` · ${t(known.legs === 'unipodal' ? 'Unipodal' : 'Bilateral')}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label={t('Remove exercise')}
+                title={t('Remove exercise')}
+                onClick={() => onChange(exercises.filter((item) => item.exerciseId !== logged.exerciseId))}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-500"
+              >
+                <TrashIcon />
+              </button>
+            </div>
+
+            {previous ? (
+              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                  {t('Last done {date}', { date: formatWhen(previous.date.includes('T') ? previous.date : `${previous.date}T12:00:00`) })}
+                </p>
+                <ul className="mt-1 space-y-0.5 text-xs tabular-nums text-slate-500">
+                  {previous.sets.map((set, index) => (
+                    <li key={index}>
+                      {index + 1}. {setLine(set, t('reps'))}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <ol className="mt-3 flex flex-col gap-2">
+              {logged.sets.map((set, index) => (
+                <li key={index} className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="w-6 text-xs tabular-nums text-slate-400">{index + 1}</span>
+                  {mode === 'isometric' ? (
+                    <Field
+                      label={t('Duration, seconds')}
+                      value={set.durationSec}
+                      format={(value) => String(value)}
+                      parse={(text) => {
+                        const parsed = Number(text)
+                        return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null
+                      }}
+                      onCommit={(durationSec) => {
+                        const sets = logged.sets.slice()
+                        sets[index] = { ...set, durationSec, reps: null }
+                        patch(logged.exerciseId, { ...logged, sets })
+                      }}
+                      suffix="s"
+                      inputClass="w-14"
+                    />
+                  ) : (
+                    <Field
+                      label={t('Reps')}
+                      value={set.reps}
+                      format={(value) => String(value)}
+                      parse={(text) => {
+                        const parsed = Number(text)
+                        return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null
+                      }}
+                      onCommit={(reps) => {
+                        const sets = logged.sets.slice()
+                        sets[index] = { ...set, reps, durationSec: null }
+                        patch(logged.exerciseId, { ...logged, sets })
+                      }}
+                      suffix={t('reps')}
+                      inputClass="w-12"
+                    />
+                  )}
+                  <Field
+                    label={t('Weight')}
+                    value={set.weightKg}
+                    format={(value) => String(value)}
+                    parse={(text) => {
+                      const parsed = Number(text.replace(',', '.'))
+                      return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 10) / 10 : null
+                    }}
+                    onCommit={(weightKg) => {
+                      if (weightKg == null) return
+                      const sets = logged.sets.slice()
+                      sets[index] = { ...set, weightKg }
+                      patch(logged.exerciseId, { ...logged, sets })
+                    }}
+                    suffix="kg"
+                    inputClass="w-14"
+                  />
+                  {showRir ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Field
+                        label={t('RIR')}
+                        value={set.rir}
+                        optional
+                        format={(value) => String(value)}
+                        parse={(text) => {
+                          const parsed = Number(text)
+                          return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null
+                        }}
+                        onCommit={(rir) => {
+                          const sets = logged.sets.slice()
+                          sets[index] = { ...set, rir }
+                          patch(logged.exerciseId, { ...logged, sets })
+                        }}
+                        suffix={t('RIR')}
+                        inputClass="w-10"
+                      />
+                      {index === 0 ? (
+                        <InfoMark
+                          open={rirHelpFor === logged.exerciseId}
+                          label={t('Reps in reserve')}
+                          onToggle={() => setRirHelpFor((current) => (current === logged.exerciseId ? null : logged.exerciseId))}
+                        />
+                      ) : null}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    aria-label={t('Remove set')}
+                    onClick={() => patch(logged.exerciseId, { ...logged, sets: logged.sets.filter((_, at) => at !== index) })}
+                    className="text-xs text-slate-400 hover:text-rose-500"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ol>
+            {rirHelpFor === logged.exerciseId ? (
+              <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">
+                {t('RIR is how many more reps you could still have done. 0 means you stopped at the last rep you could do.')}
+              </p>
+            ) : null}
+            <label className="mt-3 flex flex-col gap-1 text-xs text-slate-500">
+              {t('Note')}
+              <textarea
+                value={logged.note ?? ''}
+                rows={2}
+                onChange={(event) => patch(logged.exerciseId, { ...logged, note: event.target.value || null })}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-300"
+              />
+            </label>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const last = logged.sets[logged.sets.length - 1]
+                  const next = blankSet(mode)
+                  if (last) next.weightKg = last.weightKg
+                  patch(logged.exerciseId, { ...logged, sets: [...logged.sets, next] })
+                }}
+                className="text-xs font-semibold text-sky-700"
+              >
+                {t('Add set')}
+              </button>
+              {!showRir ? (
+                <span className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => patch(logged.exerciseId, { ...logged, trackRir: true })}
+                    className="text-xs font-semibold text-sky-700"
+                  >
+                    {t('Add RIR')}
+                  </button>
+                  <InfoMark
+                    open={rirHelpFor === logged.exerciseId}
+                    label={t('Reps in reserve')}
+                    onToggle={() => setRirHelpFor((current) => (current === logged.exerciseId ? null : logged.exerciseId))}
+                  />
+                </span>
+              ) : null}
+            </div>
+          </section>
+        )
+      })}
+
+      <button
+        type="button"
+        onClick={() => setPickerOpen(true)}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-200 bg-canvas/80 py-3.5 text-xs font-bold text-sky-700 transition-all hover:border-sky-400 hover:bg-sky-50"
+      >
+        <span className="text-base leading-none">+</span> {t('Add exercise')}
+      </button>
+
+      {pickerOpen ? (
+        <ExercisePicker
+          library={library}
+          taken={new Set(exercises.map((item) => item.exerciseId))}
+          onClose={() => setPickerOpen(false)}
+          onPick={addExercise}
+          onCreate={() => {
+            setPickerOpen(false)
+            setCreating(true)
+          }}
+          onDelete={(id) => void removeFromLibrary(id)}
+        />
+      ) : null}
+
+      {creating ? (
+        <ExerciseForm
+          onClose={() => setCreating(false)}
+          onCreated={(item) => {
+            setLibrary((current) => [...current, item].sort((a, b) => a.name.localeCompare(b.name)))
+            addExercise(item)
+            setCreating(false)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function ExercisePicker({
+  library,
+  taken,
+  onClose,
+  onPick,
+  onCreate,
+  onDelete,
+}: {
+  library: LibraryExercise[]
+  taken: Set<string>
+  onClose: () => void
+  onPick: (item: LibraryExercise) => void
+  onCreate: () => void
+  onDelete: (id: string) => void
+}) {
+  const t = useT()
+  const [query, setQuery] = useState('')
+  const press = useRef<{ id: string; pointerId: number; timer: number; x: number; y: number } | null>(null)
+  const suppressClick = useRef(false)
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const needle = query.trim().toLowerCase()
+  const choices = library.filter((item) => !needle || item.name.toLowerCase().includes(needle))
+
+  useEffect(
+    () => () => {
+      if (press.current) window.clearTimeout(press.current.timer)
+    },
+    [],
+  )
+
+  const openMenu = (id: string, x: number, y: number) => {
+    suppressClick.current = true
+    setMenu({ id, x, y })
+  }
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, id: string) => {
+    if (event.button !== 0) return
+    const pointerId = event.pointerId
+    const timer = window.setTimeout(() => {
+      const current = press.current
+      if (!current || current.pointerId !== pointerId) return
+      press.current = null
+      openMenu(id, current.x, current.y)
+    }, 450)
+    press.current = { id, pointerId, timer, x: event.clientX, y: event.clientY }
+  }
+
+  const onPointerMove = (event: ReactPointerEvent) => {
+    const current = press.current
+    if (!current || current.pointerId !== event.pointerId) return
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > 10) {
+      window.clearTimeout(current.timer)
+      press.current = null
+    }
+  }
+
+  const onPointerEnd = (event: ReactPointerEvent) => {
+    const current = press.current
+    if (!current || current.pointerId !== event.pointerId) return
+    window.clearTimeout(current.timer)
+    press.current = null
+  }
+
+  return (
+    <Modal title={t('Add exercise')} onClose={onClose}>
+      <div className="flex flex-col gap-3 px-5 pb-5">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t('Search exercises')}
+          autoFocus
+          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-sky-300"
+        />
+        {choices.length === 0 ? <p className="text-sm text-slate-400">{library.length === 0 ? t('No exercises yet') : t('No matching exercise')}</p> : null}
+        <ul className="max-h-64 overflow-y-auto">
+          {choices.map((item) => {
+            const already = taken.has(item.id)
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (menu || suppressClick.current) {
+                      suppressClick.current = false
+                      return
+                    }
+                    if (already) return
+                    onPick(item)
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    const point = menuPoint(event, event.currentTarget)
+                    openMenu(item.id, point.x, point.y)
+                  }}
+                  onPointerDown={(event) => onPointerDown(event, item.id)}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerEnd}
+                  onPointerCancel={onPointerEnd}
+                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left ${already ? 'cursor-default opacity-50' : 'hover:bg-sky-50'}`}
+                >
+                  <span className="truncate text-sm font-medium text-slate-800">{item.name}</span>
+                  <span className="shrink-0 text-xs text-slate-400">{t(MUSCLE_LABEL[item.muscleGroup])}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+        <button type="button" onClick={onCreate} className="rounded-2xl border border-sky-200 bg-sky-50 py-3 text-sm font-semibold text-sky-800">
+          {t('Create exercise')}
+        </button>
+      </div>
+      {menu ? (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={t('Exercise')}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: t('Delete exercise'),
+              danger: true,
+              icon: <TrashIcon />,
+              onSelect: () => onDelete(menu.id),
+            },
+          ]}
+        />
+      ) : null}
+    </Modal>
+  )
+}
+
+function ExerciseForm({ onClose, onCreated }: { onClose: () => void; onCreated: (item: LibraryExercise) => void }) {
+  const t = useT()
+  const [draft, setDraft] = useState(emptyDraft)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [help, setHelp] = useState<'mode' | 'stance' | null>(null)
+
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const created = await createExercise({ ...draft, name: draft.name.trim(), description: draft.description?.trim() || null })
+      onCreated(created as LibraryExercise)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('Could not save exercise'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={t('Create exercise')} onClose={onClose}>
+      <div className="flex flex-col gap-3 px-5 pb-5">
+        <label className="flex flex-col gap-1 text-xs text-slate-500">
+          {t('Exercise name')}
+          <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-300" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-slate-500">
+          {t('Description')}
+          <textarea value={draft.description ?? ''} rows={2} onChange={(event) => setDraft({ ...draft, description: event.target.value || null })} className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-300" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-slate-500">
+          {t('Muscle group')}
+          <select
+            value={draft.muscleGroup}
+            onChange={(event) => setDraft({ ...draft, muscleGroup: event.target.value as MuscleGroup })}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none"
+          >
+            {MUSCLE_GROUPS.map((group) => (
+              <option key={group} value={group}>
+                {t(MUSCLE_LABEL[group])}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ChoiceGroup
+          label={t('Exercise mode')}
+          helpLabel={t('Exercise mode')}
+          helpOpen={help === 'mode'}
+          onHelpToggle={() => setHelp((current) => (current === 'mode' ? null : 'mode'))}
+          helpText={t('Exercise mode help')}
+        >
+          <Choice label={t('Reps')} on={draft.mode === 'reps'} onClick={() => setDraft({ ...draft, mode: 'reps' })} />
+          <Choice label={t('Isometric')} on={draft.mode === 'isometric'} onClick={() => setDraft({ ...draft, mode: 'isometric' })} />
+        </ChoiceGroup>
+        <ChoiceGroup
+          label={t('Stance')}
+          helpLabel={t('Stance')}
+          helpOpen={help === 'stance'}
+          onHelpToggle={() => setHelp((current) => (current === 'stance' ? null : 'stance'))}
+          helpText={t('Stance help')}
+        >
+          <Choice label={t('Bilateral')} on={draft.legs === 'bipodal'} onClick={() => setDraft({ ...draft, legs: 'bipodal' })} />
+          <Choice label={t('Unipodal')} on={draft.legs === 'unipodal'} onClick={() => setDraft({ ...draft, legs: 'unipodal' })} />
+        </ChoiceGroup>
+        {error ? <p className="text-sm text-rose-600">{error === 'Too many exercises' ? t('Exercise library is full (40).') : error}</p> : null}
+        <button type="button" disabled={busy || !draft.name.trim()} onClick={() => void save()} className="rounded-2xl bg-sky-500 py-3 text-sm font-semibold text-white disabled:opacity-50">
+          {t('Save exercise')}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+function ChoiceGroup({
+  label,
+  helpLabel,
+  helpOpen,
+  onHelpToggle,
+  helpText,
+  children,
+}: {
+  label: string
+  helpLabel: string
+  helpOpen: boolean
+  onHelpToggle: () => void
+  helpText: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs font-medium text-slate-500">{label}</span>
+        <InfoMark open={helpOpen} label={helpLabel} onToggle={onHelpToggle} />
+      </div>
+      <div className="flex flex-wrap gap-2">{children}</div>
+      {helpOpen ? <p className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed text-slate-500">{helpText}</p> : null}
+    </div>
+  )
+}
+
+function Choice({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={`rounded-full px-3 py-1 text-xs font-semibold ${on ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600'}`}>
+      {label}
+    </button>
+  )
+}
+
+export function StrengthReadout({ exercises }: { exercises: StrengthSessionExercise[] }) {
+  const t = useT()
+  if (exercises.length === 0) return <p className="text-sm text-slate-400">{t('No exercises yet')}</p>
+  return (
+    <ol className="flex flex-col gap-3">
+      {exercises.map((exercise) => (
+        <li key={exercise.exerciseId} className="rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+          <p className="font-semibold text-slate-900">{exercise.name}</p>
+          <ul className="mt-2 space-y-1 text-slate-600">
+            {exercise.sets.map((set, index) => (
+              <li key={index} className="tabular-nums">
+                {setLine(set, t('reps'))}
+              </li>
+            ))}
+          </ul>
+          {exercise.note ? <p className="mt-2 text-xs text-slate-500">{exercise.note}</p> : null}
+        </li>
+      ))}
+    </ol>
+  )
+}

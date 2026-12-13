@@ -13,7 +13,7 @@ import {
   sportTotals,
   streamOf,
 } from '../db/user.js'
-import { sharedAthleteByName } from '../db/app.js'
+import { listExercises } from '../db/exercises.js'
 import {
   hrSettingsOf,
   loadBuckets,
@@ -82,6 +82,17 @@ function summaryOut(row) {
     metrics: row.metrics,
     source: row.source,
   }
+}
+
+/** Strength sets as stored, with the exercise note copied onto each set that has one. */
+function setsOut(found) {
+  const sets = Array.isArray(found.sets) ? found.sets : []
+  const notes = found.summary?.metrics?.strength?.exerciseNotes
+  if (!Array.isArray(notes) || notes.length === 0) return sets
+  return sets.map((set) => {
+    const match = notes.find((note) => (set.exerciseId && note.exerciseId === set.exerciseId) || (note.name && note.name === set.exercise))
+    return match?.note ? { ...set, note: match.note } : set
+  })
 }
 
 /** A stream sampled evenly, always keeping the first and the last point. */
@@ -208,7 +219,7 @@ export function registerTools(server, actor) {
       description:
         'Detail of one or several activities, by id (from list_activities). Give "id" or "ids" (up to 20). ' +
         '"fields" picks the parts: summary, laps (device laps), splits (1 km for runs, 5 km for rides, with pace and heart rate), ' +
-        'sets (strength sets with exercise, reps, weightKg, durationSec), stream (time series), track (GPS points). ' +
+        'sets (strength sets with exercise, reps or durationSec, weightKg, rir when the athlete logged it, and the exercise note), stream (time series), track (GPS points). ' +
         'Default: summary, laps and sets. stream and track are large, so ask for them only when needed; the stream is sampled to maxStreamPoints. ' +
         'Units: seconds, metres, bpm, watts, kg, elevation in metres. A missing id is reported per activity.',
       inputSchema: {
@@ -234,7 +245,7 @@ export function registerTools(server, actor) {
           if (parts.has('summary')) out.summary = summaryOut(found.summary)
           if (parts.has('laps')) out.laps = found.laps
           if (parts.has('splits')) out.splits = found.splits
-          if (parts.has('sets')) out.sets = found.sets
+          if (parts.has('sets')) out.sets = setsOut(found)
           if (parts.has('stream')) out.stream = sampleStream(found.stream ?? [], maxStreamPoints)
           if (parts.has('track')) out.track = found.track ?? []
           return out
@@ -268,6 +279,7 @@ export function registerTools(server, actor) {
         'Training plans and their planned sessions. Sessions are filtered by the Monday of their week, which must fall between from and to (local days, inclusive). ' +
         'Defaults: from is the Monday of this week and to is 27 days later. A session has no day, only a week. ' +
         'Each session has tag (ef, vma, long, threshold, climb), status (planned, done, cancelled), activityId when done, and its blocks (steps with kind, by "time" in seconds or "km" in metres, pace in seconds per km). ' +
+        'A strength session has sport "strength", empty blocks, and strength: the exercises done (exerciseId, name, note, sets of reps or durationSec, weightKg, rir). ' +
         'weekTags maps plan id, then week Monday, to a session type. Plans never include who created them.',
       inputSchema: {
         athlete: ATHLETE,
@@ -285,6 +297,24 @@ export function registerTools(server, actor) {
       const end = to ?? addDays(start, 27)
       checkDays(start, end)
       return { timeZone: MCP_TZ, from: start, to: end, ...plannerOf(readProfile(owner.id), { from: start, to: end, planId }) }
+    }),
+  )
+
+  server.registerTool(
+    'get_exercises',
+    {
+      title: 'Strength exercises',
+      description:
+        'The athlete\'s strength exercise library (at most 40). Each exercise has id, name, description, muscleGroup ' +
+        '(chest, back, shoulders, biceps, triceps, quads, hamstrings, glutes, calves, core, full_body, other), ' +
+        'mode ("reps" = repetitions and weight, "isometric" = time and weight) and legs ("bipodal" = two legs, "unipodal" = one leg). ' +
+        'No dates: when an exercise was performed is on the strength activities and on planned sessions from get_planner. Read-only.',
+      inputSchema: { athlete: ATHLETE },
+      annotations: READ_ONLY,
+    },
+    run(({ athlete }) => {
+      const owner = athleteOf(actor, athlete)
+      return { exercises: listExercises(owner.id) }
     }),
   )
 

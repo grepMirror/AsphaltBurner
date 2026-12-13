@@ -59,6 +59,10 @@ export type StrengthSet = {
   weightKg: number | null
   durationSec: number
   startSec: number
+  /** Reps in reserve, when the athlete logged the set in the app. Watch files leave it out. */
+  rir?: number | null
+  /** Library exercise this set came from, when the athlete logged it in the app. */
+  exerciseId?: string | null
 }
 
 /** Sport figures that do not need a column. Stored in `activities.metrics_json`, `strength.sets` in `activity_detail.sets_json`. */
@@ -84,6 +88,8 @@ export type ActivityMetrics = {
     totalReps?: number | null
     totalVolumeKg?: number | null
     sets?: StrengthSet[]
+    /** Note written on an exercise the athlete logged, keyed by library id when known. */
+    exerciseNotes?: { exerciseId?: string | null; name: string; note: string }[]
   }
 }
 
@@ -100,8 +106,10 @@ export type Activity = {
   avgHr: number | null
   track: [number, number][]
   stream: StreamPoint[]
-  /** Missing on rows saved before connectors existed; those count as zip. `garmin` comes from the live Garmin sync, `garmin-export` from a Garmin export zip; a live row replaces an export row with the same id. `coros` is the live COROS MCP sync. */
-  source?: 'zip' | 'garmin' | 'garmin-export' | 'coros'
+  /** Missing on rows saved before connectors existed; those count as zip. `garmin` comes from the live Garmin sync, `garmin-export` from a Garmin export zip; a live row replaces an export row with the same id. `coros` is the live COROS MCP sync. `manual` is a strength session logged in the app. */
+  source?: 'zip' | 'garmin' | 'garmin-export' | 'coros' | 'manual'
+  /** When this row last changed. The server sends it; a manual strength session sets it so the next sync can push it. */
+  updatedAt?: string
   /** Laps of the FIT file. Missing on rows read before laps were kept; empty when the file has none. */
   laps?: Lap[]
   /** Pool length of a pool swim, in metres (FIT session `pool_length`). */

@@ -7,11 +7,14 @@ import { PlanStats } from '../components/PlanStats'
 import { BlockTypesModal } from '../components/WeekTags'
 import { addKind, clearPlanTags, kindLabel, kindsOf, loadBlocks, removeKind, runOf, saveBlocks, tagWeeks, tagsOf, weeksBetween, type BlockBook, type BlockKind } from '../lib/blocks'
 import { SessionEditor, SessionViewer, TAG_PALETTE, WorkoutStrip } from '../components/PlanSession'
+import { SportIcon } from '../components/SportIcon'
 import { SessionView } from '../components/SessionView'
 import { useActivities } from '../lib/activities'
-import { isoWeekNumber, rangeLabel } from '../lib/calendar'
+import { isoWeekNumber, localDayKey, rangeLabel } from '../lib/calendar'
 import { formatDistance, formatDuration } from '../lib/format'
 import { fmtDate, monthName, num, plural, useT, weekdayName } from '../lib/i18n'
+import { defaultDoneDay, strengthActivity, strengthLoad } from '../lib/strengthLog'
+import { Modal } from '../components/Modal'
 import { zoneCutBpm, type HrMethod, type ZoneEdges } from '../lib/intensity'
 import { buildPaceCost } from '../lib/physiology'
 import {
@@ -65,11 +68,12 @@ const dayLetter = (index: number): string => weekdayName(index, 'short').charAt(
 /** Plans, sessions and week tags of the active profile. The page is remounted when the profile changes. */
 export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profileId: string; maxHr: number; restHr: number; method: HrMethod; split: ZoneEdges }) {
   const t = useT()
-  const { ready, activities } = useActivities()
+  const { ready, activities, recordActivity } = useActivities()
   const [pane, setPane] = useState<Pane>('week')
   const [book, setBook] = useState(() => loadBook(profileId))
   const [sessionsOfAll, setSessionsOfAll] = useState(() => loadPlan(profileId))
   const [week, setWeek] = useState(() => weekOf(new Date()))
+  const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
   const [shown, setShown] = useState(() => {
     const monday = parseDay(weekOf(new Date()))
     return { year: monday.getFullYear(), month: monday.getMonth() }
@@ -146,7 +150,9 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
   /** A run with no session becomes a completed EF session of its week, linked to the run. */
   const logAsEf = (run: Activity) =>
     upsert({ ...newSession(week, 'ef', info.id), blocks: simpleBlocks(Math.max(60, Math.round(run.movingSec / 60) * 60)), status: 'done', activityId: run.id })
-  const goWeek = (next: string, follow = true) => {
+  const goWeek = (next: string, slide: boolean | 'next' | 'prev' | null = true) => {
+    const follow = slide !== false
+    setSlide(slide === 'next' || slide === 'prev' ? slide : null)
     setWeek(next)
     if (!follow) return
     const monday = parseDay(next)
@@ -166,7 +172,7 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
     const dy = touch.clientY - start.y
     if (Math.abs(dx) < WEEK_SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
     // Swiping left brings the next week, swiping right the previous one.
-    goWeek(shiftWeek(week, dx < 0 ? 1 : -1))
+    goWeek(shiftWeek(week, dx < 0 ? 1 : -1), dx < 0 ? 'next' : 'prev')
   }
   const shiftMonth = (delta: number) => {
     const date = new Date(shown.year, shown.month + delta, 1)
@@ -196,6 +202,11 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
           activities={byId}
           onBack={() => setOpen(null)}
           onSave={(session) => {
+            if (session.sport === 'strength' && session.status === 'done' && session.activityId) {
+              const existing = byId.get(session.activityId)
+              const day = existing ? localDayKey(existing.date) : null
+              if (day) void recordActivity(strengthActivity(session, day))
+            }
             upsert(session)
             setOpen(null)
           }}
@@ -277,6 +288,7 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
               }}
               className="touch-pan-y space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sky-sm sm:space-y-5 sm:p-6"
             >
+              <div key={week} className={slide ? `cal-slide-${slide}` : ''}>
               <WeekHeader week={week} km={dailyKm(activities, week)} facts={facts} onWeek={goWeek} onOpenCalendar={() => setCalendarOpen(true)} />
               <div className="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 sm:flex">
                 <div>
@@ -303,6 +315,11 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
                 byId={byId}
                 onOpen={(session) => setOpen({ mode: session.status === 'done' ? 'view' : 'edit', session, isNew: false })}
                 onComplete={(session, activityId) => upsert({ ...session, status: 'done', activityId })}
+                onCompleteDay={async (session, day) => {
+                  const activity = strengthActivity(session, day)
+                  await recordActivity(activity)
+                  upsert({ ...session, status: 'done', activityId: activity.id })
+                }}
                 onDelete={(session) => commit(plan.filter((item) => item.id !== session.id))}
                 onRestore={(session) => upsert({ ...session, status: 'planned' })}
                 onDetach={(session) => upsert({ ...session, status: 'planned', activityId: null })}
@@ -351,6 +368,7 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
                   </li>
                 ))}
               </ul>
+              </div>
             </section>
             </div>
           </div>
@@ -487,7 +505,7 @@ function WeekHeader({
   week: string
   km: number[]
   facts: WeekFacts
-  onWeek: (week: string) => void
+  onWeek: (week: string, slide?: boolean | 'next' | 'prev' | null) => void
   onOpenCalendar: () => void
 }) {
   const t = useT()
@@ -530,20 +548,20 @@ function WeekHeader({
   )
 }
 
-function WeekSwitcher({ week, onWeek, compact = false }: { week: string; onWeek: (week: string) => void; compact?: boolean }) {
+function WeekSwitcher({ week, onWeek, compact = false }: { week: string; onWeek: (week: string, slide?: 'next' | 'prev' | null) => void; compact?: boolean }) {
   const t = useT()
   const current = weekOf(new Date())
   const side = compact ? 'h-8 w-8' : 'h-9 w-9 sm:h-11 sm:w-11'
   const mid = compact ? 'h-8 px-2 text-xs' : 'h-9 px-2.5 text-sm sm:h-11 sm:px-5'
   return (
     <div role="group" aria-label={t('Change week')} className="flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-50 p-0.5">
-      <button type="button" className={`cal-btn grid place-items-center rounded-full p-0 text-slate-700 ${side}`} onClick={() => onWeek(shiftWeek(week, -1))} aria-label={t('Previous week')}>
+      <button type="button" className={`cal-btn grid place-items-center rounded-full p-0 text-slate-700 ${side}`} onClick={() => onWeek(shiftWeek(week, -1), 'prev')} aria-label={t('Previous week')}>
         <Chevron left />
       </button>
-      <button type="button" className={`cal-btn rounded-full font-semibold text-slate-700 ${mid}`} onClick={() => onWeek(current)}>
+      <button type="button" className={`cal-btn rounded-full font-semibold text-slate-700 ${mid}`} onClick={() => onWeek(current, null)}>
         {t('Today')}
       </button>
-      <button type="button" className={`cal-btn grid place-items-center rounded-full p-0 text-slate-700 ${side}`} onClick={() => onWeek(shiftWeek(week, 1))} aria-label={t('Next week')}>
+      <button type="button" className={`cal-btn grid place-items-center rounded-full p-0 text-slate-700 ${side}`} onClick={() => onWeek(shiftWeek(week, 1), 'next')} aria-label={t('Next week')}>
         <Chevron />
       </button>
     </div>
@@ -672,6 +690,12 @@ const SESSION_CARD: Record<SessionTag, { card: string; badge: string; check: str
   },
 }
 
+const STRENGTH_CARD = {
+  card: 'bg-pink-50/80 border-l-pink-400',
+  badge: 'bg-pink-100 text-pink-800',
+  check: 'border-pink-200 hover:border-pink-500 hover:bg-pink-500',
+}
+
 type Press = { id: string; pointerId: number; x: number; y: number; moved: number; dragging: boolean; timer: number; to: number }
 
 /** Where a held session would land: the gap before this row, or after the last one. */
@@ -691,6 +715,7 @@ function WeekSessionList({
   byId,
   onOpen,
   onComplete,
+  onCompleteDay,
   onDelete,
   onRestore,
   onDetach,
@@ -704,6 +729,7 @@ function WeekSessionList({
   byId: Map<string, Activity>
   onOpen: (session: PlannedSession) => void
   onComplete: (session: PlannedSession, activityId: string | null) => void
+  onCompleteDay: (session: PlannedSession, day: string) => void
   onDelete: (session: PlannedSession) => void
   onRestore: (session: PlannedSession) => void
   onDetach: (session: PlannedSession) => void
@@ -813,6 +839,7 @@ function WeekSessionList({
             lifted={drag?.id === session.id}
             onOpen={() => onOpen(session)}
             onComplete={(activityId) => onComplete(session, activityId)}
+            onCompleteDay={(day) => onCompleteDay(session, day)}
             onDelete={() => onDelete(session)}
             onRestore={() => onRestore(session)}
             onDetach={() => onDetach(session)}
@@ -833,6 +860,7 @@ function SessionRow({
   lifted = false,
   onOpen,
   onComplete,
+  onCompleteDay,
   onDelete,
   onRestore,
   onDetach,
@@ -845,6 +873,7 @@ function SessionRow({
   lifted?: boolean
   onOpen: () => void
   onComplete: (activityId: string | null) => void
+  onCompleteDay: (day: string) => void
   onDelete: () => void
   onRestore: () => void
   /** Back to planned, without the run. */
@@ -854,11 +883,19 @@ function SessionRow({
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [linking, setLinking] = useState(false)
-  const zone = SESSION_CARD[session.tag]
+  const [dating, setDating] = useState(false)
+  const [doneDay, setDoneDay] = useState(() => defaultDoneDay(session.week))
+  const strength = session.sport === 'strength'
+  const zone = strength ? STRENGTH_CARD : SESSION_CARD[session.tag]
   const totals = totalsText(session.blocks, session.tag, kmh)
+  const load = strength ? strengthLoad(session.strength ?? []) : null
   const done = session.status === 'done'
   const cancelled = session.status === 'cancelled'
-  const summary = isSimple(session.tag) ? '' : blocksSummary(session.blocks)
+  const summary = strength
+    ? (session.strength ?? []).map((exercise) => exercise.name).join(' · ')
+    : isSimple(session.tag)
+      ? ''
+      : blocksSummary(session.blocks)
 
   useEffect(() => {
     if (!menuOpen) return
@@ -889,29 +926,46 @@ function SessionRow({
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-2">
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wide ${cancelled ? 'line-through' : ''} ${zone.badge}`}>
-                  {tagLabel(session.tag)}
+                  {strength ? (
+                    <span className="inline-flex items-center gap-1">
+                      <SportIcon sport="strength" className="h-3 w-3" />
+                      {t('Strength')}
+                    </span>
+                  ) : (
+                    tagLabel(session.tag)
+                  )}
                 </span>
-                <span className={`text-sm font-extrabold transition-colors ${done ? 'text-slate-600 line-through decoration-emerald-400/80' : 'text-slate-900'}`}>{totals.time}</span>
-                {totals.distance && totals.distance !== '—' ? <span className="text-xs font-medium text-slate-400">{totals.distance}</span> : null}
+                <span className={`text-sm font-extrabold transition-colors ${done ? 'text-slate-600 line-through decoration-emerald-400/80' : 'text-slate-900'}`}>
+                  {strength
+                    ? plural((session.strength ?? []).length, '{count} exercise', '{count} exercises', { count: (session.strength ?? []).length })
+                    : totals.time}
+                </span>
+                {strength && load ? <span className="text-xs font-medium text-slate-400">{t('{volume} kg', { volume: num(load.volumeKg, 1) })}</span> : null}
+                {!strength && totals.distance && totals.distance !== '—' ? <span className="text-xs font-medium text-slate-400">{totals.distance}</span> : null}
                 {done ? <span className="text-[11px] font-semibold text-emerald-700">✓ {t('Completed')}</span> : null}
               </span>
               {summary ? <span className="mt-1 block truncate font-mono text-[11px] text-slate-600">{summary}</span> : null}
             </span>
-            <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small className="ml-auto hidden w-24 shrink-0 sm:flex" />
+            {strength ? null : <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small className="ml-auto hidden w-24 shrink-0 sm:flex" />}
           </button>
           <div ref={menuRef} className="flex shrink-0 items-center gap-1.5 py-3.5 pr-3.5">
             <button
               type="button"
               aria-pressed={done}
               aria-expanded={linking}
-              aria-label={t('Link a run from this week')}
-              title={t('Link a run from this week')}
+              aria-label={strength ? t('Mark as completed') : t('Link a run from this week')}
+              title={strength ? t('Mark as completed') : t('Link a run from this week')}
               onClick={() => {
                 if (cancelled) {
                   onRestore()
                   return
                 }
                 setMenuOpen(false)
+                if (strength) {
+                  setDoneDay(defaultDoneDay(session.week))
+                  setDating(true)
+                  return
+                }
                 setLinking((open) => !open)
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-full transition-all active:scale-90 ${
@@ -971,7 +1025,7 @@ function SessionRow({
                     }}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition-colors hover:bg-sky-50"
                   >
-                    <span>{session.activityId ? t('Detach from run') : t('Mark as planned')}</span>
+                    <span>{strength ? t('Mark as planned') : session.activityId ? t('Detach from run') : t('Mark as planned')}</span>
                   </button>
                 ) : null}
                 <button
@@ -990,7 +1044,7 @@ function SessionRow({
             ) : null}
           </div>
         </div>
-        {linking && !cancelled ? (
+        {linking && !cancelled && !strength ? (
           <div data-link className="border-t border-slate-200/70 px-3.5 pb-3 pt-2.5">
             <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">{t('Link a run from this week')}</p>
             {linked ? (
@@ -1023,6 +1077,24 @@ function SessionRow({
               {t('Complete without an activity')}
             </button>
           </div>
+        ) : null}
+        {dating ? (
+          <Modal title={t('When did you do it?')} onClose={() => setDating(false)}>
+            <div className="flex flex-col gap-3 px-5 pb-5">
+              <input type="date" value={doneDay} onChange={(event) => setDoneDay(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none" />
+              <button
+                type="button"
+                disabled={!/^\d{4}-\d{2}-\d{2}$/.test(doneDay)}
+                onClick={() => {
+                  setDating(false)
+                  onCompleteDay(doneDay)
+                }}
+                className="rounded-2xl bg-sky-500 py-3 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {t('Mark as completed')}
+              </button>
+            </div>
+          </Modal>
         ) : null}
       </div>
     </li>
@@ -1226,11 +1298,21 @@ function MonthPlan({
                           ) : null}
                         </span>
                         <span className={`flex min-h-10 flex-1 flex-wrap items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 transition-all ${on ? 'border-2 border-sky-400 bg-sky-50/90 shadow-sky-sm' : 'border-slate-200/70 bg-slate-50/80 hover:bg-sky-50/70'}`}>
-                          {row.sessions.map((session) => (
-                            <span key={session.id} className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: TAG_PALETTE[session.tag].badge, color: TAG_PALETTE[session.tag].text }}>
-                              {tagLabel(session.tag)}
-                            </span>
-                          ))}
+                          {row.sessions.map((session) =>
+                            session.sport === 'strength' ? (
+                              <span
+                                key={session.id}
+                                title={t('Strength')}
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 ${STRENGTH_CARD.badge}`}
+                              >
+                                <SportIcon sport="strength" className="h-3 w-3" />
+                              </span>
+                            ) : (
+                              <span key={session.id} className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: TAG_PALETTE[session.tag].badge, color: TAG_PALETTE[session.tag].text }}>
+                                {tagLabel(session.tag)}
+                              </span>
+                            ),
+                          )}
                           {row.monday === tagging.raceWeek ? <span className="ml-auto rounded-full border border-sky-200 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-sky-700">{t('Run day')}</span> : null}
                         </span>
                       </button>

@@ -59,6 +59,16 @@ export function openAppDb() {
       expires_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
+    CREATE TABLE IF NOT EXISTS strength_exercises (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      muscle_group TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      legs TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_strength_exercises_user ON strength_exercises(user_id);
   `)
   return db
 }

@@ -27,6 +27,7 @@ import {
   type Block,
   type Measure,
   type PlannedSession,
+  type PlanSport,
   type SessionTag,
   type Step,
   type StepKind,
@@ -35,6 +36,7 @@ import {
 import { num, plural, useT, type Key } from '../lib/i18n'
 import { formatPace } from '../lib/series'
 import type { Activity } from '../types'
+import { StrengthEditor, StrengthReadout } from './StrengthSession'
 
 /** StrideSky session colors: chart ink / badge wash / label text. */
 export type TagTone = { chart: string; badge: string; text: string }
@@ -106,14 +108,27 @@ export function SessionEditor({
       return { ...current, tag, blocks }
     })
 
+  const pickSport = (sport: PlanSport) =>
+    setDraft((current) => {
+      if (sport === current.sport || sport === 'swim' || sport === 'ride') return current
+      if (sport === 'strength') return { ...current, sport, blocks: [], strength: current.strength ?? [] }
+      return { ...current, sport: 'run', blocks: current.blocks.length ? current.blocks : defaultBlocks(current.tag), strength: undefined }
+    })
+
+  const strength = draft.sport === 'strength'
+
   return (
     <div className="mx-auto w-full max-w-2xl">
       <BackLink onClick={onBack} />
       <p className="mt-6 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{isNew ? t('New session') : t('Edit session')}</p>
       <div className="mt-4 flex flex-col gap-4">
-        <SportPicker />
-        <TagPicker value={draft.tag} onChange={pickTag} />
+        <SportPicker value={draft.sport} onChange={pickSport} />
+        {strength ? null : <TagPicker value={draft.tag} onChange={pickTag} />}
       </div>
+      {strength ? (
+        <StrengthEditor exercises={draft.strength ?? []} activities={[...activities.values()]} onChange={(next) => setDraft((current) => ({ ...current, strength: next }))} />
+      ) : (
+        <>
       <div className="mt-6 flex items-end justify-between gap-4 border-t border-slate-200 pt-5">
         <span className="font-display text-5xl font-semibold leading-none tabular-nums">{totals.time}</span>
         <span className="font-display text-2xl font-semibold tabular-nums text-slate-600">{totals.distance}</span>
@@ -123,6 +138,8 @@ export function SessionEditor({
         <SimpleEditor draft={draft} plan={plan} pace={pace} activities={activities} onBlocks={setBlocks} />
       ) : (
         <WorkoutCreator draft={draft} plan={plan} pace={pace} activities={activities} onBlocks={setBlocks} />
+      )}
+        </>
       )}
       <div className="mt-8 flex flex-col gap-2">
         <button type="button" onClick={() => onSave(draft)} className="w-full rounded-2xl bg-sky-500 py-3 text-sm font-semibold text-white">
@@ -158,7 +175,29 @@ export function SessionViewer({
   onOpenActivity: (id: string) => void
 }) {
   const t = useT()
+  const strength = session.sport === 'strength'
   const totals = totalsText(session.blocks, session.tag, kmh)
+  if (strength) {
+    return (
+      <div className="mx-auto w-full max-w-2xl">
+        <BackLink onClick={onBack} />
+        <p className="mt-6 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-emerald-600">
+          <CheckIcon />
+          {t('Completed')}
+        </p>
+        <div className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <SportIcon sport="strength" className="h-4 w-4" />
+          {t('Strength')}
+        </div>
+        <Section label={t('Session created')} action={<TextButton onClick={onEdit}>{t('Edit')}</TextButton>}>
+          <StrengthReadout exercises={session.strength ?? []} />
+        </Section>
+        <button type="button" onClick={onUncomplete} className="mt-8 w-full py-2 text-sm text-slate-400 hover:text-slate-900">
+          {t('Mark as not completed')}
+        </button>
+      </div>
+    )
+  }
   return (
     <div className="mx-auto w-full max-w-2xl">
       <BackLink onClick={onBack} />
@@ -845,30 +884,32 @@ export function TagPicker({ value, onChange }: { value: SessionTag; onChange: (t
   )
 }
 
-function SportPicker() {
+function SportPicker({ value, onChange }: { value: PlanSport; onChange: (sport: PlanSport) => void }) {
   const t = useT()
-  const sports: { id: 'run' | 'swim' | 'ride'; label: Key }[] = [
-    { id: 'run', label: 'Run' },
-    { id: 'swim', label: 'Swim' },
-    { id: 'ride', label: 'Bike' },
+  const sports: { id: PlanSport; label: Key; enabled: boolean }[] = [
+    { id: 'run', label: 'Run', enabled: true },
+    { id: 'strength', label: 'Strength', enabled: true },
+    { id: 'swim', label: 'Swim', enabled: false },
+    { id: 'ride', label: 'Bike', enabled: false },
   ]
   return (
-    <div role="radiogroup" aria-label={t('Sport')} className="flex gap-2">
+    <div role="radiogroup" aria-label={t('Sport')} className="flex flex-wrap gap-2">
       {sports.map((sport) => {
-        const on = sport.id === 'run'
+        const on = sport.enabled && value === sport.id
         return (
           <button
             key={sport.id}
             type="button"
             role="radio"
             aria-checked={on}
-            disabled={!on}
-            title={on ? undefined : t('Coming soon')}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${on ? 'bg-sky-50 text-slate-900 ring-1 ring-inset ring-[#3A4150]' : 'cursor-not-allowed text-slate-400'}`}
+            disabled={!sport.enabled}
+            title={sport.enabled ? undefined : t('Coming soon')}
+            onClick={() => onChange(sport.id)}
+            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${on ? 'bg-sky-50 text-slate-900 ring-1 ring-inset ring-[#3A4150]' : sport.enabled ? 'text-slate-600 hover:bg-sky-50' : 'cursor-not-allowed text-slate-400'}`}
           >
             <SportIcon sport={sport.id} className="h-4 w-4" />
             {t(sport.label)}
-            {on ? null : <span className="text-[10px] font-medium uppercase tracking-wider">{t('soon')}</span>}
+            {sport.enabled ? null : <span className="text-[10px] font-medium uppercase tracking-wider">{t('soon')}</span>}
           </button>
         )
       })}
@@ -876,7 +917,7 @@ function SportPicker() {
   )
 }
 
-function Field({
+export function Field({
   label,
   value,
   format,

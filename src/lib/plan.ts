@@ -15,7 +15,7 @@ export const SESSION_TAGS = [
 ] as const
 
 export type SessionTag = (typeof SESSION_TAGS)[number]['id']
-export type PlanSport = 'run' | 'swim' | 'ride'
+export type PlanSport = 'run' | 'swim' | 'ride' | 'strength'
 export type StepKind = 'warmup' | 'active' | 'recover'
 export type Measure = 'time' | 'km'
 
@@ -28,6 +28,27 @@ export function isBlock(item: Step | Block): item is Block {
   return 'steps' in item
 }
 export type SessionStatus = 'planned' | 'done' | 'cancelled'
+
+/** How a strength exercise is measured: repetitions, or a timed hold. */
+export type ExerciseMode = 'reps' | 'isometric'
+/** Two legs together, or one leg. */
+export type Legs = 'bipodal' | 'unipodal'
+
+export type StrengthLoggedSet = {
+  reps: number | null
+  durationSec: number | null
+  weightKg: number
+  rir: number | null
+}
+
+export type StrengthSessionExercise = {
+  exerciseId: string
+  name: string
+  note: string | null
+  sets: StrengthLoggedSet[]
+  /** When true, the editor shows RIR on every set (values may still be empty). */
+  trackRir?: boolean
+}
 
 /** Sessions saved before plans existed have no plan id. They belong to the first plan. */
 export const DEFAULT_PLAN_ID = 'main'
@@ -43,6 +64,8 @@ export type PlannedSession = {
   blocks: Block[]
   status: SessionStatus
   activityId: string | null
+  /** Exercises of a strength session. Absent on a run. */
+  strength?: StrengthSessionExercise[]
   /** When the session last changed on this device. Drive keeps the newer copy of a session. */
   updatedAt?: string
 }
@@ -69,7 +92,7 @@ const KEY = 'asphaltburner.plan.v2'
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const HARD: ReadonlySet<SessionTag> = new Set(['vma', 'threshold', 'climb'])
 const KINDS: StepKind[] = ['warmup', 'active', 'recover']
-const SPORTS: PlanSport[] = ['run', 'swim', 'ride']
+const SPORTS: PlanSport[] = ['run', 'swim', 'ride', 'strength']
 const STATUSES: SessionStatus[] = ['planned', 'done', 'cancelled']
 
 export function isHard(tag: SessionTag): boolean {
@@ -185,25 +208,65 @@ function cleanBlock(raw: unknown, depth = 0): Block | null {
   return { repeat: Number.isFinite(repeat) ? Math.min(50, Math.max(1, repeat)) : 1, steps }
 }
 
+function cleanLoggedSet(raw: unknown): StrengthLoggedSet | null {
+  const row = record(raw)
+  if (!row) return null
+  const reps = row.reps == null ? null : Math.round(Number(row.reps))
+  const duration = row.durationSec == null ? null : Math.round(Number(row.durationSec))
+  const repsOk = reps !== null && Number.isFinite(reps) && reps > 0 && reps <= 500
+  const durationOk = duration !== null && Number.isFinite(duration) && duration > 0 && duration <= 1800
+  if (!repsOk && !durationOk) return null
+  const weight = Number(row.weightKg)
+  if (!Number.isFinite(weight) || weight < 0 || weight > 500) return null
+  let rir: number | null = null
+  if (row.rir != null && row.rir !== '') {
+    const parsed = Math.round(Number(row.rir))
+    if (Number.isFinite(parsed)) rir = Math.min(20, Math.max(0, parsed))
+  }
+  return {
+    reps: repsOk ? reps : null,
+    durationSec: durationOk ? duration : null,
+    weightKg: Math.round(weight * 10) / 10,
+    rir,
+  }
+}
+
+function cleanStrength(raw: unknown): StrengthSessionExercise[] {
+  if (!Array.isArray(raw)) return []
+  const out: StrengthSessionExercise[] = []
+  for (const item of raw) {
+    const row = record(item)
+    if (!row || typeof row.exerciseId !== 'string' || !row.exerciseId || typeof row.name !== 'string' || !row.name.trim()) continue
+    const note = typeof row.note === 'string' && row.note.trim() ? row.note.trim().slice(0, 500) : null
+    const sets = Array.isArray(row.sets) ? row.sets.map(cleanLoggedSet).filter((set): set is StrengthLoggedSet => set !== null).slice(0, 40) : []
+    const trackRir = row.trackRir === true || sets.some((set) => set.rir != null)
+    out.push({ exerciseId: row.exerciseId, name: row.name.trim().slice(0, 80), note, sets, ...(trackRir ? { trackRir: true } : {}) })
+    if (out.length >= 20) break
+  }
+  return out
+}
+
 function cleanSession(raw: unknown): PlannedSession | null {
   const row = record(raw)
   if (!row || typeof row.id !== 'string' || !row.id || typeof row.week !== 'string' || !DAY.test(row.week)) return null
   const tag = SESSION_TAGS.find((item) => item.id === row.tag)?.id
-  if (!tag || !Array.isArray(row.blocks)) return null
-  const blocks = row.blocks.map(cleanBlock).filter((item): item is Block => item !== null)
-  if (blocks.length === 0) return null
+  const sport = SPORTS.find((item) => item === row.sport) ?? 'run'
   const status = STATUSES.find((item) => item === row.status) ?? 'planned'
-  return {
+  const base = {
     id: row.id,
     planId: typeof row.planId === 'string' && row.planId ? row.planId : DEFAULT_PLAN_ID,
     week: weekOf(parseDay(row.week)),
-    sport: SPORTS.find((item) => item === row.sport) ?? 'run',
-    tag,
-    blocks,
     status,
     activityId: status === 'done' && typeof row.activityId === 'string' ? row.activityId : null,
     updatedAt: typeof row.updatedAt === 'string' && !Number.isNaN(Date.parse(row.updatedAt)) ? row.updatedAt : undefined,
   }
+  if (sport === 'strength') {
+    return { ...base, sport: 'strength', tag: tag ?? 'ef', blocks: [], strength: cleanStrength(row.strength) }
+  }
+  if (!tag || !Array.isArray(row.blocks)) return null
+  const blocks = row.blocks.map(cleanBlock).filter((item): item is Block => item !== null)
+  if (blocks.length === 0) return null
+  return { ...base, sport, tag, blocks }
 }
 
 export function normalizePlan(raw: unknown): PlannedSession[] {
@@ -358,7 +421,9 @@ function sumTotals(sessions: PlannedSession[], kmh: number | null, byId: Readonl
   let meters: number | null = 0
   let elevationM = 0
   let estimated = false
-  for (const session of sessions) {
+  const counted = sessions.filter((session) => session.sport !== 'strength')
+  if (counted.length === 0) return { seconds: null, meters: null, elevationM: 0, estimated: false }
+  for (const session of counted) {
     const run = realRun(session, byId)
     const totals: Totals = run ? { seconds: run.movingSec, meters: run.distanceM } : blockTotals(session.blocks, kmh)
     if (run) elevationM += Math.max(0, run.elevationM)
