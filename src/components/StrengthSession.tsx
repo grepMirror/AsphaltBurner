@@ -5,7 +5,7 @@ import { useT } from '../lib/i18n'
 import { loadPlan, savePlan, type StrengthLoggedSet, type StrengthSessionExercise } from '../lib/plan'
 import { loadProfiles } from '../lib/profiles'
 import { createExercise, deleteExercise, fetchExercises, updateExercise, type ExerciseDraft } from '../lib/server/api'
-import { MUSCLE_GROUPS, MUSCLE_LABEL, exercisesFromActivity, lastDone, strengthLoad, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
+import { MUSCLE_GROUPS, MUSCLE_LABEL, exerciseTitle, exercisesFromActivity, lastDone, strengthLoad, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
 import { CopySession } from './LapsBoard'
@@ -91,9 +91,25 @@ export function StrengthEditor({
   }, [t])
 
   const byId = useMemo(() => new Map(library.map((item) => [item.id, item])), [library])
+  const titled = (item: LibraryExercise) => exerciseTitle(item.name, item.mode, item.legs, t)
+
+  // Keep stored names on the `name type legs` format once the library is known.
+  useEffect(() => {
+    if (library.length === 0) return
+    let changed = false
+    const next = exercises.map((logged) => {
+      const known = byId.get(logged.exerciseId)
+      if (!known) return logged
+      const name = exerciseTitle(known.name, known.mode, known.legs, t)
+      if (logged.name === name) return logged
+      changed = true
+      return { ...logged, name }
+    })
+    if (changed) onChange(next)
+  }, [library, byId, exercises, onChange, t])
 
   const addExercise = (item: LibraryExercise) => {
-    onChange([...exercises, { exerciseId: item.id, name: item.name, note: null, sets: [blankSet(item.mode)] }])
+    onChange([...exercises, { exerciseId: item.id, name: titled(item), note: null, sets: [blankSet(item.mode)] }])
     setPickerOpen(false)
   }
 
@@ -122,12 +138,9 @@ export function StrengthEditor({
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
-                  <span className="truncate">{logged.name}</span>
+                  <span className="truncate">{known ? titled(known) : logged.name}</span>
                 </p>
-                <p className="mt-1 text-xs text-slate-400">
-                  {known ? t(MUSCLE_LABEL[known.muscleGroup]) : null}
-                  {known ? ` · ${t(known.legs === 'unipodal' ? 'Unipodal' : 'Bilateral')}` : ''}
-                </p>
+                {known ? <p className="mt-1 text-xs text-slate-400">{t(MUSCLE_LABEL[known.muscleGroup])}</p> : null}
               </div>
               <button
                 type="button"
@@ -269,8 +282,9 @@ export function StrengthEditor({
                 type="button"
                 onClick={() => {
                   const last = logged.sets[logged.sets.length - 1]
-                  const next = blankSet(mode)
-                  if (last) next.weightKg = last.weightKg
+                  const next = last
+                    ? { reps: last.reps, durationSec: last.durationSec, weightKg: last.weightKg, rir: last.rir }
+                    : blankSet(mode)
                   patch(logged.exerciseId, { ...logged, sets: [...logged.sets, next] })
                 }}
                 className="text-xs font-semibold text-sky-700"
@@ -547,7 +561,7 @@ function ExercisePicker({
                   onPointerCancel={onPointerEnd}
                   className={`flex w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left ${already ? 'cursor-default opacity-50' : 'hover:bg-sky-50'}`}
                 >
-                  <span className="truncate text-sm font-medium text-slate-800">{item.name}</span>
+                  <span className="truncate text-sm font-medium text-slate-800">{exerciseTitle(item.name, item.mode, item.legs, t)}</span>
                   <span className="shrink-0 text-xs text-slate-400">{t(MUSCLE_LABEL[item.muscleGroup])}</span>
                 </button>
               </li>
@@ -728,7 +742,7 @@ export function StrengthReadout({ exercises }: { exercises: StrengthSessionExerc
   )
 }
 
-/** Calendar / activity list detail for a strength log: the session content, not a FIT stream. */
+/** Calendar / activity list detail for a strength log: editable even when the session is already done. */
 export function StrengthActivityView({
   activity,
   onBack,
@@ -741,11 +755,38 @@ export function StrengthActivityView({
   onDeleted?: () => void
 }) {
   const t = useT()
-  const { removeActivity } = useActivities()
+  const { activities, recordActivity, removeActivity } = useActivities()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
-  const exercises = exercisesFromActivity(activity)
+  const [exercises, setExercises] = useState(() => exercisesFromActivity(activity))
+  const saveTimer = useRef<number | null>(null)
+  const current = useMemo(() => withStrengthExercises(activity, exercises), [activity, exercises])
   const load = strengthLoad(exercises)
+
+  useEffect(() => {
+    setExercises(exercisesFromActivity(activity))
+  }, [activity.id])
+
+  useEffect(
+    () => () => {
+      if (saveTimer.current) window.clearTimeout(saveTimer.current)
+    },
+    [],
+  )
+
+  const onChange = (next: StrengthSessionExercise[]) => {
+    setExercises(next)
+    // Debounce: note fields fire on every key; sets commit once.
+    if (saveTimer.current) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      const updated = withStrengthExercises(activity, next)
+      const profileId = loadProfiles().activeId
+      const sessions = loadPlan(profileId)
+      const synced = sessions.map((session) => (session.activityId === activity.id ? { ...session, strength: next } : session))
+      if (synced.some((session, index) => session !== sessions[index])) savePlan(profileId, synced)
+      void recordActivity(updated)
+    }, 250)
+  }
 
   const remove = async () => {
     setBusy(true)
@@ -776,18 +817,16 @@ export function StrengthActivityView({
             <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
             {t('Strength')}
           </div>
-          <p className="mt-1 text-lg font-semibold text-slate-900">{activity.name}</p>
+          <p className="mt-1 text-lg font-semibold text-slate-900">{current.name}</p>
           <p className="mt-1 text-xs text-slate-400">
             {formatWhen(activity.date)}
             {load.sets > 0 ? ` · ${t('{sets} sets', { sets: load.sets })}` : ''}
             {load.volumeKg > 0 ? ` · ${t('{volume} kg', { volume: load.volumeKg })}` : ''}
           </p>
         </div>
-        <CopySession activity={activity} />
+        <CopySession activity={current} />
       </div>
-      <div className="mt-6">
-        <StrengthReadout exercises={exercises} />
-      </div>
+      <StrengthEditor exercises={exercises} activities={activities} onChange={onChange} />
       <button type="button" onClick={() => setConfirm(true)} className="mt-8 w-full py-2 text-sm text-slate-400 hover:text-rose-500">
         {t('Delete session')}
       </button>
