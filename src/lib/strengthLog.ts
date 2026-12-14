@@ -30,6 +30,16 @@ export type LibraryExercise = {
   legs: 'bipodal' | 'unipodal'
 }
 
+/** Session / UI title: `name type legs` (e.g. Squat Reps Bilateral). */
+export function exerciseTitle(
+  name: string,
+  mode: LibraryExercise['mode'],
+  legs: LibraryExercise['legs'],
+  label: (key: 'Reps' | 'Isometric' | 'Bilateral' | 'Unipodal') => string = (key) => key,
+): string {
+  return `${name} ${label(mode === 'isometric' ? 'Isometric' : 'Reps')} ${label(legs === 'unipodal' ? 'Unipodal' : 'Bilateral')}`
+}
+
 /** Sets, reps and kilogram volume of the exercises logged on a strength session. */
 export function strengthLoad(exercises: StrengthSessionExercise[]): { sets: number; reps: number; volumeKg: number } {
   let sets = 0
@@ -74,12 +84,7 @@ function setRow(exercise: StrengthSessionExercise, set: StrengthLoggedSet, index
   }
 }
 
-/**
- * The calendar activity for a completed strength session. Same id for the same session, so marking it done again
- * replaces the previous log. It is never a watch file.
- */
-export function strengthActivity(session: PlannedSession, day: string): Activity {
-  const exercises = session.strength ?? []
+function strengthPayload(exercises: StrengthSessionExercise[]) {
   const sets = exercises.flatMap((exercise) => exercise.sets.map((set, index) => setRow(exercise, set, index)))
   const load = strengthLoad(exercises)
   const movingSec = sets.reduce((sum, set) => sum + (set.durationSec || 0), 0)
@@ -88,20 +93,8 @@ export function strengthActivity(session: PlannedSession, day: string): Activity
     .map((exercise) => ({ exerciseId: exercise.exerciseId, name: exercise.name, note: exercise.note as string }))
   const names = exercises.map((exercise) => exercise.name).filter(Boolean)
   return {
-    id: `manual:${session.id}`,
     name: names.length ? names.slice(0, 3).join(', ') : 'Strength',
-    type: 'Strength',
-    sport: 'strength',
-    date: dayStamp(day),
     movingSec,
-    elapsedSec: movingSec,
-    distanceM: 0,
-    elevationM: 0,
-    avgHr: null,
-    track: [],
-    stream: [],
-    source: 'manual',
-    updatedAt: new Date().toISOString(),
     metrics: {
       strength: {
         totalSets: load.sets,
@@ -111,6 +104,44 @@ export function strengthActivity(session: PlannedSession, day: string): Activity
         ...(notes.length ? { exerciseNotes: notes } : {}),
       },
     },
+  }
+}
+
+/**
+ * The calendar activity for a completed strength session. Same id for the same session, so marking it done again
+ * replaces the previous log. It is never a watch file.
+ */
+export function strengthActivity(session: PlannedSession, day: string): Activity {
+  const payload = strengthPayload(session.strength ?? [])
+  return {
+    id: `manual:${session.id}`,
+    name: payload.name,
+    type: 'Strength',
+    sport: 'strength',
+    date: dayStamp(day),
+    movingSec: payload.movingSec,
+    elapsedSec: payload.movingSec,
+    distanceM: 0,
+    elevationM: 0,
+    avgHr: null,
+    track: [],
+    stream: [],
+    source: 'manual',
+    updatedAt: new Date().toISOString(),
+    metrics: payload.metrics,
+  }
+}
+
+/** Rebuilds a logged strength activity after editing its exercises (calendar detail, still done). */
+export function withStrengthExercises(activity: Activity, exercises: StrengthSessionExercise[]): Activity {
+  const payload = strengthPayload(exercises)
+  return {
+    ...activity,
+    name: payload.name,
+    movingSec: payload.movingSec,
+    elapsedSec: payload.movingSec,
+    updatedAt: new Date().toISOString(),
+    metrics: { ...activity.metrics, ...payload.metrics },
   }
 }
 

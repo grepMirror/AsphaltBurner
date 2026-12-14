@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { normalizePlan } from './plan'
-import { defaultDoneDay, exercisesFromActivity, lastDone, strengthActivity, strengthLoad } from './strengthLog'
+import { defaultDoneDay, exerciseTitle, exercisesFromActivity, lastDone, strengthActivity, strengthLoad, withStrengthExercises } from './strengthLog'
 import type { Activity } from '../types'
 
 describe('strength log', () => {
+  it('builds the exercise title as name type legs', () => {
+    expect(exerciseTitle('Squat', 'reps', 'bipodal')).toBe('Squat Reps Bilateral')
+    expect(exerciseTitle('Wall sit', 'isometric', 'unipodal')).toBe('Wall sit Isometric Unipodal')
+  })
+
   it('keeps a strength session with empty run blocks', () => {
     const [session] = normalizePlan([
       {
@@ -94,5 +99,38 @@ describe('strength log', () => {
         sets: [{ reps: 8, durationSec: null, weightKg: 12, rir: null }],
       },
     ])
+  })
+
+  it('keeps the activity id when exercises are edited after the session is done', () => {
+    const [session] = normalizePlan([
+      {
+        id: 's1',
+        week: '2026-12-07',
+        sport: 'strength',
+        blocks: [],
+        strength: [{ exerciseId: 'ex1', name: 'Squat', note: null, sets: [{ reps: 5, durationSec: null, weightKg: 80, rir: null }] }],
+      },
+    ])
+    const activity = strengthActivity(session, '2026-12-09')
+    const next = withStrengthExercises(activity as Activity, [
+      {
+        exerciseId: 'ex1',
+        name: 'Squat',
+        note: null,
+        sets: [{ reps: 5, durationSec: null, weightKg: 80, rir: null }],
+      },
+      {
+        exerciseId: 'ex2',
+        name: 'Row',
+        note: 'chest up',
+        sets: [{ reps: 10, durationSec: null, weightKg: 40, rir: 2 }],
+      },
+    ])
+    expect(next.id).toBe(activity.id)
+    expect(next.date).toBe(activity.date)
+    expect(next.name).toBe('Squat, Row')
+    expect(next.metrics?.strength?.totalSets).toBe(2)
+    expect(exercisesFromActivity(next).map((item) => item.name)).toEqual(['Squat', 'Row'])
+    expect(exercisesFromActivity(next)[1].note).toBe('chest up')
   })
 })
