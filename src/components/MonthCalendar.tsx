@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import { ContextMenu, menuPoint } from './ContextMenu'
 import { SportIcon } from './SportIcon'
 import type { DayCell, MonthCalendar as MonthModel } from '../lib/calendar'
@@ -265,8 +265,6 @@ function DayCellView({
 }) {
   const t = useT()
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
-  const press = useRef<{ pointerId: number; timer: number; x: number; y: number } | null>(null)
-  const suppressClick = useRef(false)
   const hasSession = day.sessions.length > 0
   const depth = hasSession && day.accent ? `2px 3px 0 0 ${day.accent}` : undefined
   const ring = selected ? 'inset 0 0 0 2px #0EA5E9' : day.ring === 'none' ? undefined : day.ring
@@ -277,54 +275,10 @@ function DayCellView({
     borderLeft: hasSession && day.accent ? `2px solid ${day.accent}` : undefined,
   }
 
-  useEffect(
-    () => () => {
-      if (press.current) window.clearTimeout(press.current.timer)
-    },
-    [],
-  )
-
-  const openMenu = (x: number, y: number, fromHold = false) => {
-    if (!onAddStrength) return
-    if (fromHold) suppressClick.current = true
-    setMenu({ x, y })
-  }
-
-  const onPointerDown = (event: ReactPointerEvent) => {
-    if (!onAddStrength || event.button !== 0) return
-    const pointerId = event.pointerId
-    const timer = window.setTimeout(() => {
-      const current = press.current
-      if (!current || current.pointerId !== pointerId) return
-      press.current = null
-      openMenu(current.x, current.y, true)
-    }, 450)
-    press.current = { pointerId, timer, x: event.clientX, y: event.clientY }
-  }
-
-  const onPointerMove = (event: ReactPointerEvent) => {
-    const current = press.current
-    if (!current || current.pointerId !== event.pointerId) return
-    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > 10) {
-      window.clearTimeout(current.timer)
-      press.current = null
-    }
-  }
-
-  const onPointerEnd = (event: ReactPointerEvent) => {
-    const current = press.current
-    if (!current || current.pointerId !== event.pointerId) return
-    window.clearTimeout(current.timer)
-    press.current = null
-  }
-
-  const onCellClick = () => {
-    if (suppressClick.current) {
-      suppressClick.current = false
-      return
-    }
-    onSelect()
-  }
+  // Tap cell → show +; only the + opens the menu (no long-press / cell context menu).
+  useEffect(() => {
+    if (!selected) setMenu(null)
+  }, [selected])
 
   return (
     <div
@@ -335,25 +289,13 @@ function DayCellView({
       aria-pressed={selected}
       aria-label={day.tip}
       style={style}
-      onClick={onCellClick}
+      onClick={onSelect}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
-          onCellClick()
+          onSelect()
         }
       }}
-      onContextMenu={
-        onAddStrength
-          ? (event) => {
-              event.preventDefault()
-              openMenu(event.clientX, event.clientY)
-            }
-          : undefined
-      }
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerEnd}
-      onPointerCancel={onPointerEnd}
     >
       {onAddStrength ? (
         <button
@@ -363,10 +305,12 @@ function DayCellView({
           onClick={(event) => {
             event.preventDefault()
             event.stopPropagation()
+            if (!selected) return
             const point = menuPoint(event, event.currentTarget)
-            openMenu(point.x, point.y)
+            setMenu(point)
           }}
-          className={`absolute bottom-1.5 right-1.5 z-10 grid h-6 w-6 place-items-center rounded-full bg-white/90 text-sm font-bold leading-none text-sky-700 shadow-sm ring-1 ring-slate-200 transition-opacity hover:bg-sky-50 focus-visible:opacity-100 focus-visible:pointer-events-auto group-hover:opacity-100 group-hover:pointer-events-auto ${
+          // Phone: no group-hover — sticky :hover made + tappable on the first cell tap and opened the menu.
+          className={`absolute bottom-1.5 right-1.5 z-10 grid h-6 w-6 place-items-center rounded-full bg-white/90 text-sm font-bold leading-none text-sky-700 shadow-sm ring-1 ring-slate-200 transition-opacity hover:bg-sky-50 focus-visible:opacity-100 focus-visible:pointer-events-auto ${
             selected ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
