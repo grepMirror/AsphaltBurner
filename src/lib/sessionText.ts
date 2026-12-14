@@ -220,7 +220,10 @@ function strengthText(activity: Activity, number: number): string {
       set.rir != null ? `RIR ${set.rir}` : null,
     ])}`,
   )
-  return [`Session ${number}: ${activity.name}`, '', header, ...lines].join('\n')
+  const notes = (totals?.exerciseNotes ?? [])
+    .filter((note) => note.note)
+    .map((note) => `- Note [${note.name}]: ${note.note}`)
+  return [`Session ${number}: ${activity.name}`, '', header, ...lines, ...notes].join('\n')
 }
 
 export function sessionText(activity: Activity, number = 1, mode: SessionTextMode = 'laps'): string {

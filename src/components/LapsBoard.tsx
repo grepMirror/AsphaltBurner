@@ -39,7 +39,8 @@ export function LapsBoard({ activity }: { activity: Activity }) {
   )
 }
 
-function CopySession({ activity }: { activity: Activity }) {
+/** Copies the session as coach-ready text. Swim opens a short menu; other sports copy once. */
+export function CopySession({ activity }: { activity: Activity }) {
   const t = useT()
   const swim = isSwim(activity)
   const { garmin, garminBusy, refreshFromGarmin } = useActivities()

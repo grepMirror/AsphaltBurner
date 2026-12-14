@@ -8,6 +8,7 @@ import { createExercise, deleteExercise, fetchExercises, updateExercise, type Ex
 import { MUSCLE_GROUPS, MUSCLE_LABEL, exercisesFromActivity, lastDone, strengthLoad, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
+import { CopySession } from './LapsBoard'
 import { Field } from './PlanSession'
 import { Modal } from './Modal'
 import { SportIcon } from './SportIcon'
@@ -769,16 +770,21 @@ export function StrengthActivityView({
       <button type="button" onClick={onBack} className="text-sm font-semibold text-sky-700 hover:text-sky-900">
         {backLabel}
       </button>
-      <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-slate-900">
-        <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
-        {t('Strength')}
+      <div className="mt-6 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
+            {t('Strength')}
+          </div>
+          <p className="mt-1 text-lg font-semibold text-slate-900">{activity.name}</p>
+          <p className="mt-1 text-xs text-slate-400">
+            {formatWhen(activity.date)}
+            {load.sets > 0 ? ` · ${t('{sets} sets', { sets: load.sets })}` : ''}
+            {load.volumeKg > 0 ? ` · ${t('{volume} kg', { volume: load.volumeKg })}` : ''}
+          </p>
+        </div>
+        <CopySession activity={activity} />
       </div>
-      <p className="mt-1 text-lg font-semibold text-slate-900">{activity.name}</p>
-      <p className="mt-1 text-xs text-slate-400">
-        {formatWhen(activity.date)}
-        {load.sets > 0 ? ` · ${t('{sets} sets', { sets: load.sets })}` : ''}
-        {load.volumeKg > 0 ? ` · ${t('{volume} kg', { volume: load.volumeKg })}` : ''}
-      </p>
       <div className="mt-6">
         <StrengthReadout exercises={exercises} />
       </div>
