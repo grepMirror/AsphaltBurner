@@ -181,10 +181,18 @@ export function exercisesFromActivity(activity: Activity): StrengthSessionExerci
   return order.map((key) => byKey.get(key)!)
 }
 
-/** The latest manual (or imported) performance of one library exercise, so the next session can start from it. */
-export function lastDone(activities: Activity[], exerciseId: string): { date: string; sets: StrengthLoggedSet[] } | null {
+/**
+ * The latest manual (or imported) performance of one library exercise, so the next session can start from it.
+ * `exceptId` skips the session being edited (calendar detail), so "last time" is not the current log.
+ */
+export function lastDone(
+  activities: Activity[],
+  exerciseId: string,
+  exceptId?: string | null,
+): { date: string; sets: StrengthLoggedSet[] } | null {
   let best: Activity | null = null
   for (const activity of activities) {
+    if (exceptId && activity.id === exceptId) continue
     if (activity.sport !== 'strength') continue
     const sets = activity.metrics?.strength?.sets ?? []
     if (!sets.some((set) => set.kind === 'active' && set.exerciseId === exerciseId)) continue

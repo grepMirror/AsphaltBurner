@@ -286,11 +286,11 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
               onTouchCancel={() => {
                 weekTouch.current = null
               }}
-              className="touch-pan-y space-y-3 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sky-sm sm:space-y-5 sm:p-6"
+              className="touch-pan-y rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sky-sm sm:p-6"
             >
-              <div key={week} className={slide ? `cal-slide-${slide}` : ''}>
+              <div key={week} className={`flex flex-col gap-5 sm:gap-6 ${slide ? `cal-slide-${slide}` : ''}`}>
               <WeekHeader week={week} km={dailyKm(activities, week)} facts={facts} onWeek={goWeek} onOpenCalendar={() => setCalendarOpen(true)} />
-              <div className="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 sm:flex">
+              <div className="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-1 sm:flex">
                 <div>
                   <h2 className="font-display text-lg font-bold text-slate-900">{t('Week sessions')}</h2>
                   <p className="mt-0.5 text-xs text-slate-500">
@@ -643,7 +643,7 @@ function WeekBars({ km, todayIndex, compact = false }: { km: number[]; todayInde
 function WeekKpis({ facts }: { facts: WeekFacts }) {
   const t = useT()
   return (
-    <dl className="hidden flex-wrap items-baseline gap-x-5 gap-y-2 border-t border-slate-100 pt-4 sm:flex">
+    <dl className="hidden flex-wrap items-baseline gap-x-5 gap-y-2 border-t border-slate-100 pt-1 sm:flex">
       <Kpi label={t('Distance')} value={facts.meters == null ? '—' : `${facts.estimated ? '≈ ' : ''}${formatDistance(facts.meters)}`} />
       <Kpi label={t('Time')} value={facts.seconds == null ? '—' : formatDuration(facts.seconds)} />
       <Kpi label={t('Elevation')} value={`${num(Math.round(facts.elevationM))}\u00a0m`} />
