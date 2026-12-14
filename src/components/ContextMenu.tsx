@@ -21,13 +21,16 @@ export function ContextMenu({ x, y, label, items, onClose }: { x: number; y: num
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
     }
+    // touchmove: mobile scroll often moves a fixed menu with the finger before scroll fires.
     document.addEventListener('keydown', onKey)
     window.addEventListener('scroll', onClose, true)
     window.addEventListener('resize', onClose)
+    window.addEventListener('touchmove', onClose, { capture: true, passive: true })
     return () => {
       document.removeEventListener('keydown', onKey)
       window.removeEventListener('scroll', onClose, true)
       window.removeEventListener('resize', onClose)
+      window.removeEventListener('touchmove', onClose, true)
     }
   }, [onClose])
 
