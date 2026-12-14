@@ -63,10 +63,13 @@ export function StrengthEditor({
   exercises,
   activities,
   onChange,
+  exceptActivityId = null,
 }: {
   exercises: StrengthSessionExercise[]
   activities: Activity[]
   onChange: (next: StrengthSessionExercise[]) => void
+  /** When editing a logged session, skip it so "last time" is a prior session. */
+  exceptActivityId?: string | null
 }) {
   const t = useT()
   const [library, setLibrary] = useState<LibraryExercise[]>([])
@@ -130,7 +133,7 @@ export function StrengthEditor({
       {exercises.map((logged) => {
         const known = byId.get(logged.exerciseId)
         const mode = known?.mode ?? (logged.sets.some((set) => set.durationSec != null && set.reps == null) ? 'isometric' : 'reps')
-        const previous = lastDone(activities, logged.exerciseId)
+        const previous = lastDone(activities, logged.exerciseId, exceptActivityId)
         const showRir = logged.trackRir === true || logged.sets.some((set) => set.rir != null)
         return (
           <section key={logged.exerciseId} className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -826,7 +829,7 @@ export function StrengthActivityView({
         </div>
         <CopySession activity={current} />
       </div>
-      <StrengthEditor exercises={exercises} activities={activities} onChange={onChange} />
+      <StrengthEditor exercises={exercises} activities={activities} onChange={onChange} exceptActivityId={activity.id} />
       <button type="button" onClick={() => setConfirm(true)} className="mt-8 w-full py-2 text-sm text-slate-400 hover:text-rose-500">
         {t('Delete session')}
       </button>

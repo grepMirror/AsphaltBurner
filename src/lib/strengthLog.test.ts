@@ -58,6 +58,7 @@ describe('strength log', () => {
     const activity = strengthActivity(session, '2026-12-09')
     const found = lastDone([activity as Activity], 'ex1')
     expect(found?.sets[0]).toMatchObject({ reps: 5, weightKg: 80, rir: 1 })
+    expect(lastDone([activity as Activity], 'ex1', activity.id)).toBeNull()
   })
 
   it('rebuilds the planned exercise list from a logged strength activity', () => {
