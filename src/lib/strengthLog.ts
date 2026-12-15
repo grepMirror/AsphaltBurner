@@ -89,8 +89,13 @@ function strengthPayload(exercises: StrengthSessionExercise[]) {
   const load = strengthLoad(exercises)
   const movingSec = sets.reduce((sum, set) => sum + (set.durationSec || 0), 0)
   const notes = exercises
-    .filter((exercise) => exercise.note)
-    .map((exercise) => ({ exerciseId: exercise.exerciseId, name: exercise.name, note: exercise.note as string }))
+    .filter((exercise) => exercise.note || exercise.restSec)
+    .map((exercise) => ({
+      exerciseId: exercise.exerciseId,
+      name: exercise.name,
+      ...(exercise.note ? { note: exercise.note } : {}),
+      ...(exercise.restSec ? { restSec: exercise.restSec } : {}),
+    }))
   const names = exercises.map((exercise) => exercise.name).filter(Boolean)
   return {
     name: names.length ? names.slice(0, 3).join(', ') : 'Strength',
@@ -160,17 +165,19 @@ function loggedFrom(set: StrengthSet): StrengthLoggedSet {
  */
 export function exercisesFromActivity(activity: Activity): StrengthSessionExercise[] {
   const sets = (activity.metrics?.strength?.sets ?? []).filter((set) => set.kind === 'active')
-  const notes = new Map((activity.metrics?.strength?.exerciseNotes ?? []).map((note) => [note.exerciseId ?? note.name, note.note]))
+  const notes = new Map((activity.metrics?.strength?.exerciseNotes ?? []).map((note) => [note.exerciseId ?? note.name, note]))
   const order: string[] = []
   const byKey = new Map<string, StrengthSessionExercise>()
   for (const set of sets) {
     const key = set.exerciseId || set.exercise
     let exercise = byKey.get(key)
     if (!exercise) {
+      const extra = notes.get(set.exerciseId || '') ?? notes.get(set.exercise)
       exercise = {
         exerciseId: set.exerciseId || key,
         name: set.exercise,
-        note: notes.get(set.exerciseId || '') ?? notes.get(set.exercise) ?? null,
+        note: extra?.note ?? null,
+        ...(extra?.restSec ? { restSec: extra.restSec } : {}),
         sets: [],
       }
       byKey.set(key, exercise)

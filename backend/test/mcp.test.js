@@ -216,7 +216,7 @@ describe('bearer auth and hardening', () => {
 })
 
 describe('protocol', () => {
-  it('initializes with server instructions and lists the seven read-only tools', async () => {
+  it('initializes with server instructions and lists the tools', async () => {
     const init = await rpc(athleteToken, {
       jsonrpc: '2.0',
       id: 1,
@@ -226,12 +226,29 @@ describe('protocol', () => {
     expect(init.status).toBe(200)
     expect(init.body.result.serverInfo.name).toBe('asphaltburner')
     expect(init.body.result.instructions).toContain('get_athlete_overview')
+    expect(init.body.result.instructions).toContain('whose username is "ai"')
 
     const list = await rpc(athleteToken, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
     const names = list.body.result.tools.map((tool) => tool.name).sort()
-    expect(names).toEqual(['get_activity_detail', 'get_athlete_overview', 'get_exercises', 'get_hr_profile', 'get_planner', 'get_records', 'get_training_load', 'list_activities'])
+    expect(names).toEqual([
+      'create_exercise',
+      'delete_exercise',
+      'delete_session',
+      'get_activity_detail',
+      'get_athlete_overview',
+      'get_exercise_history',
+      'get_exercises',
+      'get_hr_profile',
+      'get_planner',
+      'get_records',
+      'get_training_load',
+      'list_activities',
+      'plan_session',
+      'update_exercise',
+    ])
+    const writes = new Set(['create_exercise', 'update_exercise', 'delete_exercise', 'plan_session', 'delete_session'])
     for (const tool of list.body.result.tools) {
-      expect(tool.annotations.readOnlyHint).toBe(true)
+      expect(tool.annotations.readOnlyHint).toBe(!writes.has(tool.name))
       expect(tool.description.length).toBeGreaterThan(40)
     }
   })
@@ -407,6 +424,142 @@ describe('tools', () => {
     expect(app.revokeMcpToken(athleteId, id)).toBe(true)
     expect(app.revokeMcpToken(athleteId, id)).toBe(false)
     expect(app.revokeMcpToken(coachId, app.listMcpTokens(athleteId)[0].id)).toBe(false)
+  })
+
+  it('plans a strength session the MCP created, and refuses a user row even when the username is ai', async () => {
+    const exercise = dataOf(
+      (await callTool(athleteToken, 'create_exercise', {
+        name: 'Squat',
+        description: 'Bar on the upper back, sit until the hips pass the knees, then stand.',
+        muscleGroup: 'quads',
+        mode: 'reps',
+        legs: 'bipodal',
+      })).result,
+    )
+    expect(exercise.createdBy).toBe('ai')
+
+    user.upsertActivities(athleteId, [
+      {
+        id: 'gym-squat',
+        name: 'Squat day',
+        type: 'Strength',
+        sport: 'strength',
+        date: '2026-12-10T18:00:00.000Z',
+        movingSec: 600,
+        elapsedSec: 600,
+        distanceM: 0,
+        elevationM: 0,
+        avgHr: null,
+        track: [],
+        stream: [],
+        updatedAt: '2026-12-10T19:00:00.000Z',
+        metrics: {
+          strength: {
+            totalSets: 1,
+            totalReps: 5,
+            totalVolumeKg: 400,
+            sets: [{ index: 0, exercise: 'Squat', category: null, kind: 'active', reps: 5, weightKg: 80, durationSec: 0, startSec: 0, rir: 2, exerciseId: exercise.id }],
+          },
+        },
+      },
+    ])
+    const history = dataOf((await callTool(athleteToken, 'get_exercise_history', { exerciseId: exercise.id })).result)
+    expect(history.results).toEqual([{ date: '2026-12-10', activityId: 'gym-squat', sets: [{ reps: 5, durationSec: null, weightKg: 80, rir: 2 }] }])
+
+    const refusedSport = await callTool(athleteToken, 'plan_session', { sport: 'run', week: '2026-12-11', exercises: [{ exerciseId: exercise.id, sets: [{ reps: 5, weightKg: 80 }] }] })
+    expect(refusedSport.result.isError).toBe(true)
+    const unknown = await callTool(athleteToken, 'plan_session', { sport: 'strength', week: '2026-12-11', exercises: [{ exerciseId: 'missing', sets: [{ reps: 5, weightKg: 80 }] }] })
+    expect(unknown.result.content[0].text).toContain('Unknown exercise')
+
+    const planned = dataOf(
+      (await callTool(athleteToken, 'plan_session', {
+        sport: 'strength',
+        week: '2026-12-11',
+        planId: 'p1',
+        exercises: [{ exerciseId: exercise.id, note: 'Knees out because the left one is sore.', restSec: 90, sets: [{ reps: 5, weightKg: 80, rir: 2 }] }],
+      })).result,
+    )
+    expect(planned.session).toMatchObject({ planId: 'p1', week: '2026-12-07', sport: 'strength', createdBy: 'ai', status: 'planned' })
+    expect(planned.session.strength[0]).toMatchObject({ exerciseId: exercise.id, name: 'Squat', note: 'Knees out because the left one is sore.', restSec: 90 })
+
+    const seen = dataOf((await callTool(athleteToken, 'get_planner', { from: '2026-12-01', to: '2026-12-31', planId: 'p1' })).result)
+    expect(seen.sessions.some((session) => session.id === planned.session.id && session.createdBy === 'ai')).toBe(true)
+    expect(seen.sessions.find((session) => session.id === 's1').createdBy).toBe('user')
+
+    const updated = dataOf(
+      (await callTool(athleteToken, 'plan_session', {
+        sport: 'strength',
+        week: '2026-12-11',
+        planId: 'p1',
+        sessionId: planned.session.id,
+        exercises: [{ exerciseId: exercise.id, sets: [{ reps: 6, weightKg: 82 }] }],
+      })).result,
+    )
+    expect(updated.session.strength[0].sets[0].reps).toBe(6)
+
+    const kept = await callTool(athleteToken, 'delete_session', { sessionId: 's1' })
+    expect(kept.result.content[0].text).toContain('not created by the MCP')
+    expect(user.readProfile(athleteId).sessions.some((session) => session.id === 's1')).toBe(true)
+
+    const removed = dataOf((await callTool(athleteToken, 'delete_session', { sessionId: planned.session.id })).result)
+    expect(removed.deleted).toBe(planned.session.id)
+    const after = user.readProfile(athleteId)
+    expect(after.sessions.some((session) => session.id === planned.session.id)).toBe(false)
+    expect(after.tombstones.sessions[planned.session.id]).toBeTruthy()
+
+    const renamed = dataOf(
+      (await callTool(athleteToken, 'update_exercise', {
+        id: exercise.id,
+        name: 'Back squat',
+        description: 'Bar on the upper back, sit until the hips pass the knees, then stand.',
+        muscleGroup: 'quads',
+        mode: 'reps',
+      })).result,
+    )
+    expect(renamed.name).toBe('Back squat')
+    expect(renamed.createdBy).toBe('ai')
+
+    const appDb = await import('../src/db/exercises.js')
+    const human = appDb.createExercise(athleteId, { name: 'Lunge', description: null, muscleGroup: 'quads', mode: 'reps', legs: 'bipodal' })
+    const blocked = await callTool(athleteToken, 'delete_exercise', { id: human.id })
+    expect(blocked.result.content[0].text).toContain('not created by the MCP')
+    expect(appDb.exerciseOf(athleteId, human.id).name).toBe('Lunge')
+
+    const aiUserId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    app.openAppDb().prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)').run(aiUserId, 'ai', 'x', '2026-12-01T00:00:00.000Z')
+    const aiToken = app.createMcpToken(aiUserId, { label: 'named ai' }).token
+    user.writeProfile(aiUserId, {
+      schema: 1,
+      settings: { name: 'ai', maxHr: 180, restHr: 50, method: 'max', zones: [60, 70, 80, 90], settingsAt: '' },
+      plans: [{ id: 'only', name: 'Plan', goal: '', objective: '', raceDate: null, createdBy: 'ai', updatedAt: '2026-12-01T00:00:00.000Z' }],
+      sessions: [],
+      blocks: { custom: [], tags: {} },
+      tombstones: { plans: {}, sessions: {} },
+    })
+    const theirs = appDb.createExercise(aiUserId, { name: 'Row', description: 'Pull the bar to the ribs.', muscleGroup: 'back', mode: 'reps', legs: 'bipodal' })
+    const named = await callTool(aiToken, 'update_exercise', {
+      id: theirs.id,
+      name: 'Row',
+      description: 'Pull the bar to the ribs.',
+      muscleGroup: 'back',
+      mode: 'reps',
+    })
+    expect(named.result.content[0].text).toContain('not created by the MCP')
+    expect(appDb.exerciseOf(aiUserId, theirs.id).name).toBe('Row')
+
+    const extra = user.readProfile(athleteId)
+    extra.plans = [...extra.plans, { id: 'p2', name: 'Other', goal: '', objective: '', raceDate: null, createdBy: '', updatedAt: '2026-12-01T00:00:00.000Z' }]
+    user.writeProfile(athleteId, extra)
+    const needsPlan = await callTool(athleteToken, 'plan_session', {
+      sport: 'strength',
+      week: '2026-12-11',
+      exercises: [{ exerciseId: exercise.id, sets: [{ reps: 5, weightKg: 80 }] }],
+    })
+    expect(needsPlan.result.content[0].text).toContain('Give planId')
+    extra.plans = extra.plans.filter((plan) => plan.id !== 'p2')
+    user.writeProfile(athleteId, extra)
+
+    expect(dataOf((await callTool(athleteToken, 'delete_exercise', { id: exercise.id })).result).deleted).toBe(exercise.id)
   })
 
   it('a password change revokes every AI-assistant token of the account', async () => {

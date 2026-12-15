@@ -31,6 +31,9 @@ describe('strength log', () => {
     expect(session.sport).toBe('strength')
     expect(session.blocks).toEqual([])
     expect(session.strength?.[0].note).toBe('deep')
+    expect(session.createdBy).toBe('user')
+    const [ai] = normalizePlan([{ id: 'ai1', week: '2026-12-16', sport: 'strength', blocks: [], strength: [], createdBy: 'ai' }])
+    expect(ai.createdBy).toBe('ai')
     expect(strengthLoad(session.strength ?? [])).toEqual({ sets: 1, reps: 5, volumeKg: 400 })
   })
 
@@ -100,6 +103,22 @@ describe('strength log', () => {
         sets: [{ reps: 8, durationSec: null, weightKg: 12, rir: null }],
       },
     ])
+  })
+
+  it('keeps the rest between sets on the planned exercise and on the logged activity', () => {
+    const [session] = normalizePlan([
+      {
+        id: 's1',
+        week: '2026-12-07',
+        sport: 'strength',
+        blocks: [],
+        strength: [{ exerciseId: 'ex1', name: 'Squat', note: null, restSec: 90, sets: [{ reps: 5, durationSec: null, weightKg: 80, rir: null }] }],
+      },
+    ])
+    expect(session.strength?.[0].restSec).toBe(90)
+    const back = exercisesFromActivity(strengthActivity(session, '2026-12-09') as Activity)
+    expect(back[0].restSec).toBe(90)
+    expect(back[0].note).toBeNull()
   })
 
   it('keeps the activity id when exercises are edited after the session is done', () => {

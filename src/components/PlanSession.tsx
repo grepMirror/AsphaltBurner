@@ -50,6 +50,9 @@ export const TAG_PALETTE: Record<SessionTag, TagTone> = {
 }
 
 /** Chart/strip accent for a session tag (WorkoutStrip, left rail). */
+/** Same pink as the strength session cards. Strength is a sport, not an EF run. */
+const STRENGTH_TONE: TagTone = { chart: '#DB2777', badge: '#FCE7F3', text: '#9D174D' }
+
 export const TAG_COLOR: Record<SessionTag, string> = {
   ef: TAG_PALETTE.ef.chart,
   vma: TAG_PALETTE.vma.chart,
@@ -411,6 +414,18 @@ function runLine(run: Activity): string {
 /** The main facts of a session for a chip card: what was realized when a run is linked, the plan otherwise. */
 function SessionBrief({ session, run, kmh }: { session: PlannedSession; run: Activity | null; kmh: number | null }) {
   const t = useT()
+  if (session.sport === 'strength') {
+    const names = (session.strength ?? []).map((exercise) => exercise.name).filter(Boolean)
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="flex items-baseline justify-between gap-2">
+          <span className="text-sm font-semibold" style={{ color: STRENGTH_TONE.text }}>{t('Strength')}</span>
+          <span className="text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">{session.status === 'done' ? t('Completed') : t('Planned')}</span>
+        </p>
+        {names.length > 0 ? <p className="text-slate-600">{names.join(' · ')}</p> : null}
+      </div>
+    )
+  }
   const totals = totalsText(session.blocks, session.tag, kmh)
   return (
     <div className="flex flex-col gap-1.5">
@@ -464,7 +479,7 @@ function WorkoutCreator({
   const lastWeek = weekFacts(plan, previous, kmh, [...activities.values()])
   const shared = draft.tag === 'vma' || draft.tag === 'threshold'
   const templates = plan
-    .filter((session) => session.week === previous && (shared ? session.tag === 'vma' || session.tag === 'threshold' : session.tag === draft.tag) && session.status !== 'cancelled' && session.id !== draft.id)
+    .filter((session) => session.sport !== 'strength' && session.week === previous && (shared ? session.tag === 'vma' || session.tag === 'threshold' : session.tag === draft.tag) && session.status !== 'cancelled' && session.id !== draft.id)
     .slice(0, 8)
   const zoneHint = pace ? paceText(pace.mid) : undefined
 
@@ -475,8 +490,9 @@ function WorkoutCreator({
       .filter((session) => session.week === draft.week && session.status !== 'cancelled' && session.id !== draft.id)
       .map((session) => ({
         id: session.id,
-        label: tagLabel(session.tag),
-        color: TAG_PALETTE[session.tag].chart,
+        label: session.sport === 'strength' ? t('Strength') : tagLabel(session.tag),
+        icon: session.sport === 'strength' ? <SportIcon sport="strength" className="h-3.5 w-3.5" /> : undefined,
+        color: session.sport === 'strength' ? STRENGTH_TONE.chart : TAG_PALETTE[session.tag].chart,
         done: session.status === 'done',
         body: <SessionBrief session={session} run={realized(session)} kmh={kmh} />,
       })),

@@ -312,6 +312,7 @@ export function plannerOf(doc, { from, to, planId }) {
         status: session.status,
         activityId: session.activityId ?? null,
         blocks: session.blocks ?? [],
+        createdBy: session.createdBy === 'ai' ? 'ai' : 'user',
       }
       if (session.sport === 'strength') out.strength = Array.isArray(session.strength) ? session.strength : []
       return out

@@ -18,8 +18,11 @@ function rowOf(row) {
     muscleGroup: row.muscle_group,
     mode: row.mode,
     legs: row.legs,
+    createdBy: row.created_by === 'ai' ? 'ai' : 'user',
   }
 }
+
+const COLUMNS = 'id, name, description, muscle_group, mode, legs, created_by'
 
 function clean(body) {
   const name = String(body?.name ?? '').trim()
@@ -38,22 +41,29 @@ function clean(body) {
 /** The account's exercises, name order. */
 export function listExercises(userId) {
   return openAppDb()
-    .prepare('SELECT id, name, description, muscle_group, mode, legs FROM strength_exercises WHERE user_id = ? ORDER BY name COLLATE NOCASE, id')
+    .prepare(`SELECT ${COLUMNS} FROM strength_exercises WHERE user_id = ? ORDER BY name COLLATE NOCASE, id`)
     .all(userId)
     .map(rowOf)
 }
 
-/** Adds one exercise. 409 when the account already holds 40. */
-export function createExercise(userId, body) {
+/** One exercise of this account, or null. */
+export function exerciseOf(userId, id) {
+  const row = openAppDb().prepare(`SELECT ${COLUMNS} FROM strength_exercises WHERE id = ? AND user_id = ?`).get(String(id), userId)
+  return row ? rowOf(row) : null
+}
+
+/** Adds one exercise. 409 when the account already holds 40. `createdBy` is set by the caller, never by the body. */
+export function createExercise(userId, body, createdBy = 'user') {
   const fields = clean(body)
+  const origin = createdBy === 'ai' ? 'ai' : 'user'
   const database = openAppDb()
   const count = database.prepare('SELECT COUNT(*) AS n FROM strength_exercises WHERE user_id = ?').get(userId).n
   if (count >= EXERCISE_LIMIT) throw Object.assign(new Error('Too many exercises'), { status: 409 })
   const id = crypto.randomUUID()
   database
-    .prepare('INSERT INTO strength_exercises (id, user_id, name, description, muscle_group, mode, legs) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, userId, fields.name, fields.description, fields.muscleGroup, fields.mode, fields.legs)
-  return { id, ...fields }
+    .prepare('INSERT INTO strength_exercises (id, user_id, name, description, muscle_group, mode, legs, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, userId, fields.name, fields.description, fields.muscleGroup, fields.mode, fields.legs, origin)
+  return { id, ...fields, createdBy: origin }
 }
 
 /** Replaces one exercise of this account. False when it is not theirs. */
@@ -62,7 +72,7 @@ export function updateExercise(userId, id, body) {
   const result = openAppDb()
     .prepare('UPDATE strength_exercises SET name = ?, description = ?, muscle_group = ?, mode = ?, legs = ? WHERE id = ? AND user_id = ?')
     .run(fields.name, fields.description, fields.muscleGroup, fields.mode, fields.legs, String(id), userId)
-  return Number(result.changes) > 0 ? { id: String(id), ...fields } : null
+  return Number(result.changes) > 0 ? exerciseOf(userId, id) : null
 }
 
 /** Removes one exercise of this account. False when it is not theirs. */

@@ -46,6 +46,8 @@ export type StrengthSessionExercise = {
   name: string
   note: string | null
   sets: StrengthLoggedSet[]
+  /** Rest between sets, in seconds. Absent when the athlete did not set one. */
+  restSec?: number
   /** When true, the editor shows RIR on every set (values may still be empty). */
   trackRir?: boolean
 }
@@ -68,6 +70,8 @@ export type PlannedSession = {
   strength?: StrengthSessionExercise[]
   /** When the session last changed on this device. Drive keeps the newer copy of a session. */
   updatedAt?: string
+  /** Who created it. "ai" is the MCP, not a person. Missing on an old save means the athlete. */
+  createdBy?: 'ai' | 'user'
 }
 
 export type Totals = { seconds: number | null; meters: number | null }
@@ -163,7 +167,7 @@ export function defaultBlocks(tag: SessionTag): Block[] {
 }
 
 export function newSession(week: string, tag: SessionTag = 'ef', planId: string = DEFAULT_PLAN_ID): PlannedSession {
-  return { id: newId(), planId, week, sport: 'run', tag, blocks: defaultBlocks(tag), status: 'planned', activityId: null }
+  return { id: newId(), planId, week, sport: 'run', tag, blocks: defaultBlocks(tag), status: 'planned', activityId: null, createdBy: 'user' }
 }
 
 export function cloneBlocks(blocks: Block[]): Block[] {
@@ -240,7 +244,9 @@ function cleanStrength(raw: unknown): StrengthSessionExercise[] {
     const note = typeof row.note === 'string' && row.note.trim() ? row.note.trim().slice(0, 500) : null
     const sets = Array.isArray(row.sets) ? row.sets.map(cleanLoggedSet).filter((set): set is StrengthLoggedSet => set !== null).slice(0, 40) : []
     const trackRir = row.trackRir === true || sets.some((set) => set.rir != null)
-    out.push({ exerciseId: row.exerciseId, name: row.name.trim().slice(0, 80), note, sets, ...(trackRir ? { trackRir: true } : {}) })
+    const rest = row.restSec == null || row.restSec === '' ? null : Math.round(Number(row.restSec))
+    const restSec = rest !== null && Number.isFinite(rest) && rest > 0 && rest <= 1800 ? rest : undefined
+    out.push({ exerciseId: row.exerciseId, name: row.name.trim().slice(0, 80), note, sets, ...(restSec ? { restSec } : {}), ...(trackRir ? { trackRir: true } : {}) })
     if (out.length >= 20) break
   }
   return out
@@ -259,6 +265,7 @@ function cleanSession(raw: unknown): PlannedSession | null {
     status,
     activityId: status === 'done' && typeof row.activityId === 'string' ? row.activityId : null,
     updatedAt: typeof row.updatedAt === 'string' && !Number.isNaN(Date.parse(row.updatedAt)) ? row.updatedAt : undefined,
+    createdBy: row.createdBy === 'ai' ? 'ai' : 'user',
   }
   if (sport === 'strength') {
     return { ...base, sport: 'strength', tag: tag ?? 'ef', blocks: [], strength: cleanStrength(row.strength) }
@@ -645,6 +652,13 @@ if (entry?.endsWith('plan.ts')) {
     { id: 'new', planId: 'race', week: '2026-11-16', tag: 'ef', blocks: simpleBlocks(1800) },
   ])
   if (owned[0].planId !== DEFAULT_PLAN_ID || owned[1].planId !== 'race') throw new Error(`plan ids ${JSON.stringify(owned.map((item) => item.planId))}`)
+  const marked = normalizePlan([
+    { id: 'ai1', week: '2026-11-16', sport: 'strength', blocks: [], strength: [], createdBy: 'ai' },
+    { id: 'old1', week: '2026-11-16', tag: 'ef', blocks: simpleBlocks(1800) },
+  ])
+  if (marked.find((item) => item.id === 'ai1')?.createdBy !== 'ai' || marked.find((item) => item.id === 'old1')?.createdBy !== 'user') {
+    throw new Error(`createdBy ${JSON.stringify(marked.map((item) => item.createdBy))}`)
+  }
   if (kept.length !== 2 || kept[0].week !== '2026-11-16' || kept[0].activityId !== 'x' || kept[1].blocks[0].repeat !== 50 || !keptRep || isBlock(keptRep) || keptRep.pace !== null || kept[1].activityId !== null) {
     throw new Error(`norm ${JSON.stringify(kept)}`)
   }

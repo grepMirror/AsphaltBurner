@@ -1,5 +1,5 @@
 /**
- * Streamable HTTP endpoint for the read-only MCP server (`POST /mcp`).
+ * Streamable HTTP endpoint for the MCP server (`POST /mcp`).
  * Stateless: every request carries its bearer token and gets a fresh server bound to that account.
  * Hardening: bearer check before anything else, per-IP limit on failed tokens, a small body cap, and a cap on tool inputs.
  */
@@ -17,13 +17,14 @@ const MAX_TRACKED_IPS = 10000
 const failures = new Map()
 
 const INSTRUCTIONS = [
-  'Read-only access to one athlete\'s training log in AsphaltBurner.',
+  'Access to one athlete\'s training log in AsphaltBurner, plus tools to add a strength exercise and plan a session.',
   'Start with get_athlete_overview: it gives the heart-rate settings, lifetime totals per sport, recent weeks, records and plans.',
   'Then use list_activities (by local day range, optional sport) to find activity ids, and get_activity_detail for laps, splits, strength sets, or the stream on request.',
-  'Use get_training_load for load over weeks or months (every sport unless sports is set; swim SWOLF is averaged per pool length), get_records for best run and swim times, get_planner for planned sessions, get_exercises for the strength exercise library, and get_hr_profile for heart-rate zones.',
+  'Use get_training_load for load over weeks or months (every sport unless sports is set; swim SWOLF is averaged per pool length), get_records for best run and swim times, get_planner for planned sessions, get_exercises for the strength exercise library, get_exercise_history for past logged sets of one exercise, and get_hr_profile for heart-rate zones.',
+  'plan_session adds one planned session, or updates one when sessionId is set. Only strength is accepted for now. delete_session removes one planned session. create_exercise adds one exercise. update_exercise and delete_exercise change or remove one. An exercise description is a short how-to, what the exercise is and how to perform it correctly. A note on a planned exercise is optional advice for that session only. Leave it empty unless there is a reason to give. createdBy is "ai" or "user". "ai" means the MCP created that exercise or session. It is not a person. An athlete whose username is "ai" is still that person. Use the athlete argument to name them. The MCP can update or delete only rows it created (createdBy "ai").',
   'Units: distances in metres, durations in seconds, heart rate in bpm, power in watts, weight in kg, elevation in metres, run pace in seconds per km, swim pace in seconds per 100 m. Swim SWOLF is the watch figure, or the one computed from the lengths.',
   'Dates are local calendar days YYYY-MM-DD in the athlete\'s time zone. Date windows (from, to) include both days.',
-  'The optional athlete argument reads an athlete who shared their training with this account, by username.',
+  'The optional athlete argument reads, or for the planning and exercise writes, an athlete who shared their training with this account, by username.',
 ].join(' ')
 
 /** A fresh MCP server for one request, with the tools bound to `actor`. */

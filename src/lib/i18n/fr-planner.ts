@@ -231,6 +231,9 @@ export const frPlanner = {
   'RIR is how many more reps you could still have done. 0 means you stopped at the last rep you could do.':
     'Le RIR, ce sont les répétitions que vous auriez encore pu faire. 0 veut dire que vous vous êtes arrêté à la dernière répétition possible.',
   Note: 'Note',
+  'Add a note': 'Ajouter une note',
+  'Remove note': 'Retirer la note',
+  'Rest between sets': 'Repos entre les séries',
   'Add set': 'Ajouter une série',
   'Add RIR': '+ RIR',
   'Add exercise': 'Ajouter un exercice',

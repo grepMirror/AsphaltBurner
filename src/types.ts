@@ -89,7 +89,7 @@ export type ActivityMetrics = {
     totalVolumeKg?: number | null
     sets?: StrengthSet[]
     /** Note written on an exercise the athlete logged, keyed by library id when known. */
-    exerciseNotes?: { exerciseId?: string | null; name: string; note: string }[]
+    exerciseNotes?: { exerciseId?: string | null; name: string; note?: string; restSec?: number }[]
   }
 }
 

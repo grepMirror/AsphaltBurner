@@ -747,6 +747,23 @@ export function lapsByActivity(userId, ids) {
   return map
 }
 
+/**
+ * Newest strength activities that stored sets, without the stream or the track.
+ * ponytail: the caller caps the scan. Raise it if one exercise's last set sits further back than the cap.
+ */
+export function recentStrengthSets(userId, scan = 200) {
+  return openUserDb(userId)
+    .prepare(
+      `SELECT a.id AS activityId, a.date AS date, d.sets_json AS setsJson
+       FROM activities a
+       JOIN activity_detail d ON d.activity_id = a.id
+       WHERE a.sport = 'strength' AND d.sets_json IS NOT NULL
+       ORDER BY a.date DESC
+       LIMIT ?`,
+    )
+    .all(scan)
+}
+
 /** The stream (time, distance, heart rate, ...) of one activity. Read one at a time, so long windows stay small in memory. */
 export function streamOf(userId, id) {
   const row = openUserDb(userId).prepare('SELECT stream_json FROM activity_detail WHERE activity_id = ?').get(id)
