@@ -228,4 +228,52 @@ export const frLoad = {
   Intermediate: 'Intermédiaire',
   Long: 'Long',
   'Very long': 'Très long',
+
+  // ---- Swim profile
+  'Show SWOLF evolution as the main chart': 'Afficher l’évolution du SWOLF comme graphique principal',
+  'Show swim pace cost as the main chart': 'Afficher le coût de l’allure de nage comme graphique principal',
+  'What does your swim pace cost, in beats?': 'Combien coûte votre allure de nage en battements\u00a0?',
+  'How swim pace cost is built': 'Comment est construit le coût de l’allure de nage',
+  'Swims only. Each kept lap is one sample, weighted by its time, so a long interval outweighs a short one.':
+    'Natation uniquement. Chaque intervalle conservé est un échantillon, pondéré par sa durée\u00a0: un intervalle long pèse donc plus qu’un intervalle court.',
+  'Rests, laps tagged as drills, and pool laps with no stroke count are dropped. A pace faster than 1:10/100 m or slower than 4:00/100 m is dropped, so a 1:00/100 m drill reading never enters a bin. Heart rate outside 40–230 bpm is dropped.':
+    'Les repos, les intervalles marqués comme éducatifs, et les intervalles de bassin sans nombre de coups sont écartés. Une allure plus rapide que 1:10/100\u00a0m ou plus lente que 4:00/100\u00a0m est écartée\u00a0: une lecture de 1:00/100\u00a0m pendant des éducatifs n’entre donc jamais dans une tranche. Une fréquence cardiaque hors de 40–230\u00a0bpm est écartée.',
+  'Laps fall into 5 s/100 m bins. One swim is scaled until it is at most a quarter of the time in that bin.':
+    'Les intervalles sont regroupés par tranches de 5\u00a0s/100\u00a0m. Le poids d’une séance est réduit jusqu’à ne plus dépasser le quart du temps de la tranche.',
+  'Inside a bin, a heart rate outside the usual spread (1.5 times the interquartile range) is dropped, then the median and the band are computed again. A fast lap with a normal heart rate stays.':
+    'Dans une tranche, une fréquence cardiaque hors de l’écart habituel (1,5 fois l’écart interquartile) est écartée, puis la médiane et la bande sont recalculées. Un intervalle rapide avec une fréquence cardiaque normale reste.',
+  'A pace is drawn only when this period has at least 20 laps and both periods have at least 3 different swims. Under 60 seconds the line fades and the band stays off.':
+    'Une allure n’est tracée que si la période compte au moins 20 intervalles et si les deux périodes comptent au moins 3 séances différentes. Sous 60 secondes, la ligne s’estompe et la bande disparaît.',
+  'Slower than 2:30/100 m, and the thin fast tail, stay off unless All paces is on.':
+    'Les allures plus lentes que 2:30/100\u00a0m, ainsi que la fine queue des allures rapides, restent masquées sauf si «\u00a0Toutes les allures\u00a0» est activé.',
+  'The beats figure fits bins with at least 60 seconds, weighted by raw time.':
+    'Le chiffre en battements s’ajuste sur les tranches d’au moins 60 secondes, pondérées par le temps brut.',
+  'No correction for water temperature, walls, or fatigue. A swim with no laps is missing from this chart.':
+    'Aucune correction pour la température de l’eau, les murs ou la fatigue. Une nage sans intervalles est absente de ce graphique.',
+  'No swim pace and heart-rate laps in this period.': 'Aucun intervalle avec allure et fréquence cardiaque sur cette période.',
+  'No pace has 20 laps and 3 swims on both sides.': 'Aucune allure ne réunit 20 intervalles et 3 séances de chaque côté.',
+  'All paces': 'Toutes les allures',
+  'Pace · /100 m': 'Allure · /100\u00a0m',
+  '{slope} bpm per 10 s/100 m': '{slope}\u00a0bpm par 10\u00a0s/100\u00a0m',
+  'At {pace}/100 m: {bpm} bpm.': 'À {pace}/100\u00a0m\u00a0: {bpm}\u00a0bpm.',
+  'At {pace}/100 m: {bpm} bpm before.': 'À {pace}/100\u00a0m\u00a0: {bpm}\u00a0bpm avant.',
+  'At {pace}/100 m: today {now} bpm · old {before} bpm.': 'À {pace}/100\u00a0m\u00a0: aujourd’hui {now}\u00a0bpm · avant {before}\u00a0bpm.',
+  'Swim pace cost chart': 'Graphique du coût de l’allure de nage',
+  'SWOLF over time': 'Évolution du SWOLF',
+  'How SWOLF evolution is built': 'Comment est construite l’évolution du SWOLF',
+  'Pool swims only, and only in a 25 m or 50 m pool. The chart opens on the length you swim most.':
+    'Nage en bassin uniquement, et seulement en 25\u00a0m ou en 50\u00a0m. Le graphique s’ouvre sur la longueur que vous nagez le plus.',
+  'SWOLF is time per length plus strokes per length, weighted by the lengths in the session. Drill laps, rests, laps with no strokes, paces outside 1:10–4:00/100 m, and a SWOLF outside 15–120 are left out.':
+    'Le SWOLF est le temps par longueur plus les coups par longueur, pondéré par les longueurs de la séance. Les éducatifs, les repos, les intervalles sans coups, les allures hors de 1:10–4:00/100\u00a0m et un SWOLF hors de 15–120 sont écartés.',
+  'When a session has no laps, the watch SWOLF is used if it sits between 15 and 120. A session whose laps are all outliers is left off, even if the watch stored a SWOLF.':
+    'Quand une séance n’a pas d’intervalles, le SWOLF de la montre est utilisé s’il se situe entre 15 et 120. Une séance dont tous les intervalles sont des valeurs aberrantes est omise, même si la montre a enregistré un SWOLF.',
+  'The line is a 5-session average centered on each swim. A 25 m pool and a 50 m pool are never mixed.':
+    'La ligne est une moyenne de 5 séances centrée sur chaque nage. Un bassin de 25\u00a0m et un bassin de 50\u00a0m ne sont jamais mélangés.',
+  'No pool swims at this length.': 'Aucune nage en bassin à cette longueur.',
+  'Pool length': 'Longueur de bassin',
+  SWOLF: 'SWOLF',
+  '5-session average': 'Moyenne sur 5 séances',
+  'SWOLF chart': 'Graphique du SWOLF',
+  'SWOLF {swolf}': 'SWOLF {swolf}',
+  '{pace}/100 m': '{pace}/100\u00a0m',
 } as const
