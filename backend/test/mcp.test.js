@@ -258,6 +258,8 @@ describe('tools', () => {
     // The ride is on Dec 8, after the window end, so it is not part of this list.
     expect(all.total).toBe(4)
     expect(all.activities.map((item) => item.id)).toEqual(['run-a', 'gym-a', 'swim-a', 'run-b'])
+    expect(all.activities.find((item) => item.id === 'swim-a')).toMatchObject({ pace100: 110, swolf: 40 })
+    expect(all.activities.find((item) => item.id === 'run-a')).not.toHaveProperty('swolf')
     const runs = dataOf((await callTool(athleteToken, 'list_activities', { from: '2026-11-30', to: '2026-12-07', sport: 'run' })).result)
     expect(runs.activities.map((item) => item.id)).toEqual(['run-a', 'run-b'])
     expect(runs.activities[0].localDay).toBe('2026-12-07')
@@ -332,19 +334,62 @@ describe('tools', () => {
     const preset = dataOf((await callTool(athleteToken, 'get_training_load', { range: '12m', groupBy: 'month', includeZones: false })).result)
     expect(preset.buckets).toHaveLength(12)
     expect(preset.includeZones).toBe(false)
+    expect(preset.sports).toEqual(['run', 'swim', 'ride', 'strength', 'other'])
+  })
+
+  it('averages swim SWOLF per pool length and fills it from the laps', async () => {
+    user.upsertActivities(athleteId, [
+      { id: 'swim-25', name: 'Pool', type: 'Swim', sport: 'swim', date: '2027-01-06T06:00:00.000Z', movingSec: 800, elapsedSec: 800, distanceM: 1000, elevationM: 0, avgHr: 130, poolLengthM: 25, track: [], stream: [], updatedAt: '2027-01-06T07:00:00.000Z', metrics: { swim: { swolf: 44, pace100: 120 } } },
+      { id: 'swim-50', name: 'Pool', type: 'Swim', sport: 'swim', date: '2027-01-06T08:00:00.000Z', movingSec: 800, elapsedSec: 800, distanceM: 1000, elevationM: 0, avgHr: 130, poolLengthM: 50, track: [], stream: [], updatedAt: '2027-01-06T09:00:00.000Z', metrics: { swim: { swolf: 86, pace100: 122 } } },
+      { id: 'swim-laps', name: 'Pool', type: 'Swim', sport: 'swim', date: '2027-01-06T10:00:00.000Z', movingSec: 80, elapsedSec: 80, distanceM: 100, elevationM: 0, avgHr: null, poolLengthM: 25, track: [], stream: [], laps: [{ kind: 'active', timerSec: 80, elapsedSec: 80, distanceM: 100, lengths: 4, strokes: 40, stroke: 'freestyle' }], updatedAt: '2027-01-06T11:00:00.000Z' },
+    ])
+    const listed = dataOf((await callTool(athleteToken, 'list_activities', { from: '2027-01-06', to: '2027-01-06', sport: 'swim' })).result)
+    expect(listed.activities.find((item) => item.id === 'swim-laps')).toMatchObject({ pace100: 80, swolf: 30 })
+    const load = dataOf((await callTool(athleteToken, 'get_training_load', { from: '2027-01-06', to: '2027-01-06', sports: ['swim'] })).result)
+    const swim = load.buckets.find((bucket) => bucket.sessions > 0).bySport.swim
+    expect(swim.avgSwolf).toBeUndefined()
+    expect(swim.byPool).toEqual([
+      { poolLengthM: 25, sessions: 2, avgSwolf: 37 },
+      { poolLengthM: 50, sessions: 1, avgSwolf: 86 },
+    ])
+    expect(swim.avgPace100Sec).toBe(107.3)
   })
 
   it('records: best time per distance, optionally in a window', async () => {
     const all = dataOf((await callTool(athleteToken, 'get_records')).result)
     const five = all.records.find((record) => record.distanceM === 5000)
-    expect(five).toMatchObject({ distance: '5 km', timeSec: 1800, paceSecPerKm: 360 })
+    expect(five).toMatchObject({ sport: 'run', distance: '5 km', timeSec: 1800, paceSecPerKm: 360 })
     const window = dataOf((await callTool(athleteToken, 'get_records', { from: '2026-12-01', to: '2026-12-31' })).result)
     expect(window.records.map((record) => record.activityId)).toEqual(['run-a', 'run-a'])
+    user.upsertActivities(athleteId, [{
+      id: 'swim-rec',
+      name: 'Race',
+      type: 'Swim',
+      sport: 'swim',
+      date: '2026-10-02T06:00:00.000Z',
+      movingSec: 80,
+      elapsedSec: 80,
+      distanceM: 100,
+      elevationM: 0,
+      avgHr: null,
+      poolLengthM: 25,
+      track: [],
+      stream: [],
+      laps: [{ kind: 'active', timerSec: 80, elapsedSec: 80, distanceM: 100, lengths: 4, strokes: 40 }],
+      updatedAt: '2026-10-02T07:00:00.000Z',
+    }])
+    const withSwim = dataOf((await callTool(athleteToken, 'get_records')).result)
+    expect(withSwim.records.find((record) => record.sport === 'swim')).toMatchObject({ distance: '100 m', distanceM: 100, timeSec: 80, paceSecPer100: 80, activityId: 'swim-rec' })
+    expect(withSwim.records.find((record) => record.sport === 'run' && record.distanceM === 1000)).toMatchObject({ paceSecPerKm: 360 })
   })
 
   it('reads a shared athlete by username, and refuses one who did not share', async () => {
     const shared = dataOf((await callTool(coachToken, 'list_activities', { athlete: 'athlete', from: '2026-11-30', to: '2026-12-07', sport: 'run' })).result)
     expect(shared.activities.map((item) => item.id)).toEqual(['run-a', 'run-b'])
+    const own = dataOf((await callTool(athleteToken, 'get_athlete_overview', { athlete: 'athlete' })).result)
+    const coached = dataOf((await callTool(coachToken, 'get_athlete_overview', { athlete: 'Athlete' })).result)
+    expect(coached.lifetime.all.sessions).toBe(own.lifetime.all.sessions)
+    expect(own.lifetime.all.sessions).toBeGreaterThan(0)
 
     const denied = await callTool(athleteToken, 'list_activities', { athlete: 'coach', from: '2026-11-30', to: '2026-12-07' })
     expect(denied.result.isError).toBe(true)

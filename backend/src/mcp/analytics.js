@@ -2,6 +2,7 @@
  * Numbers for the MCP tools, computed from stored data. Pure functions over rows the db layer already read, so they
  * can be tested without a database. Zone and best-time rules come from `backend/shared`, never copied here.
  */
+import { SWIM_RECORD_LABELS } from '../../shared/swim.js'
 import { DEFAULT_REST_HR, DEFAULT_ZONES, reserveRest, zoneFractions } from '../../shared/zones.js'
 import { localDayOf, mondayOf, addDays } from './time.js'
 
@@ -49,21 +50,49 @@ export function publicHrOf(settings) {
   return rest
 }
 
-/** Per-sport figures of one activity row (from `activitiesBetween`). */
+/** Sums that add across a bucket, plus the swim figures that must not be summed across pool lengths. */
 function sportFiguresOf(row) {
   const metrics = row.metrics ?? {}
   const base = { sessions: 1, distanceM: row.distanceM, movingSec: row.movingSec, elevationM: row.elevationM }
-  if (row.sport === 'swim') return { ...base, swolfSum: metrics.swim?.swolf ?? null, pace100Sum: metrics.swim?.pace100 ?? null }
-  if (row.sport === 'ride') return { ...base, tss: metrics.ride?.tss ?? null, workKj: metrics.ride?.workKj ?? null }
-  if (row.sport === 'strength') {
+  if (row.sport === 'swim') {
     return {
-      ...base,
-      sets: metrics.strength?.totalSets ?? 0,
-      reps: metrics.strength?.totalReps ?? 0,
-      volumeKg: metrics.strength?.totalVolumeKg ?? 0,
+      summed: base,
+      swim: {
+        pace100: row.swimPace100 ?? metrics.swim?.pace100 ?? null,
+        swolf: row.swimSwolf ?? metrics.swim?.swolf ?? null,
+        poolLengthM: row.poolLengthM ?? null,
+      },
     }
   }
-  return base
+  if (row.sport === 'ride') return { summed: { ...base, tss: metrics.ride?.tss ?? null, workKj: metrics.ride?.workKj ?? null } }
+  if (row.sport === 'strength') {
+    return {
+      summed: {
+        ...base,
+        sets: metrics.strength?.totalSets ?? 0,
+        reps: metrics.strength?.totalReps ?? 0,
+        volumeKg: metrics.strength?.totalVolumeKg ?? 0,
+      },
+    }
+  }
+  return { summed: base }
+}
+
+/** One swim, filed under its pool length. SWOLF of a 25 m pool is not averaged with a 50 m pool. */
+function noteSwim(sport, swim) {
+  const key = swim.poolLengthM == null ? '' : String(swim.poolLengthM)
+  const pools = (sport.pools ??= new Map())
+  const pool = pools.get(key) ?? { poolLengthM: swim.poolLengthM, sessions: 0, swolfSum: 0, swolfCount: 0 }
+  pool.sessions += 1
+  if (typeof swim.swolf === 'number') {
+    pool.swolfSum += swim.swolf
+    pool.swolfCount += 1
+  }
+  pools.set(key, pool)
+  if (typeof swim.pace100 === 'number') {
+    sport.pace100Sum = (sport.pace100Sum ?? 0) + swim.pace100
+    sport.pace100Count = (sport.pace100Count ?? 0) + 1
+  }
 }
 
 function addInto(target, figures) {
@@ -109,14 +138,11 @@ export function loadBuckets({ rows, from, to, groupBy = 'week', sports, tz, hr, 
     if (!buckets.has(key)) buckets.set(key, newBucket(key))
     const bucket = buckets.get(key)
     const figures = sportFiguresOf(row)
-    addInto(bucket.totals, figures)
+    addInto(bucket.totals, figures.summed)
     const sport = (bucket.bySport[row.sport] ??= { totals: {}, sessions: 0 })
     sport.sessions += 1
-    addInto(sport.totals, figures)
-    if (row.sport === 'swim') {
-      sport.swolfCount = (sport.swolfCount ?? 0) + (figures.swolfSum == null ? 0 : 1)
-      sport.pace100Count = (sport.pace100Count ?? 0) + (figures.pace100Sum == null ? 0 : 1)
-    }
+    addInto(sport.totals, figures.summed)
+    if (figures.swim) noteSwim(sport, figures.swim)
     if (includeZones && hr.maxHr && typeof streamOf === 'function') {
       const fractions = zoneFractions({ stream: streamOf(row.id), avgHr: row.avgHr }, hr.maxHr, style, hr.zones, hr.basis)
       if (fractions) {
@@ -166,8 +192,14 @@ function newBucket(key) {
 
 function finishSport(sport) {
   const out = { sessions: sport.sessions, distanceM: round(sport.totals.distanceM ?? 0), movingSec: round(sport.totals.movingSec ?? 0), elevationM: round(sport.totals.elevationM ?? 0) }
-  if (sport.totals.swolfSum !== undefined) out.avgSwolf = averageOf(sport.totals.swolfSum, sport.swolfCount)
-  if (sport.totals.pace100Sum !== undefined) out.avgPace100Sec = averageOf(sport.totals.pace100Sum, sport.pace100Count)
+  if (sport.pools) {
+    const byPool = [...sport.pools.values()]
+      .sort((a, b) => (a.poolLengthM ?? Infinity) - (b.poolLengthM ?? Infinity))
+      .map((pool) => ({ poolLengthM: pool.poolLengthM, sessions: pool.sessions, avgSwolf: averageOf(pool.swolfSum, pool.swolfCount) }))
+    out.byPool = byPool
+    if (byPool.length === 1 && byPool[0].avgSwolf != null) out.avgSwolf = byPool[0].avgSwolf
+  }
+  if (sport.pace100Count) out.avgPace100Sec = averageOf(sport.pace100Sum, sport.pace100Count)
   if (sport.totals.tss !== undefined) out.tss = round(sport.totals.tss)
   if (sport.totals.workKj !== undefined) out.workKj = round(sport.totals.workKj)
   if (sport.totals.volumeKg !== undefined || sport.totals.sets !== undefined) {
@@ -221,23 +253,31 @@ export function weeklyAverageOf(totals, weeks) {
   return { weeks, all: { sessions: round(totals.all.sessions / weeks), distanceM: per(totals.all.distanceM), movingSec: per(totals.all.movingSec), elevationM: per(totals.all.elevationM) }, bySport }
 }
 
-/** Best time per record distance from `activity_records` rows. One line per distance, fastest first by distance. */
+/** Best time per sport and distance. A 1 km run and a 1 km swim stay separate. Runs first, then swims, shortest first. */
 export function recordsOf(rows) {
   const best = new Map()
   for (const row of rows) {
-    const current = best.get(row.distanceM)
-    if (!current || row.timeSec < current.timeSec) best.set(row.distanceM, row)
+    const sport = row.sport === 'swim' ? 'swim' : 'run'
+    const key = `${sport}:${row.distanceM}`
+    const current = best.get(key)
+    if (!current || row.timeSec < current.timeSec) best.set(key, { ...row, sport })
   }
+  const order = { run: 0, swim: 1 }
   return [...best.values()]
-    .sort((a, b) => a.distanceM - b.distanceM)
-    .map((row) => ({
-      distance: RECORD_LABELS[row.distanceM] ?? `${row.distanceM} m`,
-      distanceM: row.distanceM,
-      timeSec: round(row.timeSec),
-      paceSecPerKm: round(row.timeSec / (row.distanceM / 1000)),
-      activityId: row.activityId,
-      date: row.date,
-    }))
+    .sort((a, b) => order[a.sport] - order[b.sport] || a.distanceM - b.distanceM)
+    .map((row) => {
+      const out = {
+        sport: row.sport,
+        distance: row.sport === 'swim' ? (SWIM_RECORD_LABELS[row.distanceM] ?? `${row.distanceM} m`) : (RECORD_LABELS[row.distanceM] ?? `${row.distanceM} m`),
+        distanceM: row.distanceM,
+        timeSec: round(row.timeSec),
+        activityId: row.activityId,
+        date: row.date,
+      }
+      if (row.sport === 'swim') out.paceSecPer100 = round(row.timeSec / (row.distanceM / 100))
+      else out.paceSecPerKm = round(row.timeSec / (row.distanceM / 1000))
+      return out
+    })
 }
 
 /** Planner summary for the overview: plans without who made them, and how many planned sessions are still ahead. */

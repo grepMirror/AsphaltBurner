@@ -4,9 +4,10 @@ import { distanceSplits } from '../splits.js'
 import { ensureUserDir, metaPath, profilePath, userDbPath } from '../paths.js'
 import { credentialsPath } from './credentials.js'
 import { RECORD_DISTANCES_M, bestTimesOf } from '../../shared/bestTimes.js'
+import { bestSwimTimes } from '../../shared/swim.js'
 
 /** Version of the per-user SQLite schema, stored in `PRAGMA user_version`. */
-export const USER_DB_VERSION = 2
+export const USER_DB_VERSION = 3
 /** Rows the backfill reads and writes per transaction. Keeps memory and lock time small on the 1 GB box. */
 export const MIGRATE_BATCH = 50
 
@@ -148,7 +149,7 @@ export function migrateUserDb(db, { batchSize = MIGRATE_BATCH } = {}) {
   if (from >= USER_DB_VERSION) return { from, to: from, migrated: 0, records: 0 }
 
   const migrated = from < 1 ? migrateToV1(db, batchSize) : 0
-  const records = from < 2 ? migrateToV2(db, batchSize) : 0
+  const records = (from < 2 ? migrateToV2(db, batchSize) : 0) + (from < 3 ? migrateToV3(db, batchSize) : 0)
   db.exec(`PRAGMA user_version = ${USER_DB_VERSION}`)
   return { from, to: USER_DB_VERSION, migrated, records }
 }
@@ -211,7 +212,34 @@ function migrateToV2(db, batchSize) {
     if (rows.length === 0) break
     db.exec('BEGIN')
     try {
-      for (const row of rows) records += replaceRecords(db, row.id, row.date, parseStream(row.streamJson))
+      for (const row of rows) records += replaceRecords(db, row.id, row.date, runHits(parseStream(row.streamJson)))
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    after = rows[rows.length - 1].id
+  }
+  return records
+}
+
+/** Version 3: `sport` on each record, then swim best times from stored laps. Run rows already written stay `run`. */
+function migrateToV3(db, batchSize) {
+  addMissingColumns(db, 'activity_records', [['sport', "TEXT NOT NULL DEFAULT 'run'"]])
+  const select = db.prepare(`
+    SELECT a.id AS id, a.date AS date, a.pool_length_m AS poolLengthM, d.laps_json AS lapsJson
+    FROM activities a JOIN activity_detail d ON d.activity_id = a.id
+    WHERE a.sport = 'swim' AND d.laps_json IS NOT NULL AND a.id > ?
+    ORDER BY a.id LIMIT ?
+  `)
+  let after = ''
+  let records = 0
+  for (;;) {
+    const rows = select.all(after, batchSize)
+    if (rows.length === 0) break
+    db.exec('BEGIN')
+    try {
+      for (const row of rows) records += replaceRecords(db, row.id, row.date, swimHits(parseLaps(row.lapsJson), row.poolLengthM))
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
@@ -229,6 +257,23 @@ function parseStream(json) {
   } catch {
     return []
   }
+}
+
+function parseLaps(json) {
+  try {
+    const laps = JSON.parse(json)
+    return Array.isArray(laps) ? laps : []
+  } catch {
+    return []
+  }
+}
+
+function runHits(stream) {
+  return bestTimesOf({ stream }, RECORD_DISTANCES_M).map((hit) => ({ ...hit, sport: 'run' }))
+}
+
+function swimHits(laps, poolLengthM) {
+  return bestSwimTimes({ laps, poolLengthM }).map((hit) => ({ ...hit, sport: 'swim' }))
 }
 
 function openUserDb(userId) {
@@ -389,13 +434,18 @@ function summaryOf(activity) {
   }
 }
 
-/** Replaces the record rows of one run. Returns how many were written. Times are kept to 0.1 s. */
-function replaceRecords(db, activityId, date, stream) {
+/** Replaces the record rows of one activity. Returns how many were written. Times are kept to 0.1 s. */
+function replaceRecords(db, activityId, date, hits) {
   db.prepare('DELETE FROM activity_records WHERE activity_id = ?').run(activityId)
-  const hits = stream.length ? bestTimesOf({ stream }, RECORD_DISTANCES_M) : []
-  const insert = db.prepare('INSERT INTO activity_records (id, activity_id, distance_m, time_sec, date) VALUES (?, ?, ?, ?, ?)')
+  const withSport = db.prepare('PRAGMA table_info(activity_records)').all().some((column) => column.name === 'sport')
+  const insert = withSport
+    ? db.prepare('INSERT INTO activity_records (id, activity_id, distance_m, time_sec, date, sport) VALUES (?, ?, ?, ?, ?, ?)')
+    : db.prepare('INSERT INTO activity_records (id, activity_id, distance_m, time_sec, date) VALUES (?, ?, ?, ?, ?)')
   for (const hit of hits) {
-    insert.run(`${activityId}:${hit.meters}`, activityId, hit.meters, Math.round(hit.seconds * 10) / 10, date)
+    const seconds = Math.round(hit.seconds * 10) / 10
+    const id = `${activityId}:${hit.sport ?? 'run'}:${hit.meters}`
+    if (withSport) insert.run(id, activityId, hit.meters, seconds, date, hit.sport ?? 'run')
+    else insert.run(id, activityId, hit.meters, seconds, date)
   }
   return hits.length
 }
@@ -528,14 +578,15 @@ export function upsertActivities(userId, activities) {
         )
         replaceSplitLaps(db, summary, stream)
       }
-      // Records come from the stream only, so a push without a stream keeps the stored records.
-      if (raw.stream !== undefined) {
-        if (summary.sport === 'run') replaceRecords(db, summary.id, summary.date, stream)
-        else deleteRecords(db, 'activity_id = ?', [summary.id])
-      } else if (summary.sport !== 'run') {
-        deleteRecords(db, 'activity_id = ?', [summary.id])
+      // A push that does not carry the source of the records (the stream for a run, the laps for a swim) keeps them.
+      if (summary.sport === 'run') {
+        if (raw.stream !== undefined) replaceRecords(db, summary.id, summary.date, runHits(stream))
+        else db.prepare('UPDATE activity_records SET date = ? WHERE activity_id = ?').run(summary.date, summary.id)
+      } else if (summary.sport === 'swim') {
+        if (raw.laps !== undefined) replaceRecords(db, summary.id, summary.date, swimHits(Array.isArray(raw.laps) ? raw.laps : [], summary.poolLengthM))
+        else db.prepare('UPDATE activity_records SET date = ? WHERE activity_id = ?').run(summary.date, summary.id)
       } else {
-        db.prepare('UPDATE activity_records SET date = ? WHERE activity_id = ?').run(summary.date, summary.id)
+        deleteRecords(db, 'activity_id = ?', [summary.id])
       }
       written += 1
     }
@@ -637,7 +688,7 @@ export function listRecordRows(userId, { from, to } = {}) {
     where.push('date < ?')
     params.push(to)
   }
-  const sql = `SELECT activity_id AS activityId, distance_m AS distanceM, time_sec AS timeSec, date
+  const sql = `SELECT activity_id AS activityId, sport, distance_m AS distanceM, time_sec AS timeSec, date
     FROM activity_records ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
     ORDER BY date, distance_m`
   return openUserDb(userId).prepare(sql).all(...params)
@@ -681,6 +732,19 @@ export function getActivity(userId, id, { includeLaps = false, includeStream = f
   }
   if (includeStream) return withDetail(out, readDetail(db, id))
   return out
+}
+
+/** Laps of the given activities, for swim pace and SWOLF when the summary did not store them. */
+export function lapsByActivity(userId, ids) {
+  const map = new Map()
+  if (!ids?.length) return map
+  const db = openUserDb(userId)
+  const rows = db.prepare(`SELECT activity_id AS id, laps_json AS lapsJson FROM activity_detail WHERE activity_id IN (${ids.map(() => '?').join(',')})`).all(...ids)
+  for (const row of rows) {
+    const laps = parseLaps(row.lapsJson)
+    if (laps.length > 0) map.set(row.id, laps)
+  }
+  return map
 }
 
 /** The stream (time, distance, heart rate, ...) of one activity. Read one at a time, so long windows stay small in memory. */

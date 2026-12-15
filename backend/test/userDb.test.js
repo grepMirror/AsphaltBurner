@@ -72,8 +72,8 @@ describe('migrateUserDb', () => {
 
     // run-1 has no extra_json, so only the two rows that had one are backfilled.
     const result = userDb.migrateUserDb(db)
-    expect(result).toEqual({ from: 0, to: 2, migrated: 2, records: 0 })
-    expect(userDb.userDbVersion(db)).toBe(2)
+    expect(result).toEqual({ from: 0, to: 3, migrated: 2, records: 1 })
+    expect(userDb.userDbVersion(db)).toBe(3)
 
     const swim = db.prepare('SELECT sub_sport, pool_length_m, pool_unit, max_hr, metrics_json FROM activities WHERE id = ?').get('swim-1')
     expect(swim).toEqual({
@@ -87,7 +87,8 @@ describe('migrateUserDb', () => {
     expect(JSON.parse(detail.laps_json)).toEqual(legacyRows()[0].extra.laps)
     expect(detail.extra_json).toBeNull()
 
-    expect(userDb.migrateUserDb(db)).toEqual({ from: 2, to: 2, migrated: 0, records: 0 })
+    expect(db.prepare('SELECT sport, distance_m AS distanceM, time_sec AS timeSec FROM activity_records').all()).toEqual([{ sport: 'swim', distanceM: 100, timeSec: 90 }])
+    expect(userDb.migrateUserDb(db)).toEqual({ from: 3, to: 3, migrated: 0, records: 0 })
     db.close()
   })
 
@@ -95,7 +96,7 @@ describe('migrateUserDb', () => {
     const file = path.join(dataDir, 'records-migrate.sqlite')
     const old = seedVersionZero(file, [{ id: 'run-r', date: '2026-11-20T07:00:00.000Z', sport: 'run', type: 'Run', extra: null }])
     old.prepare('UPDATE activity_detail SET stream_json = ? WHERE activity_id = ?').run(JSON.stringify(runStream()), 'run-r')
-    expect(userDb.migrateUserDb(old, { batchSize: 1 })).toEqual({ from: 0, to: 2, migrated: 0, records: 2 })
+    expect(userDb.migrateUserDb(old, { batchSize: 1 })).toEqual({ from: 0, to: 3, migrated: 0, records: 2 })
     expect(old.prepare('SELECT distance_m AS distanceM, time_sec AS timeSec FROM activity_records ORDER BY distance_m').all()).toEqual([
       { distanceM: 1000, timeSec: 360 },
       { distanceM: 5000, timeSec: 1800 },
@@ -291,7 +292,7 @@ describe('lazy migration on first open', () => {
     expect(fs.readdirSync(dir).filter((name) => name.includes('.bak'))).toEqual([])
 
     const check = new DatabaseSync(file, { readOnly: true })
-    expect(userDb.userDbVersion(check)).toBe(2)
+    expect(userDb.userDbVersion(check)).toBe(3)
     check.close()
   })
 })
