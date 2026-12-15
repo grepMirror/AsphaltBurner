@@ -21,6 +21,7 @@ import { ChartFrame, svgLocalPoint } from '../components/ChartFrame'
 import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
 import { SpeedProfile } from './SpeedProfile'
+import { SwimProfile } from './SwimProfile'
 import { formatDuration } from '../lib/format'
 import { getLang, num, t, useT, type Key } from '../lib/i18n'
 import { ZONE_BANDS, type ZoneStyle } from '../lib/load'
@@ -29,12 +30,13 @@ import type { HrMethod, ZoneEdges } from '../lib/intensity'
 import type { Activity } from '../types'
 import { PACE_SOLID_SEC, buildHrBins, buildPaceCost, paceRows, paceWindows, zoneSlices, type HrBin, type PaceCompare, type PaceCost, type PaceRow, type PaceSpan, type ZoneSlice } from '../lib/physiology'
 
-type ProfileTab = 'physiology' | 'speed'
+type ProfileTab = 'physiology' | 'speed' | 'swim'
 type ChartId = 'pace' | 'hr'
 
 const TABS: { id: ProfileTab; label: Key }[] = [
   { id: 'physiology', label: 'Physiology' },
   { id: 'speed', label: 'Speed' },
+  { id: 'swim', label: 'Swim' },
 ]
 
 export function ProfilePage({ maxHr, restHr, method, zones }: { maxHr: number; restHr: number; method: HrMethod; zones: ZoneEdges }) {
@@ -54,6 +56,7 @@ export function ProfilePage({ maxHr, restHr, method, zones }: { maxHr: number; r
       </div>
       {tab === 'physiology' ? <Physiology ready={ready} activities={activities} maxHr={maxHr} restHr={restHr} method={method} zones={zones} /> : null}
       {tab === 'speed' ? <SpeedProfile ready={ready} activities={activities} /> : null}
+      {tab === 'swim' ? <SwimProfile ready={ready} activities={activities} /> : null}
     </div>
   )
 }
