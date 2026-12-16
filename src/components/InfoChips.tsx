@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom'
 export type InfoChip = {
   id: string
   label: string
+  /** Shown in place of the label. The label stays the accessible name. */
+  icon?: ReactNode
   color: string
   /** Realized: filled. Planned: outline. */
   done: boolean
@@ -105,6 +107,7 @@ function Chip({ chip }: { chip: InfoChip }) {
         }}
         // The long press of a phone would open the browser's own menu.
         onContextMenu={(event) => event.preventDefault()}
+        aria-label={chip.icon ? chip.label : undefined}
         className="flex select-none items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold outline-none focus-visible:ring-1 focus-visible:ring-white/40 [-webkit-touch-callout:none]"
         style={{ color: chip.color, borderColor: chip.done ? `${chip.color}00` : `${chip.color}66`, background: chip.done ? `${chip.color}26` : 'transparent' }}
       >
@@ -115,7 +118,7 @@ function Chip({ chip }: { chip: InfoChip }) {
         ) : (
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full border" style={{ borderColor: chip.color }} />
         )}
-        {chip.label}
+        {chip.icon ?? chip.label}
       </button>
       {open
         ? createPortal(

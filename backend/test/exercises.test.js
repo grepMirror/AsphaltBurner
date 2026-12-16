@@ -29,6 +29,10 @@ describe('strength exercises', () => {
     const created = exercises.createExercise(USER, { ...draft('Squat'), description: 'Bar on the back' })
     expect(created).toMatchObject({ name: 'Squat', muscleGroup: 'quads', mode: 'reps', legs: 'bipodal', description: 'Bar on the back' })
     expect(created).not.toHaveProperty('createdAt')
+    expect(created.createdBy).toBe('user')
+    const ai = exercises.createExercise('ai-owner', { ...draft('Press'), description: 'Hands under the shoulders' }, 'ai')
+    expect(ai.createdBy).toBe('ai')
+    expect(exercises.updateExercise('ai-owner', ai.id, { ...draft('Press'), description: 'Hands under the shoulders' }).createdBy).toBe('ai')
     expect(exercises.listExercises(USER)).toHaveLength(1)
 
     for (let index = 0; index < 39; index += 1) exercises.createExercise(USER, draft(`Move ${index}`))
@@ -37,6 +41,7 @@ describe('strength exercises', () => {
     const updated = exercises.updateExercise(USER, created.id, { ...draft('Front squat'), mode: 'isometric', legs: 'unipodal' })
     expect(updated.mode).toBe('isometric')
     expect(updated.legs).toBe('unipodal')
+    expect(updated.createdBy).toBe('user')
     expect(exercises.deleteExercise(USER, created.id)).toBe(true)
     expect(exercises.listExercises(USER).some((item) => item.id === created.id)).toBe(false)
   })

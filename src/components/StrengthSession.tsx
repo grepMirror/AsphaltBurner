@@ -5,13 +5,14 @@ import { useT } from '../lib/i18n'
 import { loadPlan, savePlan, type StrengthLoggedSet, type StrengthSessionExercise } from '../lib/plan'
 import { loadProfiles } from '../lib/profiles'
 import { createExercise, deleteExercise, fetchExercises, updateExercise, type ExerciseDraft } from '../lib/server/api'
-import { MUSCLE_GROUPS, MUSCLE_LABEL, exerciseTitle, exercisesFromActivity, lastDone, strengthLoad, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
+import { MUSCLE_GROUPS, MUSCLE_LABEL, exerciseTitle, exercisesFromActivity, lastDone, previousStrength, strengthLoad, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
 import { CopySession } from './LapsBoard'
 import { Field } from './PlanSession'
 import { Modal } from './Modal'
 import { SportIcon } from './SportIcon'
+import { INPUT } from './ui'
 
 const emptyDraft = (): ExerciseDraft => ({
   name: '',
@@ -24,6 +25,10 @@ const emptyDraft = (): ExerciseDraft => ({
 function blankSet(mode: LibraryExercise['mode']): StrengthLoggedSet {
   return mode === 'isometric' ? { reps: null, durationSec: 30, weightKg: 0, rir: null } : { reps: 8, durationSec: null, weightKg: 0, rir: null }
 }
+
+const REST_DEFAULT = 60
+/** White box so reps, weight and RIR read as separate fields on the gray row. */
+const SET_FIELD = 'shrink-0 rounded-md border border-slate-200 bg-white px-1 py-0.5 focus-within:border-sky-400 sm:px-1.5'
 
 function setLine(set: StrengthLoggedSet, repsLabel: string): string {
   const work = set.reps != null ? `${set.reps} ${repsLabel}` : `${set.durationSec ?? 0}s`
@@ -59,6 +64,40 @@ function TrashIcon() {
   )
 }
 
+function ClockIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5.2V8l2 1.4" />
+    </svg>
+  )
+}
+
+function NoteIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 3.5h6.2L13 6.2V12.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z" />
+      <path d="M10 3.6V6.2H12.8M5.2 9h5.6M5.2 11.2h3.4" />
+    </svg>
+  )
+}
+
+/** Same soft chip as the planner session cards, one color per muscle. */
+const MUSCLE_TINT: Record<MuscleGroup, { edge: string; chip: string; ink: string }> = {
+  chest: { edge: 'border-l-rose-400', chip: 'bg-rose-100 text-rose-800', ink: 'text-rose-600' },
+  back: { edge: 'border-l-sky-500', chip: 'bg-sky-100 text-sky-800', ink: 'text-sky-600' },
+  shoulders: { edge: 'border-l-amber-400', chip: 'bg-amber-100 text-amber-800', ink: 'text-amber-600' },
+  biceps: { edge: 'border-l-violet-400', chip: 'bg-violet-100 text-violet-800', ink: 'text-violet-600' },
+  triceps: { edge: 'border-l-orange-400', chip: 'bg-orange-100 text-orange-800', ink: 'text-orange-600' },
+  quads: { edge: 'border-l-teal-400', chip: 'bg-teal-100 text-teal-800', ink: 'text-teal-600' },
+  hamstrings: { edge: 'border-l-emerald-400', chip: 'bg-emerald-100 text-emerald-800', ink: 'text-emerald-600' },
+  glutes: { edge: 'border-l-pink-400', chip: 'bg-pink-100 text-pink-800', ink: 'text-pink-600' },
+  calves: { edge: 'border-l-lime-500', chip: 'bg-lime-100 text-lime-800', ink: 'text-lime-700' },
+  core: { edge: 'border-l-indigo-400', chip: 'bg-indigo-100 text-indigo-800', ink: 'text-indigo-600' },
+  full_body: { edge: 'border-l-fuchsia-400', chip: 'bg-fuchsia-100 text-fuchsia-800', ink: 'text-fuchsia-600' },
+  other: { edge: 'border-l-slate-300', chip: 'bg-slate-100 text-slate-600', ink: 'text-slate-500' },
+}
+
 export function StrengthEditor({
   exercises,
   activities,
@@ -78,6 +117,9 @@ export function StrengthEditor({
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<LibraryExercise | null>(null)
   const [rirHelpFor, setRirHelpFor] = useState<string | null>(null)
+  const [descFor, setDescFor] = useState<string | null>(null)
+  const [noteFor, setNoteFor] = useState<string | null>(null)
+  const [pastOpen, setPastOpen] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -94,25 +136,32 @@ export function StrengthEditor({
   }, [t])
 
   const byId = useMemo(() => new Map(library.map((item) => [item.id, item])), [library])
-  const titled = (item: LibraryExercise) => exerciseTitle(item.name, item.mode, item.legs, t)
 
-  // Keep stored names on the `name type legs` format once the library is known.
+  // The session stores the library name. Mode and stance are shown as chips, not glued onto the name.
   useEffect(() => {
     if (library.length === 0) return
     let changed = false
     const next = exercises.map((logged) => {
       const known = byId.get(logged.exerciseId)
-      if (!known) return logged
-      const name = exerciseTitle(known.name, known.mode, known.legs, t)
-      if (logged.name === name) return logged
+      if (!known || logged.name === known.name) return logged
       changed = true
-      return { ...logged, name }
+      return { ...logged, name: known.name }
     })
     if (changed) onChange(next)
-  }, [library, byId, exercises, onChange, t])
+  }, [library, byId, exercises, onChange])
+
+  const restFilled = useRef(false)
+  useEffect(() => {
+    if (restFilled.current || !exercises.some((item) => item.restSec == null)) {
+      restFilled.current = true
+      return
+    }
+    restFilled.current = true
+    onChange(exercises.map((item) => (item.restSec == null ? { ...item, restSec: REST_DEFAULT } : item)))
+  }, [exercises, onChange])
 
   const addExercise = (item: LibraryExercise) => {
-    onChange([...exercises, { exerciseId: item.id, name: titled(item), note: null, sets: [blankSet(item.mode)] }])
+    onChange([...exercises, { exerciseId: item.id, name: item.name, note: null, restSec: REST_DEFAULT, sets: [blankSet(item.mode)] }])
     setPickerOpen(false)
   }
 
@@ -127,23 +176,60 @@ export function StrengthEditor({
     }
   }
 
+  const past = previousStrength(activities, exceptActivityId)
+  const pastExercises = past ? exercisesFromActivity(past) : []
+  const pastWhen = past ? formatWhen(past.date.includes('T') ? past.date : `${past.date}T12:00:00`) : ''
+
   return (
-    <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
+    <>
+    {past && pastExercises.length > 0 ? (
+      <button
+        type="button"
+        onClick={() => setPastOpen(true)}
+        className="mt-6 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50"
+      >
+        <span className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
+          <SportIcon sport="strength" className="h-3.5 w-3.5 text-pink-500" />
+          {t('Last strength session')}
+        </span>
+        <span className="shrink-0 text-xs font-semibold text-slate-600">{pastWhen}</span>
+      </button>
+    ) : null}
+    <div className={`${past && pastExercises.length > 0 ? 'mt-4' : 'mt-6'} flex flex-col gap-4 border-t border-slate-200 pt-5`}>
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
       {exercises.map((logged) => {
         const known = byId.get(logged.exerciseId)
         const mode = known?.mode ?? (logged.sets.some((set) => set.durationSec != null && set.reps == null) ? 'isometric' : 'reps')
         const previous = lastDone(activities, logged.exerciseId, exceptActivityId)
         const showRir = logged.trackRir === true || logged.sets.some((set) => set.rir != null)
+        const noteOpen = Boolean(logged.note) || noteFor === logged.exerciseId
+        const tint = MUSCLE_TINT[known?.muscleGroup ?? 'other']
+        const closeNote = () => {
+          setNoteFor((current) => (current === logged.exerciseId ? null : current))
+          if (logged.note) patch(logged.exerciseId, { ...logged, note: null })
+        }
         return (
-          <section key={logged.exerciseId} className="rounded-2xl border border-slate-200 bg-white p-4">
+          <section key={logged.exerciseId} className={`rounded-2xl border border-slate-200 border-l-4 bg-white p-4 ${tint.edge}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <SportIcon sport="strength" className="h-4 w-4 text-pink-400" />
-                  <span className="truncate">{known ? titled(known) : logged.name}</span>
+                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${tint.chip}`}>
+                    <SportIcon sport="strength" className="h-4 w-4" />
+                  </span>
+                  <span className="truncate">{known?.name ?? logged.name}</span>
+                  {known?.description ? (
+                    <InfoMark
+                      open={descFor === logged.exerciseId}
+                      label={t('Description')}
+                      onToggle={() => setDescFor((current) => (current === logged.exerciseId ? null : logged.exerciseId))}
+                    />
+                  ) : null}
                 </p>
-                {known ? <p className="mt-1 text-xs text-slate-400">{t(MUSCLE_LABEL[known.muscleGroup])}</p> : null}
+                <p className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {known ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${tint.chip}`}>{t(MUSCLE_LABEL[known.muscleGroup])}</span> : null}
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">{t(mode === 'isometric' ? 'Isometric' : 'Reps')}</span>
+                  {known ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">{t(known.legs === 'unipodal' ? 'Unipodal' : 'Bilateral')}</span> : null}
+                </p>
               </div>
               <button
                 type="button"
@@ -155,6 +241,10 @@ export function StrengthEditor({
                 <TrashIcon />
               </button>
             </div>
+
+            {descFor === logged.exerciseId && known?.description ? (
+              <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">{known.description}</p>
+            ) : null}
 
             {previous ? (
               <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
@@ -173,8 +263,8 @@ export function StrengthEditor({
 
             <ol className="mt-3 flex flex-col gap-2">
               {logged.sets.map((set, index) => (
-                <li key={index} className="flex flex-wrap items-center gap-3 text-sm">
-                  <span className="w-6 text-xs tabular-nums text-slate-400">{index + 1}</span>
+                <li key={index} className="flex flex-nowrap items-center gap-1 rounded-lg bg-slate-50 px-1.5 py-1.5 text-sm sm:gap-3 sm:px-2">
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums ${tint.chip}`}>{index + 1}</span>
                   {mode === 'isometric' ? (
                     <Field
                       label={t('Duration, seconds')}
@@ -190,7 +280,8 @@ export function StrengthEditor({
                         patch(logged.exerciseId, { ...logged, sets })
                       }}
                       suffix="s"
-                      inputClass="w-14"
+                      inputClass="w-10 text-center sm:w-14"
+                      className={SET_FIELD}
                     />
                   ) : (
                     <Field
@@ -207,7 +298,8 @@ export function StrengthEditor({
                         patch(logged.exerciseId, { ...logged, sets })
                       }}
                       suffix={t('reps')}
-                      inputClass="w-12"
+                      inputClass="w-9 text-center sm:w-12"
+                      className={SET_FIELD}
                     />
                   )}
                   <Field
@@ -225,7 +317,8 @@ export function StrengthEditor({
                       patch(logged.exerciseId, { ...logged, sets })
                     }}
                     suffix="kg"
-                    inputClass="w-14"
+                    inputClass="w-10 text-center sm:w-14"
+                    className={SET_FIELD}
                   />
                   {showRir ? (
                     <span className="inline-flex items-center gap-1">
@@ -244,7 +337,8 @@ export function StrengthEditor({
                           patch(logged.exerciseId, { ...logged, sets })
                         }}
                         suffix={t('RIR')}
-                        inputClass="w-10"
+                        inputClass="w-7 text-center sm:w-10"
+                        className={SET_FIELD}
                       />
                       {index === 0 ? (
                         <InfoMark
@@ -259,27 +353,59 @@ export function StrengthEditor({
                     type="button"
                     aria-label={t('Remove set')}
                     onClick={() => patch(logged.exerciseId, { ...logged, sets: logged.sets.filter((_, at) => at !== index) })}
-                    className="text-xs text-slate-400 hover:text-rose-500"
+                    className="ml-auto shrink-0 text-xs text-slate-400 hover:text-rose-500"
                   >
                     ×
                   </button>
                 </li>
               ))}
             </ol>
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-2 py-1.5">
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${tint.ink}`}>
+                <ClockIcon />
+                {t('Rest between sets')}
+              </span>
+              <Field
+                label={t('Rest between sets')}
+                value={logged.restSec ?? null}
+                optional
+                format={(value) => String(value)}
+                parse={(text) => {
+                  const parsed = Number(text)
+                  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null
+                }}
+                onCommit={(restSec) => patch(logged.exerciseId, { ...logged, ...(restSec ? { restSec } : { restSec: undefined }) })}
+                suffix="s"
+                inputClass="w-14 text-center"
+                className={SET_FIELD}
+              />
+            </div>
             {rirHelpFor === logged.exerciseId ? (
               <p className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">
                 {t('RIR is how many more reps you could still have done. 0 means you stopped at the last rep you could do.')}
               </p>
             ) : null}
-            <label className="mt-3 flex flex-col gap-1 text-xs text-slate-500">
-              {t('Note')}
-              <textarea
-                value={logged.note ?? ''}
-                rows={2}
-                onChange={(event) => patch(logged.exerciseId, { ...logged, note: event.target.value || null })}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-300"
-              />
-            </label>
+            {noteOpen ? (
+              <div className="mt-3">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <NoteIcon />
+                    {t('Note')}
+                  </span>
+                  <button type="button" aria-label={t('Remove note')} title={t('Remove note')} onClick={closeNote} className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-500">
+                    <TrashIcon />
+                  </button>
+                </div>
+                <textarea
+                  aria-label={t('Note')}
+                  value={logged.note ?? ''}
+                  rows={2}
+                  autoFocus={noteFor === logged.exerciseId}
+                  onChange={(event) => patch(logged.exerciseId, { ...logged, note: event.target.value || null })}
+                  className={INPUT}
+                />
+              </div>
+            ) : null}
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
               <button
                 type="button"
@@ -294,6 +420,12 @@ export function StrengthEditor({
               >
                 {t('Add set')}
               </button>
+              {noteOpen ? null : (
+                <button type="button" onClick={() => setNoteFor(logged.exerciseId)} className="inline-flex items-center gap-1 text-xs font-semibold text-sky-700">
+                  <NoteIcon />
+                  {t('Add a note')}
+                </button>
+              )}
               {!showRir ? (
                 <span className="inline-flex items-center gap-1">
                   <button
@@ -364,6 +496,36 @@ export function StrengthEditor({
         />
       ) : null}
     </div>
+    {pastOpen && past ? (
+      <Modal wide title={t('Last strength session')} onClose={() => setPastOpen(false)}>
+        <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-400">{pastWhen}</p>
+        <ol className="flex flex-col gap-3 pb-2">
+          {pastExercises.map((logged) => {
+            const known = byId.get(logged.exerciseId)
+            const tint = MUSCLE_TINT[known?.muscleGroup ?? 'other']
+            return (
+              <li key={logged.exerciseId} className={`rounded-2xl border border-slate-200 border-l-4 bg-white p-4 ${tint.edge}`}>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                  <SportIcon sport="strength" className={`h-4 w-4 ${tint.ink}`} />
+                  {logged.name}
+                  {known ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${tint.chip}`}>{t(MUSCLE_LABEL[known.muscleGroup])}</span> : null}
+                </p>
+                <ul className="mt-2 space-y-1 text-sm tabular-nums text-slate-600">
+                  {logged.sets.map((set, index) => (
+                    <li key={index}>
+                      {index + 1}. {setLine(set, t('reps'))}
+                    </li>
+                  ))}
+                </ul>
+                {logged.restSec ? <p className={`mt-2 text-xs font-medium tabular-nums ${tint.ink}`}>{t('Rest between sets')} {logged.restSec}s</p> : null}
+                {logged.note ? <p className="mt-2 text-xs text-slate-500">{logged.note}</p> : null}
+              </li>
+            )
+          })}
+        </ol>
+      </Modal>
+    ) : null}
+    </>
   )
 }
 
@@ -738,6 +900,7 @@ export function StrengthReadout({ exercises }: { exercises: StrengthSessionExerc
               </li>
             ))}
           </ul>
+          {exercise.restSec ? <p className="mt-2 text-xs tabular-nums text-slate-500">{t('Rest between sets')} {exercise.restSec}s</p> : null}
           {exercise.note ? <p className="mt-2 text-xs text-slate-500">{exercise.note}</p> : null}
         </li>
       ))}

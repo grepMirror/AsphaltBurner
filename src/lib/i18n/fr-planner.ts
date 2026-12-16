@@ -220,6 +220,7 @@ export const frPlanner = {
   'Stance help':
     'Unipodal : un côté à la fois (équilibre, asymétries). Bilatéral : les deux côtés ensemble — charge totale plus élevée.',
   'Last done {date}': 'Dernière fois le {date}',
+  'Last strength session': 'Dernière séance de musculation',
   'Remove exercise': 'Retirer l’exercice',
   'Duration, seconds': 'Durée, secondes',
   Reps: 'Répétitions',
@@ -231,6 +232,9 @@ export const frPlanner = {
   'RIR is how many more reps you could still have done. 0 means you stopped at the last rep you could do.':
     'Le RIR, ce sont les répétitions que vous auriez encore pu faire. 0 veut dire que vous vous êtes arrêté à la dernière répétition possible.',
   Note: 'Note',
+  'Add a note': 'Ajouter une note',
+  'Remove note': 'Retirer la note',
+  'Rest between sets': 'Repos entre les séries',
   'Add set': 'Ajouter une série',
   'Add RIR': '+ RIR',
   'Add exercise': 'Ajouter un exercice',

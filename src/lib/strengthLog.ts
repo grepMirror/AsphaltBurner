@@ -89,8 +89,13 @@ function strengthPayload(exercises: StrengthSessionExercise[]) {
   const load = strengthLoad(exercises)
   const movingSec = sets.reduce((sum, set) => sum + (set.durationSec || 0), 0)
   const notes = exercises
-    .filter((exercise) => exercise.note)
-    .map((exercise) => ({ exerciseId: exercise.exerciseId, name: exercise.name, note: exercise.note as string }))
+    .filter((exercise) => exercise.note || exercise.restSec)
+    .map((exercise) => ({
+      exerciseId: exercise.exerciseId,
+      name: exercise.name,
+      ...(exercise.note ? { note: exercise.note } : {}),
+      ...(exercise.restSec ? { restSec: exercise.restSec } : {}),
+    }))
   const names = exercises.map((exercise) => exercise.name).filter(Boolean)
   return {
     name: names.length ? names.slice(0, 3).join(', ') : 'Strength',
@@ -160,17 +165,19 @@ function loggedFrom(set: StrengthSet): StrengthLoggedSet {
  */
 export function exercisesFromActivity(activity: Activity): StrengthSessionExercise[] {
   const sets = (activity.metrics?.strength?.sets ?? []).filter((set) => set.kind === 'active')
-  const notes = new Map((activity.metrics?.strength?.exerciseNotes ?? []).map((note) => [note.exerciseId ?? note.name, note.note]))
+  const notes = new Map((activity.metrics?.strength?.exerciseNotes ?? []).map((note) => [note.exerciseId ?? note.name, note]))
   const order: string[] = []
   const byKey = new Map<string, StrengthSessionExercise>()
   for (const set of sets) {
     const key = set.exerciseId || set.exercise
     let exercise = byKey.get(key)
     if (!exercise) {
+      const extra = notes.get(set.exerciseId || '') ?? notes.get(set.exercise)
       exercise = {
         exerciseId: set.exerciseId || key,
         name: set.exercise,
-        note: notes.get(set.exerciseId || '') ?? notes.get(set.exercise) ?? null,
+        note: extra?.note ?? null,
+        ...(extra?.restSec ? { restSec: extra.restSec } : {}),
         sets: [],
       }
       byKey.set(key, exercise)
@@ -185,6 +192,31 @@ export function exercisesFromActivity(activity: Activity): StrengthSessionExerci
  * The latest manual (or imported) performance of one library exercise, so the next session can start from it.
  * `exceptId` skips the session being edited (calendar detail), so "last time" is not the current log.
  */
+/** Muscle groups of a logged strength session, in the order the exercises were done, each group once. */
+export function strengthMuscleGroups(activity: Activity, library: { id: string; muscleGroup: MuscleGroup }[]): MuscleGroup[] {
+  const byId = new Map(library.map((item) => [item.id, item.muscleGroup]))
+  const seen = new Set<MuscleGroup>()
+  const order: MuscleGroup[] = []
+  for (const exercise of exercisesFromActivity(activity)) {
+    const group = byId.get(exercise.exerciseId)
+    if (!group || seen.has(group)) continue
+    seen.add(group)
+    order.push(group)
+  }
+  return order
+}
+
+/** The newest strength activity, skipping the one being edited. */
+export function previousStrength(activities: Activity[], exceptId?: string | null): Activity | null {
+  let best: Activity | null = null
+  for (const activity of activities) {
+    if (exceptId && activity.id === exceptId) continue
+    if (activity.sport !== 'strength') continue
+    if (!best || activity.date > best.date) best = activity
+  }
+  return best
+}
+
 export function lastDone(
   activities: Activity[],
   exerciseId: string,

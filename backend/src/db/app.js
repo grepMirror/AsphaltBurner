@@ -66,10 +66,13 @@ export function openAppDb() {
       description TEXT,
       muscle_group TEXT NOT NULL,
       mode TEXT NOT NULL,
-      legs TEXT NOT NULL
+      legs TEXT NOT NULL,
+      created_by TEXT NOT NULL DEFAULT 'user'
     );
     CREATE INDEX IF NOT EXISTS idx_strength_exercises_user ON strength_exercises(user_id);
   `)
+  const columns = new Set(db.prepare('PRAGMA table_info(strength_exercises)').all().map((column) => column.name))
+  if (!columns.has('created_by')) db.exec(`ALTER TABLE strength_exercises ADD COLUMN created_by TEXT NOT NULL DEFAULT 'user'`)
   return db
 }
 
