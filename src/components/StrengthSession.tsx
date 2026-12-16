@@ -5,7 +5,7 @@ import { useT } from '../lib/i18n'
 import { loadPlan, savePlan, type StrengthLoggedSet, type StrengthSessionExercise } from '../lib/plan'
 import { loadProfiles } from '../lib/profiles'
 import { createExercise, deleteExercise, fetchExercises, updateExercise, type ExerciseDraft } from '../lib/server/api'
-import { MUSCLE_GROUPS, MUSCLE_LABEL, exerciseTitle, exercisesFromActivity, lastDone, strengthLoad, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
+import { MUSCLE_GROUPS, MUSCLE_LABEL, exerciseTitle, exercisesFromActivity, lastDone, previousStrength, strengthLoad, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
 import { CopySession } from './LapsBoard'
@@ -119,6 +119,7 @@ export function StrengthEditor({
   const [rirHelpFor, setRirHelpFor] = useState<string | null>(null)
   const [descFor, setDescFor] = useState<string | null>(null)
   const [noteFor, setNoteFor] = useState<string | null>(null)
+  const [pastOpen, setPastOpen] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -175,8 +176,26 @@ export function StrengthEditor({
     }
   }
 
+  const past = previousStrength(activities, exceptActivityId)
+  const pastExercises = past ? exercisesFromActivity(past) : []
+  const pastWhen = past ? formatWhen(past.date.includes('T') ? past.date : `${past.date}T12:00:00`) : ''
+
   return (
-    <div className="mt-6 flex flex-col gap-4 border-t border-slate-200 pt-5">
+    <>
+    {past && pastExercises.length > 0 ? (
+      <button
+        type="button"
+        onClick={() => setPastOpen(true)}
+        className="mt-6 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50"
+      >
+        <span className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
+          <SportIcon sport="strength" className="h-3.5 w-3.5 text-pink-500" />
+          {t('Last strength session')}
+        </span>
+        <span className="shrink-0 text-xs font-semibold text-slate-600">{pastWhen}</span>
+      </button>
+    ) : null}
+    <div className={`${past && pastExercises.length > 0 ? 'mt-4' : 'mt-6'} flex flex-col gap-4 border-t border-slate-200 pt-5`}>
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
       {exercises.map((logged) => {
         const known = byId.get(logged.exerciseId)
@@ -477,6 +496,36 @@ export function StrengthEditor({
         />
       ) : null}
     </div>
+    {pastOpen && past ? (
+      <Modal wide title={t('Last strength session')} onClose={() => setPastOpen(false)}>
+        <p className="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-400">{pastWhen}</p>
+        <ol className="flex flex-col gap-3 pb-2">
+          {pastExercises.map((logged) => {
+            const known = byId.get(logged.exerciseId)
+            const tint = MUSCLE_TINT[known?.muscleGroup ?? 'other']
+            return (
+              <li key={logged.exerciseId} className={`rounded-2xl border border-slate-200 border-l-4 bg-white p-4 ${tint.edge}`}>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                  <SportIcon sport="strength" className={`h-4 w-4 ${tint.ink}`} />
+                  {logged.name}
+                  {known ? <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${tint.chip}`}>{t(MUSCLE_LABEL[known.muscleGroup])}</span> : null}
+                </p>
+                <ul className="mt-2 space-y-1 text-sm tabular-nums text-slate-600">
+                  {logged.sets.map((set, index) => (
+                    <li key={index}>
+                      {index + 1}. {setLine(set, t('reps'))}
+                    </li>
+                  ))}
+                </ul>
+                {logged.restSec ? <p className={`mt-2 text-xs font-medium tabular-nums ${tint.ink}`}>{t('Rest between sets')} {logged.restSec}s</p> : null}
+                {logged.note ? <p className="mt-2 text-xs text-slate-500">{logged.note}</p> : null}
+              </li>
+            )
+          })}
+        </ol>
+      </Modal>
+    ) : null}
+    </>
   )
 }
 

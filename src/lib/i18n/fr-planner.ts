@@ -220,6 +220,7 @@ export const frPlanner = {
   'Stance help':
     'Unipodal : un côté à la fois (équilibre, asymétries). Bilatéral : les deux côtés ensemble — charge totale plus élevée.',
   'Last done {date}': 'Dernière fois le {date}',
+  'Last strength session': 'Dernière séance de musculation',
   'Remove exercise': 'Retirer l’exercice',
   'Duration, seconds': 'Durée, secondes',
   Reps: 'Répétitions',

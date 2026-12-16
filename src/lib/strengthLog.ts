@@ -192,6 +192,31 @@ export function exercisesFromActivity(activity: Activity): StrengthSessionExerci
  * The latest manual (or imported) performance of one library exercise, so the next session can start from it.
  * `exceptId` skips the session being edited (calendar detail), so "last time" is not the current log.
  */
+/** Muscle groups of a logged strength session, in the order the exercises were done, each group once. */
+export function strengthMuscleGroups(activity: Activity, library: { id: string; muscleGroup: MuscleGroup }[]): MuscleGroup[] {
+  const byId = new Map(library.map((item) => [item.id, item.muscleGroup]))
+  const seen = new Set<MuscleGroup>()
+  const order: MuscleGroup[] = []
+  for (const exercise of exercisesFromActivity(activity)) {
+    const group = byId.get(exercise.exerciseId)
+    if (!group || seen.has(group)) continue
+    seen.add(group)
+    order.push(group)
+  }
+  return order
+}
+
+/** The newest strength activity, skipping the one being edited. */
+export function previousStrength(activities: Activity[], exceptId?: string | null): Activity | null {
+  let best: Activity | null = null
+  for (const activity of activities) {
+    if (exceptId && activity.id === exceptId) continue
+    if (activity.sport !== 'strength') continue
+    if (!best || activity.date > best.date) best = activity
+  }
+  return best
+}
+
 export function lastDone(
   activities: Activity[],
   exerciseId: string,

@@ -7,6 +7,7 @@ import { PlanStats } from '../components/PlanStats'
 import { BlockTypesModal } from '../components/WeekTags'
 import { addKind, clearPlanTags, kindLabel, kindsOf, loadBlocks, removeKind, runOf, saveBlocks, tagWeeks, tagsOf, weeksBetween, type BlockBook, type BlockKind } from '../lib/blocks'
 import { SessionEditor, SessionViewer, TAG_PALETTE, WorkoutStrip } from '../components/PlanSession'
+import { StrengthActivityView } from '../components/StrengthSession'
 import { SportIcon } from '../components/SportIcon'
 import { SessionView } from '../components/SessionView'
 import { useActivities } from '../lib/activities'
@@ -221,6 +222,18 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
 
   if (open?.mode === 'view') {
     const session = plan.find((item) => item.id === open.session.id) ?? open.session
+    const logged = session.sport === 'strength' && session.activityId ? (byId.get(session.activityId) ?? null) : null
+    if (logged) {
+      const leave = () => {
+        setSessionsOfAll(loadPlan(profileId))
+        setOpen(null)
+      }
+      return (
+        <Frame>
+          <StrengthActivityView activity={logged} backLabel={t('← Week')} onBack={leave} onDeleted={leave} />
+        </Frame>
+      )
+    }
     return (
       <Frame>
         <SessionViewer

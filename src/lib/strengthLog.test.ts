@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizePlan } from './plan'
-import { defaultDoneDay, exerciseTitle, exercisesFromActivity, lastDone, strengthActivity, strengthLoad, withStrengthExercises } from './strengthLog'
+import { defaultDoneDay, exerciseTitle, exercisesFromActivity, lastDone, previousStrength, strengthActivity, strengthLoad, strengthMuscleGroups, withStrengthExercises } from './strengthLog'
 import type { Activity } from '../types'
 
 describe('strength log', () => {
@@ -62,6 +62,9 @@ describe('strength log', () => {
     const found = lastDone([activity as Activity], 'ex1')
     expect(found?.sets[0]).toMatchObject({ reps: 5, weightKg: 80, rir: 1 })
     expect(lastDone([activity as Activity], 'ex1', activity.id)).toBeNull()
+    expect(previousStrength([activity as Activity], activity.id)).toBeNull()
+    expect(previousStrength([activity as Activity])?.id).toBe(activity.id)
+    expect(strengthMuscleGroups(activity as Activity, [{ id: 'ex1', muscleGroup: 'quads' }])).toEqual(['quads'])
   })
 
   it('rebuilds the planned exercise list from a logged strength activity', () => {

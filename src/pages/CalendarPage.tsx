@@ -8,7 +8,8 @@ import { MonthCalendar } from '../components/MonthCalendar'
 import { SessionView } from '../components/SessionView'
 import { StrengthActivityView } from '../components/StrengthSession'
 import { SportIcon } from '../components/SportIcon'
-import { exercisesFromActivity, strengthActivity } from '../lib/strengthLog'
+import { exercisesFromActivity, MUSCLE_LABEL, strengthActivity, strengthMuscleGroups, type MuscleGroup } from '../lib/strengthLog'
+import { fetchExercises } from '../lib/server/api'
 import { SessionEditor } from '../components/PlanSession'
 import { loadPlan, newSession, savePlan, weekOf, type PlannedSession } from '../lib/plan'
 import { parseDay } from '../lib/period'
@@ -219,10 +220,12 @@ function LastRunCard({
   onOpen: (id: string) => void
 }) {
   const t = useT()
+  const groups = useStrengthGroups(activity)
   const stamp = new Date(activity.date)
   const title = Number.isNaN(stamp.getTime())
     ? activity.name
     : capitalize(fmtDate(stamp, { weekday: 'long', day: 'numeric', month: 'long' }))
+  const heading = groups.length > 0 ? groups.map((group) => t(MUSCLE_LABEL[group])).join(', ') : activity.name
   return (
     <section className={`${BOARD} overflow-hidden`}>
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-xs text-slate-400">
@@ -230,7 +233,7 @@ function LastRunCard({
         <SportIcon sport={activity.sport} className="h-4 w-4 text-sky-500" />
       </div>
       <div className="p-4">
-        <p className="font-display text-lg font-semibold text-slate-900">{activity.name}</p>
+        <p className="font-display text-lg font-semibold text-slate-900">{heading}</p>
         <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-400">
           <SportIcon sport={activity.sport} className="h-3.5 w-3.5" />
           <span>
@@ -258,6 +261,25 @@ function LastRunCard({
       </div>
     </section>
   )
+}
+
+function useStrengthGroups(activity: Activity): MuscleGroup[] {
+  const [groups, setGroups] = useState<MuscleGroup[]>([])
+  useEffect(() => {
+    if (activity.sport !== 'strength') return
+    let live = true
+    fetchExercises()
+      .then((body) => {
+        if (live) setGroups(strengthMuscleGroups(activity, body.items as { id: string; muscleGroup: MuscleGroup }[]))
+      })
+      .catch(() => {
+        if (live) setGroups([])
+      })
+    return () => {
+      live = false
+    }
+  }, [activity])
+  return activity.sport === 'strength' ? groups : []
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
