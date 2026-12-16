@@ -258,6 +258,7 @@ function cleanSession(raw: unknown): PlannedSession | null {
   const tag = SESSION_TAGS.find((item) => item.id === row.tag)?.id
   const sport = SPORTS.find((item) => item === row.sport) ?? 'run'
   const status = STATUSES.find((item) => item === row.status) ?? 'planned'
+  const createdBy: 'ai' | 'user' = row.createdBy === 'ai' ? 'ai' : 'user'
   const base = {
     id: row.id,
     planId: typeof row.planId === 'string' && row.planId ? row.planId : DEFAULT_PLAN_ID,
@@ -265,7 +266,7 @@ function cleanSession(raw: unknown): PlannedSession | null {
     status,
     activityId: status === 'done' && typeof row.activityId === 'string' ? row.activityId : null,
     updatedAt: typeof row.updatedAt === 'string' && !Number.isNaN(Date.parse(row.updatedAt)) ? row.updatedAt : undefined,
-    createdBy: row.createdBy === 'ai' ? 'ai' : 'user',
+    createdBy,
   }
   if (sport === 'strength') {
     return { ...base, sport: 'strength', tag: tag ?? 'ef', blocks: [], strength: cleanStrength(row.strength) }
