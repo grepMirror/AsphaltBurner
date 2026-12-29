@@ -28,7 +28,7 @@ export const BUILT_IN_KINDS: readonly BlockKind[] = [
   { id: 'grimpette',    label: 'Grimpette',    color: '#A78BFA', custom: false }, // Climb violet — matches climb session chart
   { id: 'tapering',     label: 'Tapering',     color: '#0EA5E9', custom: false }, // Open Sky Blue
   { id: 'specific',     label: 'Specific',     color: '#818CF8', custom: false }, // soft indigo
-  { id: 'assimilation', label: 'Assimilation', color: '#94A3B8', custom: false }, // slate (low load, neutral)
+  { id: 'assimilation', label: 'Assimilation', color: '#2DD4BF', custom: false }, // teal, so it never reads as an untagged week
 ]
 
 /** Quick colors offered next to the color picker. */

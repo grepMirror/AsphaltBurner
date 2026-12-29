@@ -111,6 +111,7 @@ export function CalendarPage({ maxHr, restHr, method, split }: { maxHr: number; 
             plan={plan}
             pace={null}
             activities={byId}
+            zones={{ maxHr, restHr, method, split }}
             onBack={() => setDraft(null)}
             onSave={(session) => {
               const day = draft.day

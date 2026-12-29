@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import { useActivities } from '../lib/activities'
 import { formatDistance, formatDuration, formatPaceOrSpeed } from '../lib/format'
@@ -11,7 +11,7 @@ import { deriveSamples, distanceSplits, formatPace, median, smooth, type Distanc
 import { clock } from '../lib/sessionText'
 import type { Activity, Lap } from '../types'
 import { BAND_ACTIVE, BAND_REST, CROSSHAIR, GRID, SERIES, TICK } from './chartChrome'
-import { ChartFrame, svgLocalPoint } from './ChartFrame'
+import { ChartFrame, ChartTooltip, svgLocalPoint, useChartTipDismissed } from './ChartFrame'
 import { RefreshIcon } from './icons'
 import { LapsBoard } from './LapsBoard'
 import { Modal } from './Modal'
@@ -153,7 +153,7 @@ export function SessionView({
           <h1 className="font-display text-2xl font-semibold">{activity.name}</h1>
           <p className="mt-1 text-sm text-slate-400">
             {activity.type} · {pool ? `${t('{length} pool', { length: pool })} · ` : ''}
-            {swim ? `${num(Math.round(activity.distanceM))}\u00a0m` : formatDistance(activity.distanceM)} ·{' '}
+            {swim ? `${num(Math.round(activity.distanceM))}\u00a0m` : formatDistance(activity.distanceM)} · {formatDuration(activity.movingSec)} ·{' '}
             {Number.isNaN(when.getTime())
               ? activity.date
               : fmtDate(when, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
@@ -605,6 +605,7 @@ function StreamLayerCanvas({
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState<{ left: number; width: number }>({ left: Y_AXIS_WIDTH, width: 0 })
+  const tipDismissed = useChartTipDismissed()
 
   const measurePlot = useCallback(() => {
     const host = hostRef.current
@@ -657,6 +658,10 @@ function StreamLayerCanvas({
     },
     [rows, measurePlot, box.left, box.width, span, minX, onHoverIndex, layerId],
   )
+
+  useEffect(() => {
+    if (tipDismissed) onHoverIndex(layerId, null)
+  }, [tipDismissed, layerId, onHoverIndex])
 
   const hoveredRow = hoverIndex !== null ? rows[hoverIndex] ?? null : null
   const ratio = hoveredRow && span > 0 ? Math.max(0, Math.min(1, (hoveredRow.x - minX) / span)) : 0
@@ -898,7 +903,7 @@ function SplitBars({ splits, maxHr, split, restHr, method }: { splits: DistanceS
             tickFormatter={(value: number) => formatPace(value)}
           />
           <YAxis type="category" dataKey="label" width={36} tick={TICK} tickLine={false} axisLine={false} />
-          <Tooltip content={SplitTip} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+          <ChartTooltip content={SplitTip} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
           <Bar dataKey="pace" radius={[0, 3, 3, 0]} isAnimationActive={false} maxBarSize={18}>
             {splits.map((item) => (
               <Cell key={item.label} fill={splitColor(item.hr, maxHr, split, restHr, method)} fillOpacity={item.partial ? 0.45 : 1} />

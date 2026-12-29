@@ -1,5 +1,49 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Tooltip } from 'recharts'
 import { useT } from '../lib/i18n'
+
+const ChartTipDismissed = createContext(false)
+
+/** True after a finger lifts, so a chart tooltip does not stay on screen. */
+export function useChartTipDismissed() {
+  return useContext(ChartTipDismissed)
+}
+
+/** Same Recharts tooltip, hidden as soon as the finger leaves the chart. */
+export function ChartTooltip(props: ComponentProps<typeof Tooltip>) {
+  const dismissed = useChartTipDismissed()
+  return <Tooltip {...props} active={dismissed ? false : props.active} />
+}
+
+function useTouchTip() {
+  const [dismissed, setDismissed] = useState(false)
+  const touchUntil = useRef(0)
+  const hold = () => setDismissed(false)
+  const release = () => {
+    touchUntil.current = Date.now() + 500
+    setDismissed(true)
+  }
+  return {
+    dismissed,
+    handlers: {
+      onTouchStart: hold,
+      onTouchEnd: release,
+      onTouchCancel: release,
+      onPointerDown: (event: { pointerType: string }) => {
+        if (event.pointerType !== 'mouse') hold()
+      },
+      onPointerUp: (event: { pointerType: string }) => {
+        if (event.pointerType !== 'mouse') release()
+      },
+      onPointerCancel: (event: { pointerType: string }) => {
+        if (event.pointerType !== 'mouse') release()
+      },
+      onPointerMove: (event: { pointerType: string }) => {
+        if (event.pointerType === 'mouse' && Date.now() > touchUntil.current) setDismissed(false)
+      },
+    },
+  }
+}
 
 /** Pointer position in the chart SVG's own pixels, including a CSS rotation on an ancestor. */
 export function svgLocalPoint(el: HTMLElement, clientX: number, clientY: number): { x: number; y: number } | null {
@@ -17,28 +61,31 @@ export function svgLocalPoint(el: HTMLElement, clientX: number, clientY: number)
  * On phones, a button opens the chart fullscreen, rotated to landscape while the phone stays portrait.
  * A sideways finger on the chart reads it; only an up-down swipe scrolls the page.
  */
-export function ChartFrame({ label, children }: { label: string; children: (full: boolean) => ReactNode }) {
+export function ChartFrame({ label, fullscreen = true, children }: { label: string; fullscreen?: boolean; children: (full: boolean) => ReactNode }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const tip = useTouchTip()
   return (
-    <>
-      <div className="relative">
+    <ChartTipDismissed.Provider value={tip.dismissed}>
+      <div className="relative" {...tip.handlers}>
         <div className={open ? 'invisible touch-pan-y' : 'touch-pan-y'}>{children(false)}</div>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label={t('Show {label} fullscreen', { label })}
-          className="absolute bottom-1 right-1 z-10 grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sky-sm lg:hidden"
-        >
-          <Expand />
-        </button>
+        {fullscreen ? (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label={t('Show {label} fullscreen', { label })}
+            className="absolute bottom-1 right-1 z-10 grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sky-sm lg:hidden"
+          >
+            <Expand />
+          </button>
+        ) : null}
       </div>
       {open ? (
         <ChartStage label={label} onClose={() => setOpen(false)}>
-          {() => children(true)}
+          {() => <div className="h-full" {...tip.handlers}>{children(true)}</div>}
         </ChartStage>
       ) : null}
-    </>
+    </ChartTipDismissed.Provider>
   )
 }
 

@@ -40,6 +40,12 @@ export function exerciseTitle(
   return `${name} ${label(mode === 'isometric' ? 'Isometric' : 'Reps')} ${label(legs === 'unipodal' ? 'Unipodal' : 'Bilateral')}`
 }
 
+/** Epley estimate: weight × (1 + reps / 30). Null when the set has no load or no reps. */
+export function epley1rm(weightKg: number, reps: number | null): number | null {
+  if (!reps || reps <= 0 || weightKg <= 0) return null
+  return Math.round(weightKg * (1 + reps / 30) * 10) / 10
+}
+
 /** Sets, reps and kilogram volume of the exercises logged on a strength session. */
 export function strengthLoad(exercises: StrengthSessionExercise[]): { sets: number; reps: number; volumeKg: number } {
   let sets = 0
@@ -81,6 +87,7 @@ function setRow(exercise: StrengthSessionExercise, set: StrengthLoggedSet, index
     startSec: 0,
     rir: set.rir,
     exerciseId: exercise.exerciseId,
+    ...(set.note ? { note: set.note } : {}),
   }
 }
 
@@ -156,6 +163,7 @@ function loggedFrom(set: StrengthSet): StrengthLoggedSet {
     durationSec: set.durationSec > 0 ? set.durationSec : null,
     weightKg: set.weightKg ?? 0,
     rir: set.rir ?? null,
+    ...(set.note ? { note: set.note } : {}),
   }
 }
 
@@ -234,4 +242,16 @@ export function lastDone(
   const sets = (best.metrics?.strength?.sets ?? []).filter((set) => set.kind === 'active' && set.exerciseId === exerciseId).map(loggedFrom)
   const day = localDayKey(best.date)
   return sets.length ? { date: day ?? best.date, sets } : null
+}
+
+/** First set when an exercise is added: last set of the previous session, or the blank default. RIR stays empty until the athlete gives it. */
+export function firstSetFromLast(
+  mode: 'reps' | 'isometric',
+  previous: StrengthLoggedSet[] | null | undefined,
+): StrengthLoggedSet {
+  const last = previous?.[previous.length - 1]
+  if (!last) return mode === 'isometric' ? { reps: null, durationSec: 30, weightKg: 0, rir: null } : { reps: 8, durationSec: null, weightKg: 0, rir: null }
+  return mode === 'isometric'
+    ? { reps: null, durationSec: last.durationSec && last.durationSec > 0 ? last.durationSec : 30, weightKg: last.weightKg, rir: null }
+    : { reps: last.reps && last.reps > 0 ? last.reps : 8, durationSec: null, weightKg: last.weightKg, rir: null }
 }

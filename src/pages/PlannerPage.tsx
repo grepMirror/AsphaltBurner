@@ -1,19 +1,21 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
-import { PAGE_INNER, PAGE_TOOLS } from '../components/layout'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
+import { PAGE_INNER } from '../components/layout'
+import { BTN_PRIMARY } from '../components/ui'
 import { SkyPillSubtabs } from '../components/SkyPillSubtabs'
 import { ContextMenu, menuPoint } from '../components/ContextMenu'
-import { PlanPicker } from '../components/PlanPicker'
+import { PlanForm, PlanPicker } from '../components/PlanPicker'
 import { PlanStats } from '../components/PlanStats'
 import { BlockTypesModal } from '../components/WeekTags'
 import { addKind, clearPlanTags, kindLabel, kindsOf, loadBlocks, removeKind, runOf, saveBlocks, tagWeeks, tagsOf, weeksBetween, type BlockBook, type BlockKind } from '../lib/blocks'
-import { SessionEditor, SessionViewer, TAG_PALETTE, WorkoutStrip } from '../components/PlanSession'
+import { LoadChange } from '../components/SessionLoad'
+import { SessionEditor, SessionViewer, WorkoutStrip } from '../components/PlanSession'
 import { StrengthActivityView } from '../components/StrengthSession'
 import { SportIcon } from '../components/SportIcon'
 import { SessionView } from '../components/SessionView'
 import { useActivities } from '../lib/activities'
 import { isoWeekNumber, localDayKey, rangeLabel } from '../lib/calendar'
 import { formatDistance, formatDuration } from '../lib/format'
-import { fmtDate, monthName, num, plural, useT, weekdayName } from '../lib/i18n'
+import { fmtDate, num, plural, useT, weekdayName } from '../lib/i18n'
 import { defaultDoneDay, strengthActivity, strengthLoad } from '../lib/strengthLog'
 import { Modal } from '../components/Modal'
 import { zoneCutBpm, type HrMethod, type ZoneEdges } from '../lib/intensity'
@@ -30,15 +32,14 @@ import {
   tagLabel,
   totalsText,
   type SessionTag,
-  weekFacts,
   weekOf,
   weekRuns,
   zone1Pace,
   type PlannedSession,
-  type WeekFacts,
 } from '../lib/plan'
 import { buildSpeedProfile, estimatePaceZones } from '../lib/speed'
-import { formatDayInput, parseDay, startOfWeek } from '../lib/period'
+import { loadChange, loadKm, loadSec, planSpan, weekLoads, type WeekLoad } from '../lib/weekLoad'
+import { parseDay } from '../lib/period'
 import { activePlan, addPlan, loadBook, raceText, removePlan, saveBook, selectPlan, updatePlan, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
 import type { Activity } from '../types'
 
@@ -75,24 +76,13 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
   const [sessionsOfAll, setSessionsOfAll] = useState(() => loadPlan(profileId))
   const [week, setWeek] = useState(() => weekOf(new Date()))
   const [slide, setSlide] = useState<'next' | 'prev' | null>(null)
-  const [shown, setShown] = useState(() => {
-    const monday = parseDay(weekOf(new Date()))
-    return { year: monday.getFullYear(), month: monday.getMonth() }
-  })
-  const [calendarOpen, setCalendarOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  /** Closed by default: the sessions of the week are what the page is for. */
+  const [timelineOpen, setTimelineOpen] = useState(false)
   const [open, setOpen] = useState<Open | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [blocks, setBlocks] = useState(() => loadBlocks(profileId))
   const [typesFor, setTypesFor] = useState<string[] | null>(null)
-
-  useEffect(() => {
-    if (!calendarOpen) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCalendarOpen(false)
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [calendarOpen])
 
   const pace = useMemo(() => {
     if (!ready) return null
@@ -111,6 +101,26 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
   // Every tab reads the active plan. The other plans' sessions are kept untouched in storage.
   const info = activePlan(book)
   const plan = useMemo(() => sessionsOfAll.filter((session) => session.planId === info.id), [sessionsOfAll, info.id])
+  // Same count as the load of the session editor, so both pages always show the same week.
+  const weekLoad = useMemo(
+    () => weekLoads({ plan, activities, week, currentWeek: weekOf(new Date()), kmh, zones: { maxHr, restHr, method, split } }, 2),
+    [plan, activities, week, kmh, maxHr, restHr, method, split],
+  )
+  // Block tags of the active plan. A week without an entry has no tag.
+  const tags = tagsOf(blocks, info.id)
+  const raceWeek = info.raceDate ? weekOf(parseDay(info.raceDate)) : null
+  /** Sport of the sessions of each week, for the weeks that have no km. */
+  const weekSports = useMemo(() => {
+    const sports = new Map<string, PlannedSession['sport']>()
+    for (const session of plan) if (session.status !== 'cancelled' && sports.get(session.week) !== 'run') sports.set(session.week, session.sport)
+    return sports
+  }, [plan])
+  const marks = [...weekSports.keys(), ...Object.keys(tags), ...(raceWeek ? [raceWeek] : [])]
+  const { first, last } = planSpan(marks, weekOf(new Date()), week)
+  const planLoads = useMemo(
+    () => weekLoads({ plan, activities, week: last, currentWeek: weekOf(new Date()), kmh, zones: { maxHr, restHr, method, split } }, weeksBetween(first, last).length),
+    [plan, activities, first, last, kmh, maxHr, restHr, method, split],
+  )
   const commit = (next: PlannedSession[]) =>
     setSessionsOfAll(savePlan(profileId, [...sessionsOfAll.filter((session) => session.planId !== info.id), ...next.map((session) => ({ ...session, planId: info.id }))]))
   const changeBook = (next: PlanBook) => setBook(saveBook(profileId, next))
@@ -133,9 +143,6 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
     setDetailId(null)
   }
 
-  // Block tags of the active plan. A week without an entry has no tag.
-  const tags = tagsOf(blocks, info.id)
-  const raceWeek = info.raceDate ? weekOf(parseDay(info.raceDate)) : null
   const changeBlocks = (next: BlockBook) => setBlocks(saveBlocks(profileId, next))
   const tagState: Tagging = {
     tags,
@@ -151,13 +158,9 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
   /** A run with no session becomes a completed EF session of its week, linked to the run. */
   const logAsEf = (run: Activity) =>
     upsert({ ...newSession(week, 'ef', info.id), blocks: simpleBlocks(Math.max(60, Math.round(run.movingSec / 60) * 60)), status: 'done', activityId: run.id })
-  const goWeek = (next: string, slide: boolean | 'next' | 'prev' | null = true) => {
-    const follow = slide !== false
-    setSlide(slide === 'next' || slide === 'prev' ? slide : null)
+  const goWeek = (next: string, slide: 'next' | 'prev' | null = null) => {
+    setSlide(slide)
     setWeek(next)
-    if (!follow) return
-    const monday = parseDay(next)
-    setShown({ year: monday.getFullYear(), month: monday.getMonth() })
   }
   const weekTouch = useRef<{ x: number; y: number } | null>(null)
   const onWeekTouchStart = (event: ReactTouchEvent) => {
@@ -174,10 +177,6 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
     if (Math.abs(dx) < WEEK_SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return
     // Swiping left brings the next week, swiping right the previous one.
     goWeek(shiftWeek(week, dx < 0 ? 1 : -1), dx < 0 ? 'next' : 'prev')
-  }
-  const shiftMonth = (delta: number) => {
-    const date = new Date(shown.year, shown.month + delta, 1)
-    setShown({ year: date.getFullYear(), month: date.getMonth() })
   }
 
   if (!ready) return <p className="calendar-page px-10 py-10 text-sm text-slate-400">{t('Loading saved sessions…')}</p>
@@ -201,6 +200,7 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
           plan={plan}
           pace={pace}
           activities={byId}
+          zones={{ maxHr, restHr, method, split }}
           onBack={() => setOpen(null)}
           onSave={(session) => {
             if (session.sport === 'strength' && session.status === 'done' && session.activityId) {
@@ -256,12 +256,21 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
   const sessions = plan.filter((session) => session.week === week)
   const linked = new Set(plan.map((session) => session.activityId).filter((id): id is string => id !== null))
   const free = weekRuns(activities, week).filter((run) => !linked.has(run.id))
-  const facts = weekFacts(plan, week, kmh, activities)
+  const counted = sessions.filter((session) => session.status !== 'cancelled')
 
-  const pickWeek = (next: string) => {
-    goWeek(next, false)
-    setCalendarOpen(false)
-  }
+  const timeline = (
+    <PlanTimeline
+      week={week}
+      loads={planLoads}
+      sports={weekSports}
+      empty={marks.length === 0}
+      open={timelineOpen}
+      onToggle={() => setTimelineOpen((value) => !value)}
+      tagging={tagState}
+      onWeek={goWeek}
+      onCreate={() => setCreating(true)}
+    />
+  )
 
   return (
     <Frame>
@@ -270,7 +279,6 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
           pane={pane}
           onPane={setPane}
           info={info}
-          phase={tags[week] ? tagState.kinds.find((kind) => kind.id === tags[week]) ?? null : null}
           picker={
             <PlanPicker
               book={book}
@@ -285,14 +293,8 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
         {pane === 'stats' ? (
           <PlanStats plan={plan} kmh={kmh} byId={byId} tags={tags} kinds={tagState.kinds} raceWeek={raceWeek} />
         ) : (
-          <div className="flex items-start gap-6 lg:gap-8">
-            <aside className="sticky top-16 hidden w-[340px] shrink-0 lg:block">
-              <div className="space-y-5 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sky-sm">
-                <MonthList year={shown.year} month={shown.month} week={week} plan={plan} tagging={tagState} onMonth={shiftMonth} onWeek={pickWeek} />
-              </div>
-            </aside>
-            <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            <PhoneWeekFacts week={week} km={dailyKm(activities, week)} facts={facts} />
+          <div className="flex min-w-0 flex-col gap-4">
+            {timeline}
             <section
               onTouchStart={onWeekTouchStart}
               onTouchEnd={onWeekTouchEnd}
@@ -302,25 +304,17 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
               className="touch-pan-y rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sky-sm sm:p-6"
             >
               <div key={week} className={`flex flex-col gap-5 sm:gap-6 ${slide ? `cal-slide-${slide}` : ''}`}>
-              <WeekHeader week={week} km={dailyKm(activities, week)} facts={facts} onWeek={goWeek} onOpenCalendar={() => setCalendarOpen(true)} />
-              <div className="hidden flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-1 sm:flex">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">{t('Week sessions')}</h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {facts.count === 0
-                      ? free.length === 0
-                        ? t('Nothing planned')
-                        : plural(free.length, '{count} run this week', '{count} runs this week')
-                      : t('{done} of {count} completed', { done: facts.done, count: facts.count })}
-                  </p>
-                </div>
-                {facts.count > 0 ? (
-                  <span className="rounded-full border border-emerald-200/70 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                    {t('{percent}% complete', { percent: Math.round((facts.done / facts.count) * 100) })}
-                  </span>
-                ) : null}
-              </div>
-              <WeekKpis facts={facts} />
+              <WeekHeader
+                week={week}
+                km={dailyKm(activities, week)}
+                load={weekLoad[1]}
+                change={loadChange(weekLoad[1], weekLoad[0])}
+                elevationM={weekRuns(activities, week).reduce((sum, run) => sum + Math.max(0, run.elevationM), 0)}
+                done={counted.filter((session) => session.status === 'done').length}
+                count={counted.length}
+                onWeek={goWeek}
+              />
+              <div className="flex flex-col gap-3">
               <WeekSessionList
                 sessions={sessions}
                 kmh={kmh}
@@ -346,53 +340,56 @@ export function PlannerPage({ profileId, maxHr, restHr, method, split }: { profi
                   let cursor = 0
                   commit(plan.map((item) => (item.week === week ? next[cursor++] : item)))
                 }}
-              >
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => setOpen({ mode: 'edit', session: newSession(week, 'ef', info.id), isNew: true })}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-200 bg-canvas/80 py-3.5 text-xs font-bold text-sky-700 transition-all hover:border-sky-400 hover:bg-sky-50"
-                  >
-                    <span className="text-base leading-none">+</span> {t('Add session')}
-                  </button>
-                </li>
-              </WeekSessionList>
-              <ul className="flex flex-col gap-3">
-                {free.map((run) => (
-                  <li key={run.id} className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <button type="button" onClick={() => setDetailId(run.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                      <span className="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-extrabold uppercase text-slate-600">{dayName(run.date)}</span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-bold text-slate-800">{t('Unlinked run: {name}', { name: run.name })}</span>
-                        <span className="text-[11px] text-slate-500">
-                          {formatDistance(run.distanceM)} · {formatDuration(run.movingSec)}
+              />
+              {free.length > 0 ? (
+                <ul className="flex flex-col gap-3">
+                  {free.map((run) => (
+                    <li key={run.id} className="flex items-center gap-3 rounded-2xl border-l-4 border-l-slate-300 bg-slate-50 pr-3.5">
+                      <button type="button" onClick={() => setDetailId(run.id)} className="min-w-0 flex-1 rounded-2xl p-3.5 text-left">
+                        <span className="block truncate text-sm font-bold text-slate-900">{run.name}</span>
+                        <span className="mt-1 block truncate text-xs tabular-nums text-slate-500">
+                          {dayName(run.date)} · {formatDistance(run.distanceM)} · {formatDuration(run.movingSec)} · {t('Not planned')}
                         </span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      title={t('Log this run as a completed EF session')}
-                      aria-label={t('Log {name} as an EF session', { name: run.name })}
-                      onClick={() => logAsEf(run)}
-                      className="self-start rounded-full bg-sky-100 px-3.5 py-1.5 text-xs font-bold text-sky-800 transition-all hover:bg-sky-200 sm:self-auto"
-                    >
-                      {t('Link as EF')}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      </button>
+                      <button
+                        type="button"
+                        title={t('Log this run as a completed EF session')}
+                        aria-label={t('Log {name} as an EF session', { name: run.name })}
+                        onClick={() => logAsEf(run)}
+                        className="shrink-0 rounded-full bg-sky-100 px-3.5 py-1.5 text-xs font-bold text-sky-800 transition-colors hover:bg-sky-200"
+                      >
+                        <span className="sm:hidden lg:inline xl:hidden">+ EF</span>
+                        <span className="hidden sm:inline lg:hidden xl:inline">{t('Link as EF')}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setOpen({ mode: 'edit', session: newSession(week, 'ef', info.id), isNew: true })}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-sky-200 bg-canvas/80 py-3.5 text-xs font-bold text-sky-700 transition-colors hover:border-sky-400 hover:bg-sky-50"
+              >
+                <span className="text-base leading-none">+</span> {t('Add session')}
+              </button>
+              </div>
               </div>
             </section>
-            </div>
           </div>
         )}
       </div>
-      {calendarOpen && pane === 'week' ? (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-4 sm:items-center lg:hidden" onClick={() => setCalendarOpen(false)}>
-          <div role="dialog" aria-label={t('Calendar')} className="max-h-[80vh] w-full max-w-sm overflow-y-auto rounded-[22px] border border-slate-200 bg-white p-4" onClick={(event) => event.stopPropagation()}>
-            <MonthList year={shown.year} month={shown.month} week={week} plan={plan} tagging={tagState} onMonth={shiftMonth} onWeek={pickWeek} />
-          </div>
-        </div>
+      {creating ? (
+        <PlanForm
+          plan={null}
+          canDelete={false}
+          sessions={0}
+          onClose={() => setCreating(false)}
+          onSave={(draft) => {
+            createPlan(draft)
+            setCreating(false)
+          }}
+          onDelete={() => setCreating(false)}
+        />
       ) : null}
       {typesFor ? (
         <BlockTypesModal
@@ -429,247 +426,129 @@ function Frame({ children }: { children: ReactNode }) {
   )
 }
 
-function Panes({
-  pane,
-  onPane,
-  info,
-  phase,
-  picker,
-}: {
-  pane: Pane
-  onPane: (pane: Pane) => void
-  info: PlanInfo
-  phase: BlockKind | null
-  picker: ReactNode
-}) {
+function Panes({ pane, onPane, info, picker }: { pane: Pane; onPane: (pane: Pane) => void; info: PlanInfo; picker: ReactNode }) {
   const t = useT()
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <PlanHeading info={info} />
-        <div className="shrink-0 self-start sm:self-center">{picker}</div>
-      </div>
-      <div className={`${PAGE_TOOLS} !mb-0`}>
-        <SkyPillSubtabs
-          label={t('Planner')}
-          value={pane}
-          onChange={onPane}
-          options={[
-            { id: 'week', label: t('Plan') },
-            { id: 'stats', label: t('Stats') },
-          ]}
-        />
-        {phase ? (
-          <span className="hidden items-center gap-1.5 text-[11px] font-semibold text-slate-500 sm:inline-flex">
-            <span className="h-2 w-2 rounded-full bg-sky-500" aria-hidden />
-            {t('Block · {name}', { name: kindLabel(phase) })}
-          </span>
-        ) : null}
-      </div>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <PlanHeading info={info} picker={picker} />
+      <SkyPillSubtabs
+        label={t('Planner')}
+        value={pane}
+        onChange={onPane}
+        options={[
+          { id: 'week', label: t('Plan') },
+          { id: 'stats', label: t('Stats') },
+        ]}
+      />
     </div>
   )
 }
 
-/** Active plan hero — shared above Plan/Stats subtabs. */
-function PlanHeading({ info }: { info: PlanInfo }) {
+/** The plan: its name, which opens the list of plans, and what it aims for. */
+function PlanHeading({ info, picker }: { info: PlanInfo; picker: ReactNode }) {
   const t = useT()
   const race = raceText(info.raceDate)
-  const meta = [
-    info.raceDate ? (
-      <span key="race" className="font-semibold text-sky-700">
-        {t('Run {date}', { date: fmtDate(parseDay(info.raceDate), { day: 'numeric', month: 'short', year: 'numeric' }) })}
-      </span>
-    ) : null,
-    info.goal ? <span key="goal">{t('Goal: {goal}', { goal: info.goal })}</span> : null,
-    info.objective ? <span key="note">{info.objective}</span> : null,
-  ].filter(Boolean)
   return (
-    <header className="min-w-0">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{info.name}</h1>
+    <header className="min-w-0 flex-[1_1_18rem]">
+      <div className="flex flex-nowrap items-center gap-2.5">
+        {picker}
         {race ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
-            <SunIcon />
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-200/90 bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
+            <SportIcon sport="run" className="h-3.5 w-3.5" />
             {race}
           </span>
         ) : null}
       </div>
-      {meta.length > 0 ? (
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 sm:text-sm">
-          {meta.map((part, index) => (
-            <span key={index} className="inline-flex items-center gap-2">
-              {index > 0 ? <span className="text-slate-300">•</span> : null}
-              {part}
-            </span>
-          ))}
-        </p>
-      ) : null}
+      {/* The note stays in the plan form: the timeline below already shows the blocks. */}
+      {info.goal ? <p className="mt-1 text-sm text-slate-500">{t('Goal: {goal}', { goal: info.goal })}</p> : null}
     </header>
   )
 }
 
+/** The week in two lines: where you are, and what it adds up to. The day bars show its rhythm. */
 function WeekHeader({
   week,
   km,
-  facts,
+  load,
+  change,
+  elevationM,
+  done,
+  count,
   onWeek,
-  onOpenCalendar,
 }: {
   week: string
   km: number[]
-  facts: WeekFacts
-  onWeek: (week: string, slide?: boolean | 'next' | 'prev' | null) => void
-  onOpenCalendar: () => void
+  load: WeekLoad
+  change: number | null
+  elevationM: number
+  done: number
+  count: number
+  onWeek: (week: string, slide?: 'next' | 'prev' | null) => void
 }) {
   const t = useT()
   const current = weekOf(new Date())
-  const monday = parseDay(week)
-  const sunday = parseDay(shiftWeek(week, 1))
-  sunday.setDate(sunday.getDate() - 1)
   const todayIndex = week === current ? (new Date().getDay() + 6) % 7 : -1
-  const pct = facts.delta == null ? null : Math.round(facts.delta * 100)
+  const distance = loadKm(load)
+  const seconds = loadSec(load)
+  const about = load.plannedSec > 0 || load.unknown ? '≈ ' : ''
+  const arrow = 'cal-btn grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white p-0 text-slate-700'
   return (
-    <div>
-      <div className="flex items-center justify-between gap-2 sm:hidden">
-        <div className="flex min-w-0 items-center">
-          <h2 className="whitespace-nowrap font-display text-lg font-extrabold leading-none tracking-tight text-slate-900">{rangeLabel(monday, sunday)}</h2>
-          <CalendarButton onClick={onOpenCalendar} bare />
-        </div>
-        <WeekSwitcher week={week} onWeek={onWeek} compact />
-      </div>
-      <div className="hidden sm:flex sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 font-mono text-xs font-bold text-sky-600">
-              {monday.getFullYear()} · {t('W{n}', { n: isoWeekNumber(monday) })}
-            </span>
-            {pct != null && pct !== 0 ? (
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${pct > 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'}`}>
-                {`${pct > 0 ? '+' : ''}${pct}%`} {facts.deltaOf === 'time' ? t('Time vs last wk') : t('Vs last week')}
-              </span>
-            ) : null}
+    <header className="border-b border-slate-100 pb-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {/* The arrows come first: they stay put while the length of the date changes. */}
+          <div role="group" aria-label={t('Change week')} className="flex shrink-0 gap-1">
+            <button type="button" className={arrow} onClick={() => onWeek(shiftWeek(week, -1), 'prev')} aria-label={t('Previous week')}>
+              <Chevron left />
+            </button>
+            <button type="button" className={arrow} onClick={() => onWeek(shiftWeek(week, 1), 'next')} aria-label={t('Next week')}>
+              <Chevron />
+            </button>
           </div>
-          <h2 className="mt-1 font-display text-3xl font-extrabold tracking-tight text-slate-900">{rangeLabel(monday, sunday)}</h2>
+          <h2 className="whitespace-nowrap font-display text-xl font-extrabold leading-none tracking-tight text-slate-900 sm:text-2xl">{weekRange(week)}</h2>
+          <span className="hidden text-sm font-medium text-slate-400 sm:inline">{t('W{n}', { n: isoWeekNumber(parseDay(week)) })}</span>
+          {week === current ? null : (
+            <button type="button" onClick={() => onWeek(current, null)} className="rounded-full px-2 py-1 text-xs font-semibold text-sky-700 transition-colors hover:bg-sky-50">
+              {t('Today')}
+            </button>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-4">
-          <WeekBars km={km} todayIndex={todayIndex} />
-          <CalendarButton onClick={onOpenCalendar} />
-          <WeekSwitcher week={week} onWeek={onWeek} />
-        </div>
+      <div className="mt-3 flex items-end justify-between gap-4">
+        <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5 text-sm tabular-nums text-slate-600">
+          {distance > 0 ? (
+            <span className="font-display text-lg font-bold leading-none text-slate-900">
+              {about}
+              {formatDistance(distance * 1000)}
+            </span>
+          ) : null}
+          {seconds > 0 ? <span>{formatDuration(seconds)}</span> : null}
+          {elevationM >= 1 ? <span>{t('{meters} m climb', { meters: num(Math.round(elevationM)) })}</span> : null}
+          {count > 0 ? <span>{t('{done} of {count} done', { done, count })}</span> : seconds > 0 ? null : <span>{t('Nothing planned')}</span>}
+          {change === null ? null : <LoadChange value={change} />}
+        </p>
+        {/* Only runs fill the bars, so a week without one has nothing to show. */}
+        {km.some((value) => value > 0) ? <WeekBars km={km} todayIndex={todayIndex} /> : null}
       </div>
-    </div>
+    </header>
   )
 }
 
-function WeekSwitcher({ week, onWeek, compact = false }: { week: string; onWeek: (week: string, slide?: 'next' | 'prev' | null) => void; compact?: boolean }) {
-  const t = useT()
-  const current = weekOf(new Date())
-  const side = compact ? 'h-8 w-8' : 'h-9 w-9 sm:h-11 sm:w-11'
-  const mid = compact ? 'h-8 px-2 text-xs' : 'h-9 px-2.5 text-sm sm:h-11 sm:px-5'
-  return (
-    <div role="group" aria-label={t('Change week')} className="flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-50 p-0.5">
-      <button type="button" className={`cal-btn grid place-items-center rounded-full p-0 text-slate-700 ${side}`} onClick={() => onWeek(shiftWeek(week, -1), 'prev')} aria-label={t('Previous week')}>
-        <Chevron left />
-      </button>
-      <button type="button" className={`cal-btn rounded-full font-semibold text-slate-700 ${mid}`} onClick={() => onWeek(current, null)}>
-        {t('Today')}
-      </button>
-      <button type="button" className={`cal-btn grid place-items-center rounded-full p-0 text-slate-700 ${side}`} onClick={() => onWeek(shiftWeek(week, 1), 'next')} aria-label={t('Next week')}>
-        <Chevron />
-      </button>
-    </div>
-  )
-}
-
-function CalendarButton({ onClick, bare = false }: { onClick: () => void; bare?: boolean }) {
-  const t = useT()
-  return (
-    <button
-      type="button"
-      aria-label={t('Open calendar')}
-      onClick={onClick}
-      className={
-        bare
-          ? 'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:text-sky-600 lg:hidden'
-          : 'grid h-9 w-9 place-items-center rounded-xl border border-slate-200/70 bg-slate-50 text-slate-600 hover:bg-sky-50 hover:text-sky-600 lg:hidden'
-      }
-    >
-      <CalendarIcon />
-    </button>
-  )
-}
-
-/** Phone-only week figures, sitting above the session card. */
-function PhoneWeekFacts({ week, km, facts }: { week: string; km: number[]; facts: WeekFacts }) {
-  const t = useT()
-  const monday = parseDay(week)
-  const todayIndex = week === weekOf(new Date()) ? (new Date().getDay() + 6) % 7 : -1
-  const pct = facts.delta == null ? null : Math.round(facts.delta * 100)
-  const distance = facts.meters == null ? null : `${facts.estimated ? '≈ ' : ''}${formatDistance(facts.meters)}`
-  const time = facts.seconds == null ? null : formatDuration(facts.seconds)
-  const parts: { key: string; text: string; className: string }[] = []
-  if (facts.count > 0) parts.push({ key: 'done', text: `${facts.done}/${facts.count}`, className: 'font-bold text-slate-900' })
-  if (distance) parts.push({ key: 'km', text: distance, className: 'text-slate-600' })
-  if (time) parts.push({ key: 'time', text: time, className: 'text-slate-600' })
-  if (pct != null && pct !== 0) parts.push({ key: 'pct', text: `${pct > 0 ? '+' : ''}${pct}%`, className: pct > 0 ? 'font-bold text-emerald-600' : 'font-bold text-rose-600' })
-  parts.push({ key: 'week', text: t('W{n}', { n: isoWeekNumber(monday) }), className: 'font-mono font-bold text-sky-600' })
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2 shadow-sky-sm sm:hidden">
-      <p className="min-w-0 flex-1 truncate text-[11px] font-medium">
-        {parts.map((part, index) => (
-          <span key={part.key}>
-            {index > 0 ? <span className="text-slate-300"> · </span> : null}
-            <span className={part.className}>{part.text}</span>
-          </span>
-        ))}
-      </p>
-      <WeekBars km={km} todayIndex={todayIndex} compact />
-    </div>
-  )
-}
-
-function WeekBars({ km, todayIndex, compact = false }: { km: number[]; todayIndex: number; compact?: boolean }) {
+/** Km run on each day of the week. */
+function WeekBars({ km, todayIndex }: { km: number[]; todayIndex: number }) {
   const t = useT()
   const max = Math.max(...km, 1)
   const total = km.reduce((sum, value) => sum + value, 0)
-  const cap = compact ? 16 : 32
-  const floor = compact ? 3 : 6
   return (
-    <div className={compact ? 'flex items-end gap-1' : 'flex items-end gap-1.5 rounded-2xl border border-sky-100 bg-canvas px-3.5 py-2.5'}>
+    <div className="flex shrink-0 items-end gap-1.5 sm:gap-2">
       <span className="sr-only">{t('{km} km run this week', { km: num(total, 1) })}</span>
       {km.map((value, index) => (
-        <div key={index} className="flex flex-col items-center gap-0.5" aria-hidden>
+        <div key={index} className="flex w-2.5 flex-col items-center gap-1" aria-hidden title={value > 0 ? formatDistance(value * 1000) : undefined}>
           <span
-            className={`${compact ? 'w-1.5' : 'w-2'} rounded-full`}
-            style={{
-              height: value > 0 ? `${Math.max(floor, (value / max) * cap)}px` : `${floor}px`,
-              background: value > 0 ? (index === todayIndex ? '#0EA5E9' : '#38BDF8') : '#E2E8F0',
-            }}
+            className="w-2 rounded-full"
+            style={{ height: value > 0 ? `${Math.max(8, (value / max) * 36)}px` : '4px', background: value > 0 ? (index === todayIndex ? '#0EA5E9' : '#38BDF8') : '#E2E8F0' }}
           />
-          <span className={`font-bold ${compact ? 'text-[8px]' : 'text-[9px]'} ${index === todayIndex ? 'text-slate-700' : 'text-slate-400'}`}>{dayLetter(index)}</span>
+          <span className={`text-[10px] font-semibold leading-none ${index === todayIndex ? 'text-slate-900' : 'text-slate-400'}`}>{dayLetter(index)}</span>
         </div>
       ))}
-    </div>
-  )
-}
-
-function WeekKpis({ facts }: { facts: WeekFacts }) {
-  const t = useT()
-  return (
-    <dl className="hidden flex-wrap items-baseline gap-x-5 gap-y-2 border-t border-slate-100 pt-1 sm:flex">
-      <Kpi label={t('Distance')} value={facts.meters == null ? '—' : `${facts.estimated ? '≈ ' : ''}${formatDistance(facts.meters)}`} />
-      <Kpi label={t('Time')} value={facts.seconds == null ? '—' : formatDuration(facts.seconds)} />
-      <Kpi label={t('Elevation')} value={`${num(Math.round(facts.elevationM))}\u00a0m`} />
-      <Kpi label={t('Hard')} value={String(facts.hard)} />
-    </dl>
-  )
-}
-
-function Kpi({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">{label}</dt>
-      <dd className="font-display text-base font-extrabold tabular-nums text-slate-900">{value}</dd>
     </div>
   )
 }
@@ -733,7 +612,6 @@ function WeekSessionList({
   onRestore,
   onDetach,
   onReorder,
-  children,
 }: {
   sessions: PlannedSession[]
   kmh: number | null
@@ -748,7 +626,6 @@ function WeekSessionList({
   onDetach: (session: PlannedSession) => void
   /** `to` is the gap index in the week, before the row was removed. */
   onReorder: (id: string, to: number) => void
-  children: ReactNode
 }) {
   const listRef = useRef<HTMLUListElement>(null)
   const press = useRef<Press | null>(null)
@@ -829,7 +706,7 @@ function WeekSessionList({
   return (
     <ul
       ref={listRef}
-      className={`flex flex-col gap-3 ${drag ? 'touch-none' : 'touch-pan-y'}`}
+      className={`flex flex-col gap-3 empty:hidden ${drag ? 'touch-none' : 'touch-pan-y'}`}
       onPointerDown={begin}
       onPointerMove={move}
       onPointerUp={end}
@@ -860,7 +737,6 @@ function WeekSessionList({
         </Fragment>
       ))}
       {drag && drag.to === sessions.length ? <li aria-hidden className="h-1 rounded-full bg-sky-500" /> : null}
-      {children}
     </ul>
   )
 }
@@ -901,6 +777,8 @@ function SessionRow({
   const strength = session.sport === 'strength'
   const zone = strength ? STRENGTH_CARD : SESSION_CARD[session.tag]
   const totals = totalsText(session.blocks, session.tag, kmh)
+  // Once a run is linked, the card says what was run, not what was planned.
+  const figures = linked && !strength ? { time: formatDuration(linked.movingSec), distance: formatDistance(linked.distanceM) } : totals
   const load = strength ? strengthLoad(session.strength ?? []) : null
   const done = session.status === 'done'
   const cancelled = session.status === 'cancelled'
@@ -938,7 +816,7 @@ function SessionRow({
           <button type="button" data-open onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left">
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-2">
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wide ${cancelled ? 'line-through' : ''} ${zone.badge}`}>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${cancelled ? 'line-through' : ''} ${zone.badge}`}>
                   {strength ? (
                     <span className="inline-flex items-center gap-1">
                       <SportIcon sport="strength" className="h-3 w-3" />
@@ -948,16 +826,16 @@ function SessionRow({
                     tagLabel(session.tag)
                   )}
                 </span>
-                <span className={`text-sm font-extrabold transition-colors ${done ? 'text-slate-600 line-through decoration-emerald-400/80' : 'text-slate-900'}`}>
+                <span className="text-sm font-bold tabular-nums text-slate-900">
                   {strength
                     ? plural((session.strength ?? []).length, '{count} exercise', '{count} exercises', { count: (session.strength ?? []).length })
-                    : totals.time}
+                    : figures.time}
                 </span>
-                {strength && load ? <span className="text-xs font-medium text-slate-400">{t('{volume} kg', { volume: num(load.volumeKg, 1) })}</span> : null}
-                {!strength && totals.distance && totals.distance !== '—' ? <span className="text-xs font-medium text-slate-400">{totals.distance}</span> : null}
+                {strength && load && load.volumeKg > 0 ? <span className="text-xs font-medium tabular-nums text-slate-500">{t('{volume} kg', { volume: num(Math.round(load.volumeKg)) })}</span> : null}
+                {!strength && figures.distance !== '—' ? <span className="text-xs font-medium tabular-nums text-slate-500">{figures.distance}</span> : null}
                 {done ? <span className="text-[11px] font-semibold text-emerald-700">✓ {t('Completed')}</span> : null}
               </span>
-              {summary ? <span className="mt-1 block truncate font-mono text-[11px] text-slate-600">{summary}</span> : null}
+              {summary ? <span className="mt-1 block truncate text-xs text-slate-600">{summary}</span> : null}
             </span>
             {strength ? null : <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} small className="ml-auto hidden w-24 shrink-0 sm:flex" />}
           </button>
@@ -1117,29 +995,54 @@ function SessionRow({
 /** A block being stretched: the weeks it had, and the weeks it covers right now. */
 type Stretch = { kind: string; edge: 'start' | 'end'; run: string[]; weeks: string[] }
 
-function MonthList({
-  year,
-  month,
+/** Bar of a week that has no block type. */
+const NO_BLOCK = '#94A3B8'
+
+/**
+ * The plan from left to right, up to the race. Closed, it is one line: the block of the open week, and where that week is in the plan.
+ * Open, it shows the blocks as named bands, and under them the km of every week.
+ */
+function PlanTimeline({
   week,
-  plan,
+  loads,
+  sports,
+  empty,
+  open,
+  onToggle,
   tagging,
-  onMonth,
   onWeek,
+  onCreate,
 }: {
-  year: number
-  month: number
   week: string
-  plan: PlannedSession[]
+  /** Every week to list, in order. */
+  loads: WeekLoad[]
+  /** Sport of the sessions of each week, for the weeks that have no km. */
+  sports: ReadonlyMap<string, PlannedSession['sport']>
+  /** The plan has no session, no block and no race yet: only the last weeks are shown. */
+  empty: boolean
+  open: boolean
+  onToggle: () => void
   tagging: Tagging
-  onMonth: (delta: number) => void
   onWeek: (week: string) => void
+  onCreate: () => void
 }) {
-  const next = addMonth(year, month, 1)
+  const t = useT()
   const rootRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const detailsId = useId()
   const stretchRef = useRef<Stretch | null>(null)
   const [stretch, setStretch] = useState<Stretch | null>(null)
 
-  // While a block is stretched, the list shows the result before it is saved.
+  // Keeps the open week in sight when the plan is wider than the screen. Only the timeline scrolls, never the page.
+  useEffect(() => {
+    const list = listRef.current
+    const row = list?.querySelector<HTMLElement>(`[data-week="${week}"]`)
+    if (!list || !row) return
+    const [box, item] = [list.getBoundingClientRect(), row.getBoundingClientRect()]
+    if (item.left < box.left || item.right > box.right) list.scrollLeft += item.left - box.left - (box.width - item.width) / 2
+  }, [week, open])
+
+  // While a block is stretched, the timeline shows the result before it is saved.
   const tags = useMemo(() => {
     if (!stretch) return tagging.tags
     const shown = { ...tagging.tags }
@@ -1148,13 +1051,13 @@ function MonthList({
     return shown
   }, [stretch, tagging.tags])
 
-  // The week nearest to a height on the screen. The pointer is on the rail, not on a row, while stretching.
-  const weekAt = (y: number): string | null => {
+  // The week nearest to a point across the screen. The pointer is on the band, not on a week, while stretching.
+  const weekAt = (x: number): string | null => {
     let best: string | null = null
     let bestDistance = Infinity
     rootRef.current?.querySelectorAll<HTMLElement>('[data-week]').forEach((row) => {
       const box = row.getBoundingClientRect()
-      const distance = y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0
+      const distance = x < box.left ? box.left - x : x > box.right ? x - box.right : 0
       if (distance < bestDistance) {
         best = row.dataset.week ?? null
         bestDistance = distance
@@ -1173,7 +1076,7 @@ function MonthList({
   }
   const move = (event: ReactPointerEvent) => {
     const current = stretchRef.current
-    const found = weekAt(event.clientY)
+    const found = weekAt(event.clientX)
     if (!current || !found) return
     const first = current.run[0]
     const last = current.run[current.run.length - 1]
@@ -1193,164 +1096,206 @@ function MonthList({
     if (save && current.weeks.join() !== current.run.join()) tagging.onStretch(current.run, current.weeks, current.kind)
   }
 
-  const shared = { week, plan, tagging, tags, stretch, onBegin: begin, onWeek }
-  const t = useT()
+  // Consecutive weeks with the same block type share one band.
+  const groups: { kind: string | null; rows: WeekLoad[] }[] = []
+  for (const row of loads) {
+    const kind = tags[row.week] ?? null
+    const last = groups[groups.length - 1]
+    if (last && kind !== null && last.kind === kind) last.rows.push(row)
+    else groups.push({ kind, rows: [row] })
+  }
+  const kindById = new Map(tagging.kinds.map((kind) => [kind.id, kind]))
+  const max = Math.max(...loads.map(loadKm), 1)
+  const current = weekOf(new Date())
+  const phase = kindById.get(tags[week] ?? '') ?? null
+  const phaseWeeks = phase ? runOf(tags, week) : []
   return (
-    <div
+    <section
       ref={rootRef}
-      className={`flex flex-col gap-5 ${stretch ? 'cursor-ns-resize select-none' : ''}`}
+      aria-label={t('Weeks of the plan')}
+      className={`rounded-3xl border border-slate-200/80 bg-white shadow-sky-sm ${stretch ? 'cursor-ew-resize select-none' : ''}`}
       onPointerMove={stretch ? move : undefined}
       onPointerUp={stretch ? (event) => finish(event, true) : undefined}
       onPointerCancel={stretch ? (event) => finish(event, false) : undefined}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t('Block calendar')}</span>
-          <h3 className="font-display text-base font-bold text-slate-900">
-            {monthName(month, 'long')} — {monthName(next.month, 'long')}
-          </h3>
-        </div>
-        <div className="flex items-center gap-1">
-          <button type="button" aria-label={t('Previous month')} onClick={() => onMonth(-1)} className="grid h-8 w-8 place-items-center rounded-xl border border-slate-200/70 bg-slate-50 text-slate-600 transition-all hover:bg-sky-50 hover:text-sky-600">
-            <Chevron left />
-          </button>
-          <button type="button" aria-label={t('Next month')} onClick={() => onMonth(1)} className="grid h-8 w-8 place-items-center rounded-xl border border-slate-200/70 bg-slate-50 text-slate-600 transition-all hover:bg-sky-50 hover:text-sky-600">
-            <Chevron />
-          </button>
-        </div>
-      </div>
-      <MonthPlan year={year} month={month} {...shared} />
-      <MonthPlan year={next.year} month={next.month} {...shared} />
-    </div>
-  )
-}
-
-function MonthPlan({
-  year,
-  month,
-  week,
-  plan,
-  tagging,
-  tags,
-  stretch,
-  onBegin,
-  onWeek,
-}: {
-  year: number
-  month: number
-  week: string
-  plan: PlannedSession[]
-  tagging: Tagging
-  tags: Record<string, string>
-  stretch: Stretch | null
-  onBegin: (kind: string, edge: 'start' | 'end', run: string[], event: ReactPointerEvent) => void
-  onWeek: (week: string) => void
-}) {
-  const t = useT()
-  const title = monthName(month, 'long')
-  const rows = weeksInMonth(year, month).map((monday) => ({
-    monday,
-    kind: tags[monday] ?? null,
-    sessions: plan.filter((session) => session.week === monday && session.status !== 'cancelled'),
-  }))
-  // Consecutive weeks with the same block type share one rail.
-  const groups: { kind: string | null; rows: typeof rows }[] = []
-  for (const row of rows) {
-    const last = groups[groups.length - 1]
-    if (last && row.kind !== null && last.kind === row.kind) last.rows.push(row)
-    else groups.push({ kind: row.kind, rows: [row] })
-  }
-  const kindById = new Map(tagging.kinds.map((kind) => [kind.id, kind]))
-  return (
-    <section>
-      <h2 className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{title}</h2>
-      <div className="mt-3 flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        onClick={onToggle}
+        className="flex w-full items-center gap-3 rounded-3xl px-4 py-3 text-left text-sm transition-colors hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-500/40 sm:px-6"
+      >
+        {empty ? (
+          <span className="flex-1 text-slate-600">{t('Km run in the last weeks')}</span>
+        ) : (
+          <>
+            <span className="shrink-0 font-semibold text-slate-900">{phase ? kindLabel(phase) : t('No block')}</span>
+            {phase ? <span className="hidden shrink-0 tabular-nums text-slate-500 sm:inline">{t('week {n} of {count}', { n: phaseWeeks.indexOf(week) + 1, count: phaseWeeks.length })}</span> : null}
+            <MiniPlan loads={loads} week={week} raceWeek={tagging.raceWeek} colorOf={(item) => kindById.get(tags[item] ?? '')?.color ?? '#CBD5E1'} />
+          </>
+        )}
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`shrink-0 text-slate-400 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}>
+          <path d="M4.5 7.5 10 13l5.5-5.5" />
+        </svg>
+      </button>
+      <div id={detailsId} hidden={!open} className="px-3 pb-3 sm:px-5 sm:pb-4">
+      {empty ? null : <h3 className="mb-2 text-xs font-semibold text-slate-500">{t('Km per week')}</h3>}
+      <div ref={listRef} className="flex overflow-x-auto pb-1 [scrollbar-color:#CBD5E1_transparent] [scrollbar-width:thin] [@media(hover:none)]:[scrollbar-width:none]">
         {groups.map((group) => {
           const kind = group.kind ? (kindById.get(group.kind) ?? null) : null
-          const first = group.rows[0].monday
-          const last = group.rows[group.rows.length - 1].monday
+          const first = group.rows[0].week
           const run = kind ? runOf(tags, first) : []
           return (
-            <div key={first} className="group/week flex items-stretch gap-2">
+            // A block is as wide as its weeks, so every week keeps the same width.
+            <div key={first} style={{ flex: `${group.rows.length} 0 ${group.rows.length * WEEK_MIN_PX}px` }}>
               {kind ? (
-                <BlockRail
+                <BlockBand
                   kind={kind}
                   active={stretch !== null && stretch.kind === kind.id && stretch.weeks.includes(first)}
-                  // A block that goes on in the other month has no grip on that side.
-                  canStart={run[0] === first}
-                  canEnd={run[run.length - 1] === last}
                   weeks={run.length}
                   onOpen={() => tagging.onTag(run)}
                   onDelete={() => tagging.onClear(run)}
-                  onBegin={(edge, event) => onBegin(kind.id, edge, run, event)}
+                  onBegin={(edge, event) => begin(kind.id, edge, run, event)}
                 />
-              ) : (
-                <span className="grid w-5 shrink-0 place-items-center">
-                  <button
-                    type="button"
-                    aria-label={t('Add a block type to {week}', { week: weekRange(first) })}
-                    title={t('Add a block type')}
-                    onClick={() => tagging.onTag([first])}
-                    className="grid h-5 w-5 place-items-center rounded-md text-slate-400 opacity-0 transition-opacity hover:bg-sky-50 hover:text-slate-900 focus-visible:opacity-100 group-hover/week:opacity-100 [@media(hover:none)]:opacity-40"
-                  >
-                    <TagIcon />
-                  </button>
-                </span>
+              ) : empty ? null : (
+                <button
+                  type="button"
+                  aria-label={t('Add a block type to {week}', { week: weekRange(first) })}
+                  title={t('Add a block type')}
+                  onClick={() => tagging.onTag([first])}
+                  className="mx-0.5 grid h-7 w-[calc(100%-4px)] place-items-center rounded-lg border border-dashed border-slate-300 text-sm leading-none text-slate-500 transition-colors hover:border-sky-400 hover:bg-sky-50 hover:text-sky-700"
+                >
+                  +
+                </button>
               )}
-              <ul className="flex min-w-0 flex-1 flex-col gap-2">
-                {group.rows.map((row) => {
-                  const on = row.monday === week
-                  const done = row.sessions.filter((session) => session.status === 'done').length
-                  return (
-                    <li key={row.monday} data-week={row.monday}>
-                      <button type="button" onClick={() => onWeek(row.monday)} className="flex w-full items-center gap-3 text-left">
-                        <span className={`w-24 shrink-0 whitespace-nowrap text-xs leading-tight tabular-nums ${on ? 'font-extrabold text-sky-950' : 'font-semibold text-slate-700'}`}>
-                          {weekRange(row.monday)}
-                          {on && row.sessions.length > 0 ? (
-                            <span className="mt-0.5 block text-[10px] font-semibold text-sky-600">{t('Active week · {done}/{count}', { done, count: row.sessions.length })}</span>
-                          ) : null}
-                        </span>
-                        <span className={`flex min-h-10 flex-1 flex-wrap items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 transition-all ${on ? 'border-2 border-sky-400 bg-sky-50/90 shadow-sky-sm' : 'border-slate-200/70 bg-slate-50/80 hover:bg-sky-50/70'}`}>
-                          {row.sessions.map((session) =>
-                            session.sport === 'strength' ? (
-                              <span
-                                key={session.id}
-                                title={t('Strength')}
-                                className={`inline-flex items-center rounded-full px-2 py-0.5 ${STRENGTH_CARD.badge}`}
-                              >
-                                <SportIcon sport="strength" className="h-3 w-3" />
-                              </span>
-                            ) : (
-                              <span key={session.id} className="rounded-full px-2 py-0.5 text-[10px] font-bold" style={{ background: TAG_PALETTE[session.tag].badge, color: TAG_PALETTE[session.tag].text }}>
-                                {tagLabel(session.tag)}
-                              </span>
-                            ),
-                          )}
-                          {row.monday === tagging.raceWeek ? <span className="ml-auto rounded-full border border-sky-200 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-sky-700">{t('Run day')}</span> : null}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
+              <ul className="mt-1.5 flex">
+                {group.rows.map((row) => (
+                  <li key={row.week} data-week={row.week} className="min-w-0 flex-1">
+                    <WeekColumn
+                      row={row}
+                      on={row.week === week}
+                      current={row.week === current}
+                      race={row.week === tagging.raceWeek}
+                      // The month is written once, where it changes.
+                      month={row === loads[0] || parseDay(row.week).getDate() <= 7}
+                      max={max}
+                      color={kind?.color ?? NO_BLOCK}
+                      sport={sports.get(row.week) ?? null}
+                      onOpen={() => onWeek(row.week)}
+                    />
+                  </li>
+                ))}
               </ul>
             </div>
           )
         })}
       </div>
+      </div>
+      {empty ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-6">
+          <p className="text-sm text-slate-500">{t('Add a race date to see every week up to the race.')}</p>
+          <button type="button" onClick={onCreate} className={BTN_PRIMARY}>
+            {t('Create a plan')}
+          </button>
+        </div>
+      ) : null}
     </section>
   )
 }
 
+/** The whole plan as one thin line in the colors of its blocks. The open week stands out, and the flag is the race. */
+function MiniPlan({ loads, week, raceWeek, colorOf }: { loads: WeekLoad[]; week: string; raceWeek: string | null; colorOf: (week: string) => string }) {
+  return (
+    <span className="flex h-5 min-w-0 flex-1 items-center" aria-hidden="true">
+      {loads.map((row) => (
+        <Fragment key={row.week}>
+          <span className={`min-w-0 flex-1 ${row.week === week ? 'h-4 rounded-sm ring-2 ring-slate-900' : 'h-1.5'}`} style={{ background: colorOf(row.week) }} />
+          {row.week === raceWeek ? <span className="mx-0.5 shrink-0"><FlagIcon /></span> : null}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
+/** Narrowest week: the longest built-in block name still fits over a single one. */
+const WEEK_MIN_PX = 66
+const BAR_MAX_PX = 44
+
+/** One week: its km, the bar (run in full color, still to run lighter) and its Monday. */
+function WeekColumn({
+  row,
+  on,
+  current,
+  race,
+  month,
+  max,
+  color,
+  sport,
+  onOpen,
+}: {
+  row: WeekLoad
+  on: boolean
+  current: boolean
+  race: boolean
+  month: boolean
+  /** Km of the biggest week, which has the tallest bar. */
+  max: number
+  color: string
+  sport: PlannedSession['sport'] | null
+  onOpen: () => void
+}) {
+  const t = useT()
+  const km = loadKm(row)
+  const { easy, medium, hard, plain } = row.done
+  const done = km > 0 ? (easy + medium + hard + plain) / km : 0
+  const monday = parseDay(row.week)
+  const label = [weekRange(row.week), km > 0 ? `${num(Math.max(1, Math.round(km)))} km` : null, current ? t('This week') : null, race ? t('Run day') : null].filter(Boolean).join(', ')
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-current={on ? 'true' : undefined}
+      onClick={onOpen}
+      className={`flex w-full flex-col items-center rounded-xl pb-1.5 pt-1 text-xs tabular-nums transition-colors ${on ? 'bg-sky-50 ring-1 ring-inset ring-sky-400' : 'hover:bg-slate-50'}`}
+    >
+      <span className="flex flex-col items-center justify-end" style={{ height: BAR_MAX_PX + 20 }}>
+        {km > 0 ? (
+          <>
+            <span className="flex items-center gap-1 font-semibold leading-5 text-slate-700">
+              {race ? <FlagIcon /> : null}
+              {num(Math.max(1, Math.round(km)))}
+            </span>
+            <span className="flex w-7 flex-col overflow-hidden rounded-md" style={{ height: Math.max(3, (km / max) * BAR_MAX_PX) }}>
+              <span className="flex-1" style={{ background: color, opacity: 0.45 }} />
+              <span style={{ height: `${done * 100}%`, background: color }} />
+            </span>
+          </>
+        ) : race ? (
+          <FlagIcon />
+        ) : sport ? (
+          <span className={sport === 'strength' ? 'text-pink-400' : 'text-slate-400'}>
+            <SportIcon sport={sport} className="h-4 w-4" />
+          </span>
+        ) : (
+          <span className="h-0.5 w-7 rounded-full bg-slate-200" />
+        )}
+      </span>
+      <span className={`mt-1 whitespace-nowrap leading-4 ${current ? 'rounded-full bg-sky-600 px-1.5 font-semibold text-white' : on ? 'font-semibold text-slate-900' : 'text-slate-500'}`}>
+        {month ? fmtDate(monday, { day: 'numeric', month: 'short' }) : monday.getDate()}
+      </span>
+    </button>
+  )
+}
+
 /**
- * Rail of a block: the type name and a line, both in the type's color.
- * Hovering tints it and shows a grip at each end: drag a grip to stretch the block over more weeks, or to shrink it.
+ * Band of a block: its name in its color, over the weeks it covers.
+ * Hovering shows a grip at each end: drag a grip to stretch the block over more weeks, or to shrink it.
  * Clicking it opens the block type window for the whole block. Right-click (or a long press) offers to delete the tag of the whole block.
  */
-function BlockRail({
+function BlockBand({
   kind,
   active,
-  canStart,
-  canEnd,
   weeks,
   onOpen,
   onDelete,
@@ -1358,8 +1303,6 @@ function BlockRail({
 }: {
   kind: BlockKind
   active: boolean
-  canStart: boolean
-  canEnd: boolean
   /** Weeks the whole block covers. */
   weeks: number
   onOpen: () => void
@@ -1374,14 +1317,13 @@ function BlockRail({
       title={t('Drag to stretch the block')}
       onPointerDown={(event) => onBegin(edge, event)}
       style={{ touchAction: 'none' }}
-      className={`absolute -inset-x-1 z-10 flex h-4 cursor-ns-resize items-center justify-center transition-opacity ${edge === 'start' ? '-top-2' : '-bottom-2'} ${active ? 'opacity-100' : 'opacity-0 group-hover/rail:opacity-100 [@media(hover:none)]:opacity-70'}`}
+      className={`absolute inset-y-0 z-10 flex w-2.5 cursor-ew-resize items-center justify-center transition-opacity ${edge === 'start' ? 'left-0' : 'right-0'} ${active ? 'opacity-100' : 'opacity-0 group-hover/band:opacity-100 [@media(hover:none)]:opacity-60'}`}
     >
-      <span className="h-1 w-3.5 rounded-full" style={{ background: kind.color }} />
+      <span className="h-3.5 w-1 rounded-full" style={{ background: kind.color }} />
     </span>
   )
   return (
-    // Everything inside is absolute: the rail is exactly as tall as the weeks it covers, whatever the label length.
-    <div className="group/rail relative w-5 shrink-0">
+    <div className="group/band relative mx-0.5 h-7">
       <button
         type="button"
         aria-label={t('{name} block: change its type', { name })}
@@ -1391,18 +1333,13 @@ function BlockRail({
           event.preventDefault()
           setMenu(menuPoint(event, event.currentTarget))
         }}
-        className="absolute inset-0 overflow-hidden rounded-md outline-none focus-visible:ring-1 focus-visible:ring-sky-400/40"
+        className="h-full w-full truncate rounded-lg px-1 text-center text-[11px] font-semibold text-slate-900 outline-none transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-sky-500"
+        style={{ background: `${kind.color}4D` }}
       >
-        <span aria-hidden="true" className={`absolute inset-0 rounded-md transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover/rail:opacity-100'}`} style={{ background: `${kind.color}22` }} />
-        <span aria-hidden="true" className="absolute inset-y-0 right-0.5 w-0.5 rounded-full" style={{ background: kind.color }} />
-        <span className="absolute inset-y-0 left-0 right-1.5 flex items-center justify-center overflow-hidden py-1">
-          <span className="max-h-full rotate-180 overflow-hidden text-ellipsis whitespace-nowrap text-[9px] font-bold uppercase tracking-[0.08em] [writing-mode:vertical-rl]" style={{ color: kind.color }}>
-            {name}
-          </span>
-        </span>
+        {name}
       </button>
-      {canStart ? grip('start') : null}
-      {canEnd ? grip('end') : null}
+      {grip('start')}
+      {grip('end')}
       {menu ? (
         <ContextMenu
           x={menu.x}
@@ -1416,28 +1353,13 @@ function BlockRail({
   )
 }
 
-function TagIcon() {
+/** The race, at the end of the timeline. */
+function FlagIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 8.2V3.4a.9.9 0 0 1 .9-.9h4.8l5.3 5.3a.9.9 0 0 1 0 1.3l-4.5 4.5a.9.9 0 0 1-1.3 0L2.5 8.2Z" />
-      <circle cx="5.7" cy="5.7" r="0.9" />
+    <svg className="h-3.5 w-3.5 shrink-0 text-amber-600" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M3 1.5a.75.75 0 0 1 1.5 0V2h8a.6.6 0 0 1 .5.95L11.3 5.5 13 8.05a.6.6 0 0 1-.5.95h-8v5.5a.75.75 0 0 1-1.5 0v-13Z" />
     </svg>
   )
-}
-
-function addMonth(year: number, month: number, delta: number): { year: number; month: number } {
-  const date = new Date(year, month + delta, 1)
-  return { year: date.getFullYear(), month: date.getMonth() }
-}
-
-function weeksInMonth(year: number, month: number): string[] {
-  const start = startOfWeek(new Date(year, month, 1))
-  const end = startOfWeek(new Date(year, month + 1, 0))
-  const weeks: string[] = []
-  for (const cursor = new Date(start); cursor.getTime() <= end.getTime(); cursor.setDate(cursor.getDate() + 7)) {
-    if (cursor.getFullYear() === year && cursor.getMonth() === month) weeks.push(formatDayInput(cursor))
-  }
-  return weeks
 }
 
 function weekRange(week: string): string {
@@ -1445,24 +1367,6 @@ function weekRange(week: string): string {
   const sunday = new Date(monday)
   sunday.setDate(monday.getDate() + 6)
   return rangeLabel(monday, sunday)
-}
-
-function CalendarIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <rect x="2.5" y="3.5" width="13" height="12" rx="2" />
-      <path d="M2.5 7.5h13M6 2.5v2M12 2.5v2" />
-    </svg>
-  )
-}
-
-function SunIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-amber-600">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-    </svg>
-  )
 }
 
 function dayName(iso: string): string {

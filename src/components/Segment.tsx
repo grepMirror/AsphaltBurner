@@ -3,14 +3,16 @@ export function Segment<T extends string>({
   value,
   options,
   onChange,
+  className = '',
 }: {
   label: string
   value: T
   options: { id: T; label: string }[]
   onChange: (value: T) => void
+  className?: string
 }) {
   return (
-    <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label={label}>
+    <div className={`${className || 'flex'} rounded-lg border border-slate-200 bg-slate-50 p-0.5`} role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.id}

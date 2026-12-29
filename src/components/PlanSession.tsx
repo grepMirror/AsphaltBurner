@@ -1,28 +1,22 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { InfoChips, type InfoChip } from './InfoChips'
-import { Modal } from './Modal'
+import { SessionLoad } from './SessionLoad'
 import { SportIcon } from './SportIcon'
 import { formatDistance, formatDuration, formatPaceOrSpeed, formatWhen } from '../lib/format'
 import {
   SESSION_TAGS,
   blockTotals,
-  cloneBlocks,
   defaultBlocks,
   formatClock,
   formatSpan,
   isBlock,
   isHard,
   isSimple,
-  lastWeekMean,
   parseClock,
-  shiftWeek,
   simpleBlocks,
   step,
   stepLabel,
   tagLabel,
   totalsText,
-  weekFacts,
-  weekRuns,
   blocksSummary,
   type Block,
   type Measure,
@@ -33,10 +27,12 @@ import {
   type StepKind,
   type ZonePace,
 } from '../lib/plan'
-import { num, plural, useT, type Key } from '../lib/i18n'
+import { num, useT, type Key } from '../lib/i18n'
 import { formatPace } from '../lib/series'
 import type { Activity } from '../types'
 import { StrengthEditor, StrengthReadout } from './StrengthSession'
+import { BOARD_PAD, BTN_PRIMARY, SECTION_TITLE } from './ui'
+import type { HrZones } from '../lib/weekLoad'
 
 /** StrideSky session colors: chart ink / badge wash / label text. */
 export type TagTone = { chart: string; badge: string; text: string }
@@ -51,7 +47,7 @@ export const TAG_PALETTE: Record<SessionTag, TagTone> = {
 
 /** Chart/strip accent for a session tag (WorkoutStrip, left rail). */
 /** Same pink as the strength session cards. Strength is a sport, not an EF run. */
-const STRENGTH_TONE: TagTone = { chart: '#DB2777', badge: '#FCE7F3', text: '#9D174D' }
+export const STRENGTH_TONE: TagTone = { chart: '#DB2777', badge: '#FCE7F3', text: '#9D174D' }
 
 export const TAG_COLOR: Record<SessionTag, string> = {
   ef: TAG_PALETTE.ef.chart,
@@ -82,6 +78,7 @@ export function SessionEditor({
   plan,
   pace,
   activities,
+  zones,
   onBack,
   onSave,
   onDelete,
@@ -92,6 +89,8 @@ export function SessionEditor({
   pace: ZonePace | null
   /** Runs by id, to show what was really done last week. */
   activities: ReadonlyMap<string, Activity>
+  /** Heart-rate settings, to sort the runs of the load chart into zones. */
+  zones: HrZones
   onBack: () => void
   onSave: (session: PlannedSession) => void
   onDelete: () => void
@@ -120,39 +119,60 @@ export function SessionEditor({
 
   const strength = draft.sport === 'strength'
 
+  const pickers = (
+    <div className="flex flex-col gap-4">
+      <SportPicker value={draft.sport} onChange={pickSport} />
+      {strength ? null : <TagPicker value={draft.tag} onChange={pickTag} />}
+    </div>
+  )
+  const save = (
+    <button type="button" onClick={() => onSave(draft)} className={`${BTN_PRIMARY} w-full py-3`}>
+      {isNew ? t('Add to week') : t('Save')}
+    </button>
+  )
+  const remove = isNew ? null : (
+    <button type="button" onClick={onDelete} className="w-full py-2 text-sm text-slate-500 hover:text-rose-600">
+      {t('Delete session')}
+    </button>
+  )
+  const title = <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-slate-900">{isNew ? t('New session') : t('Edit session')}</h1>
+
+  if (strength) {
+    return (
+      <div className="mx-auto w-full max-w-2xl">
+        <BackLink onClick={onBack} />
+        {title}
+        <div className="mt-4">{pickers}</div>
+        <StrengthEditor sessionId={draft.id} exercises={draft.strength ?? []} activities={[...activities.values()]} onChange={(next) => setDraft((current) => ({ ...current, strength: next }))} />
+        {/* Stays in sight in a long session. On a phone it sits above the tab bar. */}
+        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-4 bg-gradient-to-t from-white via-white/90 to-white/0 px-2 pb-3 pt-4 md:bottom-0">{save}</div>
+        {remove}
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto w-full max-w-2xl">
       <BackLink onClick={onBack} />
-      <p className="mt-6 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{isNew ? t('New session') : t('Edit session')}</p>
+      {title}
       <div className="mt-4 flex flex-col gap-4">
-        <SportPicker value={draft.sport} onChange={pickSport} />
-        {strength ? null : <TagPicker value={draft.tag} onChange={pickTag} />}
-      </div>
-      {strength ? (
-        <StrengthEditor exercises={draft.strength ?? []} activities={[...activities.values()]} onChange={(next) => setDraft((current) => ({ ...current, strength: next }))} />
-      ) : (
-        <>
-      <div className="mt-6 flex items-end justify-between gap-4 border-t border-slate-200 pt-5">
-        <span className="font-display text-5xl font-semibold leading-none tabular-nums">{totals.time}</span>
-        <span className="font-display text-2xl font-semibold tabular-nums text-slate-600">{totals.distance}</span>
-      </div>
-      <WorkoutStrip blocks={draft.blocks} tag={draft.tag} kmh={kmh} className="mt-4" />
-      {isSimple(draft.tag) ? (
-        <SimpleEditor draft={draft} plan={plan} pace={pace} activities={activities} onBlocks={setBlocks} />
-      ) : (
-        <WorkoutCreator draft={draft} plan={plan} pace={pace} activities={activities} onBlocks={setBlocks} />
-      )}
-        </>
-      )}
-      <div className="mt-8 flex flex-col gap-2">
-        <button type="button" onClick={() => onSave(draft)} className="w-full rounded-2xl bg-sky-500 py-3 text-sm font-semibold text-white">
-          {isNew ? t('Add to week') : t('Save')}
-        </button>
-        {isNew ? null : (
-          <button type="button" onClick={onDelete} className="w-full py-2 text-sm text-slate-400 hover:text-rose-500">
-            {t('Delete session')}
-          </button>
-        )}
+        <section className={BOARD_PAD}>
+          {pickers}
+          <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-100 pt-5">
+            <span className="font-display text-5xl font-semibold leading-none tabular-nums">{totals.time}</span>
+            <span className="font-display text-2xl font-semibold tabular-nums text-slate-600">{totals.distance}</span>
+          </div>
+          <WorkoutStrip blocks={draft.blocks} tag={draft.tag} kmh={kmh} className="mt-4" />
+          <SessionLoad draft={draft} plan={plan} kmh={kmh} activities={activities} zones={zones} onReuse={setBlocks} />
+        </section>
+        <section className={BOARD_PAD}>
+          <h2 className={SECTION_TITLE}>{t('Workout')}</h2>
+          {isSimple(draft.tag) ? <SimpleEditor draft={draft} pace={pace} onBlocks={setBlocks} /> : <WorkoutCreator draft={draft} pace={pace} onBlocks={setBlocks} />}
+        </section>
+        <div className="flex flex-col gap-2">
+          {save}
+          {remove}
+        </div>
       </div>
     </div>
   )
@@ -256,7 +276,7 @@ export function SessionViewer({
   )
 }
 
-function StepList({ block, tag, kmh = null }: { block: Block; tag: SessionTag; kmh?: number | null }) {
+export function StepList({ block, tag, kmh = null }: { block: Block; tag: SessionTag; kmh?: number | null }) {
   const t = useT()
   return (
     <span className="flex flex-col gap-1">
@@ -291,17 +311,12 @@ function StepPace({ item, kmh }: { item: Step; kmh: number | null }) {
   )
 }
 
-function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: PlannedSession; plan: PlannedSession[]; pace: ZonePace | null; activities: ReadonlyMap<string, Activity>; onBlocks: (blocks: Block[]) => void }) {
+function SimpleEditor({ draft, pace, onBlocks }: { draft: PlannedSession; pace: ZonePace | null; onBlocks: (blocks: Block[]) => void }) {
   const t = useT()
   const kmh = pace?.mid ?? null
   const head = draft.blocks[0]?.steps[0]
   const current = head && !isBlock(head) ? head : step('active', 'time', 2700)
   const setStep = (next: Step) => onBlocks([{ repeat: 1, steps: [next] }])
-  const mean = lastWeekMean(plan, draft.week, draft.tag, kmh, draft.id, (id) => {
-    const run = activities.get(id)
-    return run ? { seconds: run.movingSec, meters: run.distanceM } : null
-  })
-  const label = tagLabel(draft.tag)
   const byTime = current.by === 'time'
 
   const switchTo = (by: Measure) => {
@@ -315,20 +330,7 @@ function SimpleEditor({ draft, plan, pace, activities, onBlocks }: { draft: Plan
 
   return (
     <>
-      <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        <InfoCard label={t('{type} last week', { type: label })}>
-          {mean ? (
-            <>
-              <span className="tabular-nums">{t('avg {value}', { value: mean.seconds != null ? formatSpan(mean.seconds) : '—' })}</span>
-              <span className="text-slate-400">
-                {mean.meters != null ? ` · ${mean.done === mean.count ? '' : '≈ '}${formatDistance(mean.meters)}` : ''} · {plural(mean.count, '{count} session', '{count} sessions')}
-                {mean.done > 0 ? ` · ${mean.done === mean.count ? t('done') : t('{count} done', { count: mean.done })}` : mean.count > 0 ? ` · ${t('planned')}` : ''}
-              </span>
-            </>
-          ) : (
-            <span className="text-slate-400">{t('No {type} planned last week', { type: label })}</span>
-          )}
-        </InfoCard>
+      <div>
         <InfoCard label={t('Estimated EF pace')}>
           {pace ? (
             <span className="tabular-nums">
@@ -407,12 +409,12 @@ function spanOf(seconds: number): string {
   return formatSpan(seconds >= 600 ? Math.round(seconds / 60) * 60 : seconds)
 }
 
-function runLine(run: Activity): string {
+export function runLine(run: Activity): string {
   return `${spanOf(run.movingSec)} · ${formatDistance(run.distanceM)} · ${formatPaceOrSpeed(run)} · ${Math.round(run.elevationM)}\u00a0m`
 }
 
 /** The main facts of a session for a chip card: what was realized when a run is linked, the plan otherwise. */
-function SessionBrief({ session, run, kmh }: { session: PlannedSession; run: Activity | null; kmh: number | null }) {
+export function SessionBrief({ session, run, kmh }: { session: PlannedSession; run: Activity | null; kmh: number | null }) {
   const t = useT()
   if (session.sport === 'strength') {
     const names = (session.strength ?? []).map((exercise) => exercise.name).filter(Boolean)
@@ -458,62 +460,17 @@ function SessionBrief({ session, run, kmh }: { session: PlannedSession; run: Act
 
 function WorkoutCreator({
   draft,
-  plan,
   pace,
-  activities,
   onBlocks,
 }: {
   draft: PlannedSession
-  plan: PlannedSession[]
   pace: ZonePace | null
-  activities: ReadonlyMap<string, Activity>
   onBlocks: (blocks: Block[]) => void
 }) {
   const t = useT()
   const kmh = pace?.mid ?? null
-  const realized = (session: PlannedSession) => (session.status === 'done' && session.activityId ? (activities.get(session.activityId) ?? null) : null)
   const color = TAG_COLOR[draft.tag]
-  const previous = shiftWeek(draft.week, -1)
-  const [lastOpen, setLastOpen] = useState(false)
-  // The whole of last week, counted like the week list: the plan for a planned session, the run for a completed one.
-  const lastWeek = weekFacts(plan, previous, kmh, [...activities.values()])
-  const shared = draft.tag === 'vma' || draft.tag === 'threshold'
-  const templates = plan
-    .filter((session) => session.sport !== 'strength' && session.week === previous && (shared ? session.tag === 'vma' || session.tag === 'threshold' : session.tag === draft.tag) && session.status !== 'cancelled' && session.id !== draft.id)
-    .slice(0, 8)
   const zoneHint = pace ? paceText(pace.mid) : undefined
-
-  // Everything of this week, whatever the type: planned sessions, completed ones, and runs not linked to a session.
-  const linked = new Set(plan.map((session) => session.activityId).filter((id): id is string => id !== null))
-  const chips: InfoChip[] = [
-    ...plan
-      .filter((session) => session.week === draft.week && session.status !== 'cancelled' && session.id !== draft.id)
-      .map((session) => ({
-        id: session.id,
-        label: session.sport === 'strength' ? t('Strength') : tagLabel(session.tag),
-        icon: session.sport === 'strength' ? <SportIcon sport="strength" className="h-3.5 w-3.5" /> : undefined,
-        color: session.sport === 'strength' ? STRENGTH_TONE.chart : TAG_PALETTE[session.tag].chart,
-        done: session.status === 'done',
-        body: <SessionBrief session={session} run={realized(session)} kmh={kmh} />,
-      })),
-    ...weekRuns([...activities.values()], draft.week)
-      .filter((run) => !linked.has(run.id))
-      .map((run) => ({
-        id: run.id,
-        label: t('Run'),
-        color: '#9AA3B5',
-        done: true,
-        body: (
-          <div className="flex flex-col gap-1.5">
-            <p className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-sm font-semibold text-slate-900">{run.name}</span>
-              <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.12em] text-slate-400">{t('Not planned')}</span>
-            </p>
-            <p className="tabular-nums text-slate-900">{runLine(run)}</p>
-          </div>
-        ),
-      })),
-  ]
 
   const setBlock = (index: number, block: Block) => onBlocks(draft.blocks.map((item, itemIndex) => (itemIndex === index ? block : item)))
   const dropBlock = (index: number) => onBlocks(draft.blocks.filter((_, itemIndex) => itemIndex !== index))
@@ -528,72 +485,6 @@ function WorkoutCreator({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setLastOpen(true)}
-        className="mt-7 flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50"
-      >
-        <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{shared ? t('VMA & Threshold last week') : t('{type} last week', { type: tagLabel(draft.tag) })}</span>
-        {lastWeek.count > 0 ? (
-          <span title={t('Everything of last week, planned and completed')} className="shrink-0 text-xs font-semibold tabular-nums text-slate-600">
-            {lastWeek.meters == null ? '—' : `${lastWeek.estimated ? '≈ ' : ''}${formatDistance(lastWeek.meters)}`}
-            <span className="px-1.5 text-slate-400">·</span>
-            {lastWeek.seconds == null ? '—' : formatDuration(lastWeek.seconds)}
-          </span>
-        ) : null}
-      </button>
-      {lastOpen ? (
-        <Modal wide title={shared ? t('VMA & Threshold last week') : t('{type} last week', { type: tagLabel(draft.tag) })} onClose={() => setLastOpen(false)}>
-          {templates.length === 0 ? (
-            <p className="pb-2 text-sm text-slate-400">{t('Nothing to reuse from last week.')}</p>
-          ) : (
-            <div className="flex flex-col gap-3 pb-2">
-              {templates.map((session) => {
-                const totals = totalsText(session.blocks, session.tag, kmh)
-                return (
-                  <div key={session.id} className="rounded-2xl border border-slate-200 bg-breeze p-4">
-                    <p className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-semibold" style={{ color: TAG_PALETTE[session.tag].text }}>
-                        {tagLabel(session.tag)}
-                      </span>
-                      <span className="text-xs tabular-nums text-slate-500">
-                        {totals.time} · {totals.distance}
-                      </span>
-                    </p>
-                    <WorkoutStrip blocks={session.blocks} tag={session.tag} kmh={kmh} className="mt-3" />
-                    <ol className="mt-4 flex flex-col gap-2">
-                      {session.blocks.map((block, index) => (
-                        <li key={index} className="flex items-start gap-3 text-sm">
-                          <span className="w-9 shrink-0 pt-0.5 text-right text-xs tabular-nums text-slate-400">{block.repeat > 1 ? `${block.repeat}×` : ''}</span>
-                          <StepList block={block} tag={session.tag} kmh={kmh} />
-                        </li>
-                      ))}
-                    </ol>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onBlocks(cloneBlocks(session.blocks))
-                        setLastOpen(false)
-                      }}
-                      className="mt-4 rounded-full bg-sky-500 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-sky-600"
-                    >
-                      {t('Use')}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </Modal>
-      ) : null}
-
-      {chips.length > 0 ? (
-        <Section label={t('This week · hover or hold for the details')}>
-          <InfoChips chips={chips} />
-        </Section>
-      ) : null}
-
-      <Section label={t('Workout')}>
         <div className="flex flex-col gap-2">
           {draft.blocks.map((block, index) => (
             <BlockCard
@@ -617,7 +508,6 @@ function WorkoutCreator({
           <AddButton onClick={() => add({ repeat: 1, steps: [step('recover', 'time', 300)] })}>{t('Recover')}</AddButton>
           <AddButton onClick={() => add({ repeat: 6, steps: [step('active', 'km', 400), step('recover', 'time', 90)] })}>{t('Intervals')}</AddButton>
         </div>
-      </Section>
     </>
   )
 }
@@ -921,7 +811,7 @@ function SportPicker({ value, onChange }: { value: PlanSport; onChange: (sport: 
             disabled={!sport.enabled}
             title={sport.enabled ? undefined : t('Coming soon')}
             onClick={() => onChange(sport.id)}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${on ? 'bg-sky-50 text-slate-900 ring-1 ring-inset ring-[#3A4150]' : sport.enabled ? 'text-slate-600 hover:bg-sky-50' : 'cursor-not-allowed text-slate-400'}`}
+            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${sport.enabled ? '' : 'max-sm:hidden'} ${on ? 'bg-sky-50 text-slate-900 ring-1 ring-inset ring-sky-300' : sport.enabled ? 'text-slate-600 hover:bg-sky-50' : 'cursor-not-allowed text-slate-400'}`}
           >
             <SportIcon sport={sport.id} className="h-4 w-4" />
             {t(sport.label)}
@@ -941,6 +831,7 @@ export function Field({
   onCommit,
   optional = false,
   placeholder,
+  prefix,
   suffix,
   className = '',
   inputClass = '',
@@ -953,6 +844,7 @@ export function Field({
   onCommit: (value: number | null) => void
   optional?: boolean
   placeholder?: string
+  prefix?: string
   suffix?: string
   className?: string
   inputClass?: string
@@ -977,6 +869,7 @@ export function Field({
   }
   return (
     <label className={`flex items-baseline gap-1 ${className}`}>
+      {prefix ? <span className="shrink-0">{prefix}</span> : null}
       <input
         aria-label={label}
         value={text}
