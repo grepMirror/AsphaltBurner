@@ -63,6 +63,8 @@ export type StrengthSet = {
   rir?: number | null
   /** Library exercise this set came from, when the athlete logged it in the app. */
   exerciseId?: string | null
+  /** Tempo or asymmetry note for this set, when the athlete logged it in the app. */
+  note?: string | null
 }
 
 /** Sport figures that do not need a column. Stored in `activities.metrics_json`, `strength.sets` in `activity_detail.sets_json`. */

@@ -39,6 +39,8 @@ export type StrengthLoggedSet = {
   durationSec: number | null
   weightKg: number
   rir: number | null
+  /** Tempo or asymmetry note for this set. Absent on older saves. */
+  note?: string | null
 }
 
 export type StrengthSessionExercise = {
@@ -77,20 +79,6 @@ export type PlannedSession = {
 export type Totals = { seconds: number | null; meters: number | null }
 /** Speeds in km/h: 25th, 50th and 75th of the faster 70% of zone-1 time. */
 export type ZonePace = { low: number; mid: number; high: number }
-
-export type WeekFacts = {
-  meters: number | null
-  seconds: number | null
-  /** Elevation of the confirmed runs. A planned session has none. */
-  elevationM: number
-  /** True while some counted session is only planned, so distance and time are not exact. */
-  estimated: boolean
-  hard: number
-  count: number
-  done: number
-  delta: number | null
-  deltaOf: 'distance' | 'time' | null
-}
 
 const KEY = 'asphaltburner.plan.v2'
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -227,11 +215,13 @@ function cleanLoggedSet(raw: unknown): StrengthLoggedSet | null {
     const parsed = Math.round(Number(row.rir))
     if (Number.isFinite(parsed)) rir = Math.min(20, Math.max(0, parsed))
   }
+  const note = typeof row.note === 'string' && row.note.trim() ? row.note.trim().slice(0, 200) : null
   return {
     reps: repsOk ? reps : null,
     durationSec: durationOk ? duration : null,
     weightKg: Math.round(weight * 10) / 10,
     rir,
+    ...(note ? { note } : {}),
   }
 }
 
@@ -415,33 +405,6 @@ export function blockZoneMeters(blocks: Block[], kmh: number | null, tag: Sessio
   return meters
 }
 
-/** The run of a session marked done, when the run is still around. */
-function realRun(session: PlannedSession, byId: ReadonlyMap<string, Activity>): Activity | null {
-  return session.status === 'done' && session.activityId ? (byId.get(session.activityId) ?? null) : null
-}
-
-/**
- * A planned session counts for its plan and no elevation. A confirmed session counts for its run:
- * distance, moving time and elevation. A confirmed session whose run is gone counts as planned.
- */
-function sumTotals(sessions: PlannedSession[], kmh: number | null, byId: ReadonlyMap<string, Activity>): Totals & { elevationM: number; estimated: boolean } {
-  let seconds: number | null = 0
-  let meters: number | null = 0
-  let elevationM = 0
-  let estimated = false
-  const counted = sessions.filter((session) => session.sport !== 'strength')
-  if (counted.length === 0) return { seconds: null, meters: null, elevationM: 0, estimated: false }
-  for (const session of counted) {
-    const run = realRun(session, byId)
-    const totals: Totals = run ? { seconds: run.movingSec, meters: run.distanceM } : blockTotals(session.blocks, kmh)
-    if (run) elevationM += Math.max(0, run.elevationM)
-    else estimated = true
-    seconds = seconds === null || totals.seconds === null ? null : seconds + totals.seconds
-    meters = meters === null || totals.meters === null ? null : meters + totals.meters
-  }
-  return { seconds, meters, elevationM, estimated }
-}
-
 function live(plan: PlannedSession[], week: string): PlannedSession[] {
   return plan.filter((session) => session.week === week && session.status !== 'cancelled')
 }
@@ -467,46 +430,6 @@ export function dailyKm(activities: Activity[], week: string): number[] {
   return km
 }
 
-/**
- * Cancelled sessions are left out. A planned session adds its planned distance and time and no elevation,
- * a confirmed one adds what its run did. Percent is versus last week counted the same way,
- * or last week's runs when nothing was planned.
- */
-export function weekFacts(plan: PlannedSession[], week: string, kmh: number | null, activities: Activity[]): WeekFacts {
-  const byId = new Map(activities.map((activity) => [activity.id, activity]))
-  const sessions = live(plan, week)
-  const totals = sumTotals(sessions, kmh, byId)
-  const elevationM = totals.elevationM
-  let delta: number | null = null
-  let deltaOf: WeekFacts['deltaOf'] = null
-  if (sessions.length > 0) {
-    const previous = shiftWeek(week, -1)
-    const prev = live(plan, previous)
-    const prevTotals = sumTotals(prev, kmh, byId)
-    if (totals.meters != null) {
-      const base = prev.length > 0 ? prevTotals.meters : weekRuns(activities, previous).reduce((sum, run) => sum + run.distanceM, 0)
-      if (base != null && base > 0) {
-        delta = (totals.meters - base) / base
-        deltaOf = 'distance'
-      }
-    } else if (totals.seconds != null && prevTotals.seconds != null && prev.length > 0 && prevTotals.seconds > 0) {
-      delta = (totals.seconds - prevTotals.seconds) / prevTotals.seconds
-      deltaOf = 'time'
-    }
-  }
-  return {
-    meters: totals.meters,
-    seconds: totals.seconds,
-    elevationM,
-    estimated: totals.estimated,
-    hard: sessions.filter((session) => isHard(session.tag)).length,
-    count: sessions.length,
-    done: sessions.filter((session) => session.status === 'done').length,
-    delta,
-    deltaOf,
-  }
-}
-
 /** What a run really did. Given for sessions that were marked done, so last week shows the run, not the plan. */
 export type ActualRun = (activityId: string) => { seconds: number; meters: number } | null
 
@@ -519,7 +442,7 @@ export function lastWeekMean(
   skipId?: string,
   actual?: ActualRun,
 ): { count: number; done: number; seconds: number | null; meters: number | null } | null {
-  const list = live(plan, shiftWeek(week, -1)).filter((session) => session.tag === tag && session.id !== skipId)
+  const list = live(plan, shiftWeek(week, -1)).filter((session) => session.sport !== 'strength' && session.tag === tag && session.id !== skipId)
   if (list.length === 0) return null
   let seconds: number | null = 0
   let meters: number | null = 0
@@ -674,9 +597,6 @@ if (entry?.endsWith('plan.ts')) {
     status,
     activityId: null,
   })
-  const plan = [session('1', '2026-11-16', 'ef', 30), session('2', '2026-11-16', 'vma', 30), session('3', '2026-11-16', 'threshold', 60, 'cancelled'), session('4', '2026-11-09', 'ef', 30)]
-  const both = weekFacts(plan, '2026-11-16', 12, [])
-  if (!near(both.meters, 12000) || both.hard !== 1 || both.count !== 2 || both.elevationM !== 0 || !both.estimated || !near(both.delta, 1) || both.deltaOf !== 'distance') throw new Error(`both ${JSON.stringify(both)}`)
   const run = (date: string, distanceM: number, elevationM = 0): Activity => ({
     id: date,
     name: date,
@@ -691,19 +611,6 @@ if (entry?.endsWith('plan.ts')) {
     track: [],
     stream: [],
   })
-  // a confirmed session counts for its run (distance, moving time, elevation), a planned one for its plan with no elevation
-  const doneRun = run('2026-11-17T08:00:00', 9000, 80)
-  const doneVma = { ...session('2', '2026-11-16', 'vma', 30), status: 'done' as const, activityId: doneRun.id }
-  const mixed = weekFacts([session('1', '2026-11-16', 'ef', 30), doneVma, session('4', '2026-11-09', 'ef', 30)], '2026-11-16', 12, [doneRun])
-  if (!near(mixed.meters, 15000) || !near(mixed.seconds, 2800) || !near(mixed.elevationM, 80) || !mixed.estimated || !near(mixed.delta, 1.5)) throw new Error(`mixed ${JSON.stringify(mixed)}`)
-  const allDone = weekFacts([doneVma], '2026-11-16', 12, [doneRun])
-  if (!near(allDone.meters, 9000) || !near(allDone.seconds, 1000) || allDone.estimated) throw new Error(`allDone ${JSON.stringify(allDone)}`)
-  const lost = weekFacts([doneVma], '2026-11-16', 12, [])
-  if (!near(lost.meters, 6000) || !near(lost.seconds, 1800) || lost.elevationM !== 0 || !lost.estimated) throw new Error(`lost ${JSON.stringify(lost)}`)
-  const fallback = weekFacts([session('1', '2026-11-16', 'ef', 60)], '2026-11-16', 12, [run('2026-11-09T12:00:00', 10000)])
-  if (!near(fallback.delta, 0.2)) throw new Error(`fallback ${JSON.stringify(fallback)}`)
-  const timed = weekFacts([session('1', '2026-11-16', 'ef', 70), session('4', '2026-11-09', 'ef', 50)], '2026-11-16', null, [])
-  if (timed.meters !== null || !near(timed.delta, 0.4) || timed.deltaOf !== 'time') throw new Error(`timed ${JSON.stringify(timed)}`)
   const mean = lastWeekMean([session('a', '2026-11-09', 'ef', 40), session('b', '2026-11-09', 'ef', 60), session('c', '2026-11-09', 'vma', 30)], '2026-11-16', 'ef', 12)
   if (!mean || mean.count !== 2 || mean.done !== 0 || !near(mean.seconds, 3000) || !near(mean.meters, 10000)) throw new Error(`mean ${JSON.stringify(mean)}`)
   // a done session counts as the run: 40 min planned becomes 30 min / 6 km, the other stays at its plan (60 min, 12 km)

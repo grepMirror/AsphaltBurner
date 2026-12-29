@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import {
   BAND_IQR,
@@ -16,7 +16,7 @@ import {
   SAMPLE_BAR,
   TICK,
 } from '../components/chartChrome'
-import { ChartFrame } from '../components/ChartFrame'
+import { ChartFrame, ChartTooltip } from '../components/ChartFrame'
 import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
 import { formatDuration, formatWhen } from '../lib/format'
@@ -286,7 +286,7 @@ function PaceChart({
           <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           <XAxis dataKey="pace" type="number" domain={domain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => paceLabel(value)} />
           <YAxis width={36} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => `${Math.round(value)}`} />
-          {tip ? <Tooltip content={(props) => <PaceTip {...props} />} cursor={CROSSHAIR} /> : null}
+          {tip ? <ChartTooltip content={(props) => <PaceTip {...props} />} cursor={CROSSHAIR} /> : null}
           <Area dataKey="p25" stackId="band" stroke="none" fill="transparent" connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />
           <Area dataKey="iqr" stackId="band" stroke="none" fill={BAND_IQR} fillOpacity={BAND_IQR_OPACITY} connectNulls={false} isAnimationActive={false} legendType="none" tooltipType="none" />
           <Line type="monotone" dataKey="beforeThin" stroke={LINE_BEFORE_THIN} strokeWidth={1} strokeDasharray="3 3" dot={false} activeDot={false} connectNulls={false} isAnimationActive={false} />
@@ -397,7 +397,7 @@ function SwolfChart({ rows, xDomain, yDomain, tip = false }: { rows: SwolfRow[];
           <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           <XAxis dataKey="time" type="number" domain={xDomain} tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => fmtDate(value, { day: 'numeric', month: 'short' })} />
           <YAxis width={36} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => `${Math.round(value)}`} />
-          {tip ? <Tooltip content={(props) => <SwolfTip {...props} />} cursor={CROSSHAIR} /> : null}
+          {tip ? <ChartTooltip content={(props) => <SwolfTip {...props} />} cursor={CROSSHAIR} /> : null}
           <Line type="monotone" dataKey="trend" stroke={LINE_NOW} strokeWidth={2.25} dot={false} activeDot={false} isAnimationActive={false} />
           <Line dataKey="swolf" stroke="none" dot={{ r: 3.5, fill: DOT_INK, stroke: DOT_STROKE, strokeWidth: 2 }} activeDot={{ r: 5, fill: DOT_INK, stroke: DOT_STROKE, strokeWidth: 2 }} isAnimationActive={false} />
         </ComposedChart>

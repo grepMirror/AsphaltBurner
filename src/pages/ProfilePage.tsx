@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import {
   BAND_IQR,
@@ -17,7 +17,7 @@ import {
 } from '../components/chartChrome'
 import { PAGE_BOX, PAGE_TOOLS } from '../components/layout'
 import { SkyPillSubtabs } from '../components/SkyPillSubtabs'
-import { ChartFrame, svgLocalPoint } from '../components/ChartFrame'
+import { ChartFrame, ChartTooltip, svgLocalPoint } from '../components/ChartFrame'
 import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
 import { SpeedProfile } from './SpeedProfile'
@@ -534,7 +534,7 @@ function PaceChart({
           )}
           <XAxis xAxisId="speed" dataKey="speed" type="number" domain={domain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={28} tickFormatter={(value: number) => num(value, 1)} />
           <YAxis width={36} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => `${Math.round(value)}`} />
-          {compact ? null : <Tooltip axisId="speed" content={(props) => <PaceTip {...props} />} cursor={CROSSHAIR} />}
+          {compact ? null : <ChartTooltip axisId="speed" content={(props) => <PaceTip {...props} />} cursor={CROSSHAIR} />}
           {band && band[0] !== band[1] ? (
             <ReferenceArea xAxisId="speed" x1={Math.min(band[0], band[1])} x2={Math.max(band[0], band[1])} fill={ZOOM_WASH} stroke="none" />
           ) : null}
@@ -664,7 +664,7 @@ function HrChart({ rows, slices, style, lo, hi, tip = false }: { rows: Record<st
         <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
         <XAxis dataKey="hr" type="number" domain={[lo, hi]} tick={TICK} tickLine={false} axisLine={false} minTickGap={24} />
         <YAxis width={40} domain={[0, 'auto']} tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatTimeTick(value)} />
-        {tip ? <Tooltip content={(props) => <HrTip {...props} />} cursor={CROSSHAIR} /> : null}
+        {tip ? <ChartTooltip content={(props) => <HrTip {...props} />} cursor={CROSSHAIR} /> : null}
         {slices.map((slice) => {
           const from = Math.max(slice.from ?? lo, lo)
           const to = Math.min(slice.to ?? hi, hi)

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { GOAL_MAX, NAME_MAX, OBJECTIVE_MAX, activePlan, raceDaysLabel, raceText, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
+import { GOAL_MAX, NAME_MAX, OBJECTIVE_MAX, activePlan, raceText, type PlanBook, type PlanDraft, type PlanInfo } from '../lib/plans'
 import { fmtDate, plural, t, useT } from '../lib/i18n'
 import { parseDay } from '../lib/period'
 import { useSync } from '../lib/server/SyncProvider'
@@ -18,7 +18,7 @@ type Props = {
 /** `null` is a new plan; an id edits that plan. Undefined keeps the form closed. */
 type FormTarget = string | null | undefined
 
-/** Dropdown to choose the plan, with an edit icon on each row. */
+/** The name of the plan as the page title. Pressing it opens the list of plans, with an edit icon on each row. */
 export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, onDelete }: Props) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -26,8 +26,6 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
   const [removing, setRemoving] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const current = activePlan(book)
-  const race = raceText(current.raceDate)
-  const days = raceDaysLabel(current.raceDate)
 
   useEffect(() => {
     if (!open) return
@@ -49,21 +47,21 @@ export function PlanPicker({ book, sessionCount, onSelect, onCreate, onUpdate, o
 
   return (
     <div ref={rootRef} className="relative flex min-w-0 items-center gap-1.5">
-      <button
-        type="button"
-        aria-haspopup="true"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className={`inline-flex min-w-0 items-center gap-2.5 rounded-2xl border bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 shadow-sky-sm transition-all hover:bg-sky-50 ${open ? 'border-sky-300' : 'border-slate-200/90'}`}
-      >
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" aria-hidden />
-        <span className="sr-only">{t('Plan:')}</span>
-        <span className="min-w-0 max-w-[9rem] truncate sm:max-w-[14rem]">{current.name}</span>
-        {days ? <span className="hidden shrink-0 whitespace-nowrap font-medium text-slate-400 md:inline">· {days}</span> : race ? <span className="hidden shrink-0 whitespace-nowrap font-medium text-slate-400 md:inline">· {race}</span> : null}
-        <ChevronDown />
-      </button>
+      <h1 className="-ml-2 min-w-0">
+        <button
+          type="button"
+          aria-haspopup="true"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex max-w-full items-center gap-2 rounded-xl px-2 py-1 text-left font-display text-2xl font-extrabold tracking-tight text-slate-900 transition-colors hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500/40 sm:text-3xl"
+        >
+          <span className="sr-only">{t('Plan:')}</span>
+          <span className="min-w-0 truncate">{current.name}</span>
+          <ChevronDown />
+        </button>
+      </h1>
       {open ? (
-        <div className="absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl sm:left-auto sm:right-0">
+        <div className="absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
           <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">{t('Plans')}</p>
           <ul>
             {book.plans.map((plan) => {
@@ -172,7 +170,7 @@ function dayLabel(day: string): string {
   return fmtDate(parseDay(day), { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-function PlanForm({
+export function PlanForm({
   plan,
   canDelete,
   sessions,

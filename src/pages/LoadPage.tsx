@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Line, useXAxisScale, useYAxisScale } from 'recharts'
+import { Line } from 'recharts'
 import { LED_SKY, PAGE_BOX, TITLE } from '../components/layout'
 import { BaseChart } from '../components/BaseChart'
 import { BAR_TOP_RADIUS } from '../components/chartChrome'
+import { LoadWindow } from '../components/LoadWindow'
 import { Segment } from '../components/Segment'
 import { BOARD_PAD, BTN_PRIMARY, INPUT, MUTED, SOFT } from '../components/ui'
 import { SPORT_LABEL, formatDuration } from '../lib/format'
@@ -298,29 +299,6 @@ function LoadTip({ row, metric, showLoad, style, barNoun }: { row: ChartRow; met
 /** Rounded change with an explicit plus sign (the minus sign comes from the number). */
 function signed(change: number): string {
   return `${change > 0 ? '+' : ''}${num(Math.round(change))}`
-}
-
-type LoadRow = { label: string; bandLow: number | null; bandHigh: number | null }
-
-function LoadWindow({ rows }: { rows: LoadRow[] }) {
-  const xScale = useXAxisScale()
-  const yScale = useYAxisScale()
-  if (!xScale || !yScale) return null
-  return (
-    <g>
-      {rows.map((row, index) => {
-        if (row.bandLow == null || row.bandHigh == null) return null
-        const start = xScale(row.label, { position: 'start' })
-        const end = xScale(row.label, { position: 'end' })
-        const top = yScale(row.bandHigh)
-        const bottom = yScale(row.bandLow)
-        if (start == null || end == null || top == null || bottom == null) return null
-        const slot = end - start
-        const width = Math.min(52, slot * 0.62)
-        return <rect key={index} x={start + (slot - width) / 2} y={top} width={width} height={Math.max(0, bottom - top)} rx={3} fill="rgba(14,165,233,0.08)" />
-      })}
-    </g>
-  )
 }
 
 function LoadMark({ size = 16 }: { size?: number }) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { normalizePlan } from './plan'
-import { defaultDoneDay, exerciseTitle, exercisesFromActivity, lastDone, previousStrength, strengthActivity, strengthLoad, strengthMuscleGroups, withStrengthExercises } from './strengthLog'
+import { defaultDoneDay, epley1rm, exerciseTitle, exercisesFromActivity, firstSetFromLast, lastDone, previousStrength, strengthActivity, strengthLoad, strengthMuscleGroups, withStrengthExercises } from './strengthLog'
 import type { Activity } from '../types'
 
 describe('strength log', () => {
@@ -35,6 +35,8 @@ describe('strength log', () => {
     const [ai] = normalizePlan([{ id: 'ai1', week: '2026-12-16', sport: 'strength', blocks: [], strength: [], createdBy: 'ai' }])
     expect(ai.createdBy).toBe('ai')
     expect(strengthLoad(session.strength ?? [])).toEqual({ sets: 1, reps: 5, volumeKg: 400 })
+    expect(epley1rm(80, 5)).toBe(93.3)
+    expect(epley1rm(0, 8)).toBeNull()
   })
 
   it('dates the calendar activity only from the day the session was marked done', () => {
@@ -61,6 +63,9 @@ describe('strength log', () => {
     const activity = strengthActivity(session, '2026-12-09')
     const found = lastDone([activity as Activity], 'ex1')
     expect(found?.sets[0]).toMatchObject({ reps: 5, weightKg: 80, rir: 1 })
+    expect(firstSetFromLast('reps', found?.sets)).toEqual({ reps: 5, durationSec: null, weightKg: 80, rir: null })
+    expect(firstSetFromLast('reps', null)).toEqual({ reps: 8, durationSec: null, weightKg: 0, rir: null })
+    expect(firstSetFromLast('isometric', [{ reps: null, durationSec: 45, weightKg: 0, rir: 2 }])).toEqual({ reps: null, durationSec: 45, weightKg: 0, rir: null })
     expect(lastDone([activity as Activity], 'ex1', activity.id)).toBeNull()
     expect(previousStrength([activity as Activity], activity.id)).toBeNull()
     expect(previousStrength([activity as Activity])?.id).toBe(activity.id)
@@ -122,6 +127,20 @@ describe('strength log', () => {
     const back = exercisesFromActivity(strengthActivity(session, '2026-12-09') as Activity)
     expect(back[0].restSec).toBe(90)
     expect(back[0].note).toBeNull()
+  })
+
+  it('keeps a per-set note on the plan and on the logged activity', () => {
+    const [session] = normalizePlan([
+      {
+        id: 's1',
+        week: '2026-12-07',
+        sport: 'strength',
+        blocks: [],
+        strength: [{ exerciseId: 'ex1', name: 'Squat', note: null, sets: [{ reps: 5, durationSec: null, weightKg: 80, rir: 1, note: 'slow 3s' }] }],
+      },
+    ])
+    expect(session.strength?.[0].sets[0].note).toBe('slow 3s')
+    expect(exercisesFromActivity(strengthActivity(session, '2026-12-09') as Activity)[0].sets[0].note).toBe('slow 3s')
   })
 
   it('keeps the activity id when exercises are edited after the session is done', () => {

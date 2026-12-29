@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import type { TooltipContentProps } from 'recharts'
 import {
   CRITICAL_LABEL,
@@ -11,7 +11,7 @@ import {
   GRID_DASH,
   TICK,
 } from '../components/chartChrome'
-import { ChartFrame } from '../components/ChartFrame'
+import { ChartFrame, ChartTooltip } from '../components/ChartFrame'
 import { ChartNote } from '../components/ChartNote'
 import { Segment } from '../components/Segment'
 import { formatWhen } from '../lib/format'
@@ -138,13 +138,14 @@ function RecordsCard({
         </p>
       ) : null}
       {!compact && onPick && records.length > 0 ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex w-full min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs text-slate-400">{t('Anchor')}</span>
           <Segment
             label={t('Anchor')}
             value={String(anchor?.meters ?? records[0].meters)}
             options={records.map((record) => ({ id: String(record.meters), label: record.label }))}
             onChange={(id) => onPick(Number(id))}
+            className="grid w-full grid-cols-3 sm:flex sm:w-auto [&>button]:w-full sm:[&>button]:w-auto"
           />
         </div>
       ) : null}
@@ -189,7 +190,7 @@ function RecordsChart({
           <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           <XAxis dataKey="meters" type="number" domain={xDomain} ticks={ticks} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={8} tickFormatter={(value: number) => distanceLabel(value)} padding={{ right: 8 }} />
           <YAxis width={40} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatPace(value)} />
-          {tip && anchorLabel ? <Tooltip content={(props) => <RecordTip {...props} anchorLabel={anchorLabel} />} cursor={CROSSHAIR} /> : null}
+          {tip && anchorLabel ? <ChartTooltip content={(props) => <RecordTip {...props} anchorLabel={anchorLabel} />} cursor={CROSSHAIR} /> : null}
           <Area dataKey="low" stackId="band" stroke="none" fill="transparent" isAnimationActive={false} legendType="none" tooltipType="none" />
           <Area dataKey="fastGap" stackId="band" stroke="none" fill={FAST} fillOpacity={0.22} isAnimationActive={false} legendType="none" tooltipType="none" />
           <Area dataKey="slowGap" stackId="band" stroke="none" fill={SLOW} fillOpacity={0.18} isAnimationActive={false} legendType="none" tooltipType="none" />
@@ -300,7 +301,7 @@ function EffortsChart({
           <CartesianGrid vertical={false} stroke={GRID} strokeDasharray={GRID_DASH} />
           <XAxis dataKey="seconds" type="number" scale="log" domain={xDomain} ticks={efforts.map((effort) => effort.seconds)} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} minTickGap={8} tickFormatter={(value: number) => efforts.find((effort) => effort.seconds === value)?.label ?? ''} />
           <YAxis reversed width={42} domain={yDomain} allowDataOverflow tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value: number) => formatPace(value)} />
-          {tip ? <Tooltip content={(props) => <EffortTip {...props} now={now} />} cursor={CROSSHAIR} /> : null}
+          {tip ? <ChartTooltip content={(props) => <EffortTip {...props} now={now} />} cursor={CROSSHAIR} /> : null}
           {critical ? (
             <ReferenceLine
               y={critical.pace}

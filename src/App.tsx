@@ -169,9 +169,6 @@ function Shell({
         <button type="button" className="text-left" onClick={() => go('/')} aria-label="AsphaltBurner">
           <Brand />
         </button>
-        <div className="space-label" aria-hidden="true">
-          ···
-        </div>
         <nav aria-label="Main">
           {PAGES.map((page) => (
             <SideNavItem key={page.href} href={page.href} active={path === page.href} onNavigate={go}>

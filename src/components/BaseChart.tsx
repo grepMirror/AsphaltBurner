@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import { BAR_FADE, BAR_TOP_RADIUS, CURSOR, GRID, GRID_DASH, STACK_GAP_STROKE, STACK_GAP_WIDTH, TICK } from './chartChrome'
-import { ChartFrame } from './ChartFrame'
+import { ChartFrame, ChartTooltip, useChartTipDismissed } from './ChartFrame'
 
 /** A series of bars. A stack shares a `stackId`. `colorOf` gives each row its own color. */
 export type BarSeries<R> = {
@@ -11,6 +11,8 @@ export type BarSeries<R> = {
   stackId?: string
   radius?: [number, number, number, number]
   maxBarSize?: number
+  /** Lighter bars, for example what is only planned. */
+  opacity?: number
 }
 
 /** A line over the bars. On the right axis when `axis` is the id given to `rightAxis`. */
@@ -22,6 +24,8 @@ export type RowStyle = { opacity?: number; outline?: string }
 type Props<R> = {
   /** Names the chart for the fullscreen button on a phone. */
   label: string
+  /** Off for a small chart that has nothing more to show at full size. */
+  fullscreen?: boolean
   rows: R[]
   /** Key of the row that holds the text under each bar. */
   xKey: string
@@ -53,7 +57,7 @@ type Props<R> = {
  * On a phone a button opens it fullscreen.
  */
 export function BaseChart<R extends Record<string, unknown>>(props: Props<R>) {
-  return <ChartFrame label={props.label}>{(full) => <Plot {...props} full={full} />}</ChartFrame>
+  return <ChartFrame label={props.label} fullscreen={props.fullscreen}>{(full) => <Plot {...props} full={full} />}</ChartFrame>
 }
 
 function Plot<R extends Record<string, unknown>>({
@@ -75,7 +79,12 @@ function Plot<R extends Record<string, unknown>>({
   full,
 }: Props<R> & { full: boolean }) {
   const [hover, setHover] = useState<number | null>(null)
+  const tipDismissed = useChartTipDismissed()
   const format = yFormat ?? ((value: number) => String(value))
+
+  useEffect(() => {
+    if (tipDismissed) setHover(null)
+  }, [tipDismissed])
 
   return (
     <>
@@ -113,7 +122,7 @@ function Plot<R extends Record<string, unknown>>({
             {rightAxis ? (
               <YAxis yAxisId={rightAxis.id} orientation="right" width={rightAxis.width ?? 42} tick={TICK} tickLine={false} axisLine={false} tickFormatter={rightAxis.format} />
             ) : null}
-            <Tooltip
+            <ChartTooltip
               content={(tip) => {
                 const row = tip.payload?.[0]?.payload as R | undefined
                 if (!tip.active || !row) return null
@@ -150,7 +159,7 @@ function Plot<R extends Record<string, unknown>>({
                       <Cell
                         key={index}
                         fill={series.colorOf ? series.colorOf(row, index) : series.color}
-                        fillOpacity={faded ? BAR_FADE : (style?.opacity ?? 1)}
+                        fillOpacity={faded ? BAR_FADE : (style?.opacity ?? 1) * (series.opacity ?? 1)}
                         stroke={style?.outline ?? (gapStroke ? STACK_GAP_STROKE : 'none')}
                         strokeWidth={style?.outline ? 1.5 : gapStroke ? STACK_GAP_WIDTH : 0}
                       />
