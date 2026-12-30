@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useActivities } from '../lib/activities'
 import { loadExerciseDone, saveExerciseDone } from '../lib/exerciseDone'
 import { formatWhen } from '../lib/format'
@@ -7,7 +7,7 @@ import { parseDay } from '../lib/period'
 import { loadPlan, savePlan, type StrengthLoggedSet, type StrengthSessionExercise } from '../lib/plan'
 import { loadProfiles } from '../lib/profiles'
 import { createExercise, deleteExercise, fetchExercises, updateExercise, type ExerciseDraft } from '../lib/server/api'
-import { MUSCLE_GROUPS, MUSCLE_LABEL, exercisesFromActivity, firstSetFromLast, lastDone, previousStrength, strengthLoad, strengthMuscleGroups, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
+import { MUSCLE_GROUPS, MUSCLE_LABEL, exercisesFromActivity, firstSetFromLast, lastDone, setsByWeight, previousStrength, strengthLoad, strengthMuscleGroups, withStrengthExercises, type LibraryExercise, type MuscleGroup } from '../lib/strengthLog'
 import type { Activity } from '../types'
 import { ContextMenu, menuPoint } from './ContextMenu'
 import { CopySession } from './LapsBoard'
@@ -39,11 +39,12 @@ function copyNextSet(set: StrengthLoggedSet, iso: boolean): StrengthLoggedSet {
     : { reps: set.reps, durationSec: null, weightKg: set.weightKg, rir: null }
 }
 
+/** Color on the number only: the closer to failure, the warmer. */
 function rirTone(rir: number | null): string {
-  if (rir == null) return 'border-slate-200 bg-white text-slate-500'
-  if (rir <= 0) return 'border-rose-200 bg-rose-50 text-rose-700'
-  if (rir === 1) return 'border-amber-200 bg-amber-50 text-amber-800'
-  return 'border-sky-200 bg-sky-50 text-sky-800'
+  if (rir == null) return 'text-slate-500'
+  if (rir <= 0) return 'text-rose-700'
+  if (rir === 1) return 'text-amber-700'
+  return 'text-slate-900'
 }
 
 /** 32.5 reads "32,5" in French; whole weights have no decimal. */
@@ -62,13 +63,15 @@ function parseCount(text: string): number | null {
 }
 
 const REST_DEFAULT = 60
-/** Set number, last time, kg, reps, RIR, menu. The header and every set share it, so the columns line up. */
-const SET_ROW = 'grid items-center gap-x-1.5 min-[480px]:gap-x-3'
-const SET_GRID = `${SET_ROW} grid-cols-[1.25rem_minmax(0,1fr)_3.75rem_3.25rem_3.25rem_2rem] min-[480px]:grid-cols-[1.25rem_7.5rem_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_2rem]`
-/** Never done before: no "last time" column, the cells take its place. */
-const SET_GRID_FIRST = `${SET_ROW} grid-cols-[1.25rem_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_2rem]`
-const CELL = 'h-10 rounded-lg border border-slate-200 bg-white px-1 focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-500/20'
-const CELL_INPUT = 'h-full w-full text-center text-sm font-semibold'
+/** Set number, kg, reps, RIR, remove. The header and every set share it, so the lines of the table meet. */
+const SET_GRID = 'grid grid-cols-[1.75rem_minmax(0,1.1fr)_minmax(0,1fr)_3rem_2.25rem] items-stretch min-[480px]:grid-cols-[2.75rem_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.6fr)_2.75rem]'
+const CELL = 'h-11 border-l border-slate-200 transition-colors focus-within:bg-sky-50 focus-within:ring-2 focus-within:ring-inset focus-within:ring-sky-500/50'
+const CELL_INPUT = 'h-full w-full text-center text-[15px] font-semibold'
+/** One press of − or +. */
+const KG_STEP = 2.5
+const SEC_STEP = 5
+/** How long a removed set can be put back. */
+const UNDO_MS = 6000
 
 function setLine(set: StrengthLoggedSet, repsLabel: string): string {
   const work = set.reps != null ? `${set.reps} ${repsLabel}` : `${set.durationSec ?? 0}s`
@@ -100,6 +103,14 @@ function CheckIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="m3.5 8.5 3 3 6-7" />
+    </svg>
+  )
+}
+
+function CrossIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="m3 3 8 8m0-8-8 8" />
     </svg>
   )
 }
@@ -138,6 +149,9 @@ const MUSCLE_TINT: Record<MuscleGroup, { edge: string; chip: string; ink: string
   other: { edge: 'border-l-slate-300', chip: 'bg-slate-100 text-slate-600', ink: 'text-slate-500' },
 }
 
+/** The last library loaded, so opening the editor again shows names and muscles at once while it refreshes. */
+let libraryCache: LibraryExercise[] = []
+
 export function StrengthEditor({
   exercises,
   activities,
@@ -154,7 +168,10 @@ export function StrengthEditor({
   sessionId?: string | null
 }) {
   const t = useT()
-  const [library, setLibrary] = useState<LibraryExercise[]>([])
+  const [library, setLibrary] = useState<LibraryExercise[]>(libraryCache)
+  useEffect(() => {
+    libraryCache = library
+  }, [library])
   const [error, setError] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -348,7 +365,37 @@ function shortDay(date: string): string {
   return fmtDate(date.includes('T') ? new Date(date) : parseDay(date), { day: 'numeric', month: 'short' })
 }
 
-/** One exercise as a small table: what was done last time next to each set, and cells that are edited in place. */
+/** A number of the table: type it, or press − and + beside it. */
+function StepCell({ label, value, step, min, onStep, children }: { label: string; value: number; step: number; min: number; onStep: (value: number) => void; children: ReactNode }) {
+  const t = useT()
+  const button = (delta: number) => (
+    <button
+      type="button"
+      aria-label={t(delta < 0 ? 'Decrease, {name}' : 'Increase, {name}', { name: label })}
+      disabled={delta < 0 ? value <= min : value >= 500}
+      // A phone keeps the field focused when a button is tapped: take what was typed first, then step from it.
+      onPointerDown={(event) => {
+        const field = event.currentTarget.parentElement?.querySelector('input')
+        if (field && field === document.activeElement) field.blur()
+      }}
+      onClick={() => onStep(Math.min(500, Math.max(min, Math.round((value + delta) * 10) / 10)))}
+      className="grid h-full w-[1.875rem] shrink-0 touch-manipulation place-items-center text-sky-700 transition-colors hover:bg-sky-100 focus-visible:bg-sky-100 focus-visible:outline-none active:bg-sky-200 disabled:pointer-events-none disabled:text-slate-300 min-[480px]:w-11"
+    >
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <path d={delta < 0 ? 'M3 7h8' : 'M3 7h8M7 3v8'} />
+      </svg>
+    </button>
+  )
+  return (
+    <div className={`${CELL} flex items-stretch`}>
+      {button(-step)}
+      {children}
+      {button(step)}
+    </div>
+  )
+}
+
+/** One exercise as a small table whose cells are edited in place, with last time summed up in one line above it. */
 function ExerciseCard({
   logged,
   known,
@@ -368,10 +415,16 @@ function ExerciseCard({
   onRemove: () => void
 }) {
   const t = useT()
-  const [menu, setMenu] = useState<{ x: number; y: number; set: number | null } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [help, setHelp] = useState<'description' | 'rir' | null>(null)
   const [noteOpen, setNoteOpen] = useState(false)
-  const [setNoteAt, setSetNoteAt] = useState<number | null>(null)
+  /** The set just removed. Its row stays as an undo line, so nothing moves under the finger. */
+  const [removed, setRemoved] = useState<{ index: number; set: StrengthLoggedSet } | null>(null)
+  useEffect(() => {
+    if (!removed) return
+    const timer = window.setTimeout(() => setRemoved(null), UNDO_MS)
+    return () => window.clearTimeout(timer)
+  }, [removed])
   /** A value just changed, that the sets below do not have yet. */
   const [spread, setSpread] = useState<{ index: number; field: 'weight' | 'work' } | null>(null)
 
@@ -381,7 +434,6 @@ function ExerciseCard({
   const tint = MUSCLE_TINT[known?.muscleGroup ?? 'other']
   const { sets } = logged
   const volume = iso ? sets.reduce((sum, set) => sum + (set.durationSec ?? 0), 0) : Math.round(sets.reduce((sum, set) => sum + set.weightKg * (set.reps ?? 0), 0) * 10) / 10
-  const more = Math.max(0, (previous?.sets.length ?? 0) - sets.length)
 
   const withWork = (set: StrengthLoggedSet, value: number): StrengthLoggedSet => (iso ? { ...set, durationSec: value, reps: null } : { ...set, reps: value, durationSec: null })
   const valueOf = (set: StrengthLoggedSet, field: 'weight' | 'work') => (field === 'weight' ? set.weightKg : setValue(set, iso))
@@ -401,7 +453,34 @@ function ExerciseCard({
     setSpread(null)
   }
 
-  const grid = previous ? SET_GRID : SET_GRID_FIRST
+  // One piece per weight: "3 × 8 à 30 kg" when the reps were the same, "8, 8, 6 à 45 kg" when they changed.
+  const lastPieces = setsByWeight(previous?.sets ?? []).map(({ weightKg, values }) => {
+    const same = values.every((value) => value === values[0])
+    const amount = same && values.length > 1 ? `${values.length} × ${values[0]}` : values.join(', ')
+    const work = iso ? `${amount} s` : same && values.length > 1 ? amount : `${amount} ${t('reps')}`
+    if (weightKg > 0) return t('{work} at {weight} kg', { work, weight: kgText(weightKg) })
+    return iso ? work : t('{work} at bodyweight', { work })
+  })
+
+  const removeSet = (index: number) => {
+    setSpread(null)
+    setRemoved({ index, set: sets[index] })
+    onChange({ ...logged, sets: sets.filter((_, at) => at !== index) })
+  }
+  const undoRemove = () => {
+    if (!removed) return
+    onChange({ ...logged, sets: [...sets.slice(0, removed.index), removed.set, ...sets.slice(removed.index)] })
+    setRemoved(null)
+  }
+  const undoRow = removed ? (
+    <li key="removed" role="status" className="flex h-11 items-center justify-center gap-3 border-t border-slate-200 bg-slate-50 text-sm text-slate-600">
+      {t('Set {n} removed', { n: removed.index + 1 })}
+      <button type="button" onClick={undoRemove} className="rounded-lg px-2.5 py-1.5 font-semibold text-sky-700 hover:bg-sky-100">
+        {t('Undo')}
+      </button>
+    </li>
+  ) : null
+
   const volumeText = volume > 0 ? (iso ? `${num(volume)} s` : `${kgText(volume)} kg`) : null
 
   // Finished: one line, so the next exercise moves up. The whole line opens it again.
@@ -447,7 +526,7 @@ function ExerciseCard({
           type="button"
           aria-label={t('Options for {name}', { name })}
           aria-haspopup="menu"
-          onClick={(event) => setMenu({ ...menuPoint(event, event.currentTarget), set: null })}
+          onClick={(event) => setMenu(menuPoint(event, event.currentTarget))}
           className="-mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-sky-50 hover:text-sky-700"
         >
           <MoreIcon />
@@ -456,83 +535,96 @@ function ExerciseCard({
 
       {help === 'description' && known?.description ? <p className="mt-1 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">{known.description}</p> : null}
 
-      <div className={`${grid} mt-2 text-center text-[11px] text-slate-500`}>
-        <span />
-        {previous ? (
-          <span className="truncate text-left">
-            {t('Last time')}
-            <span className="hidden min-[480px]:inline">, {shortDay(previous.date)}</span>
-          </span>
-        ) : null}
-        <span>kg</span>
-        <span>{iso ? t('seconds') : t('reps')}</span>
-        <span className="flex items-center justify-center gap-1">
-          {t('RIR')}
-          <InfoMark open={help === 'rir'} label={t('Reps in reserve')} onToggle={() => setHelp((current) => (current === 'rir' ? null : 'rir'))} />
-        </span>
-        <span />
-      </div>
-      {help === 'rir' ? (
-        <p className="mt-1 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
-          {t('RIR is how many more reps you could still have done. 0 means you stopped at the last rep you could do.')}
+      {previous && lastPieces.length > 0 ? (
+        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-slate-600">
+          <span className="mr-0.5">{t('Last time, {date}', { date: shortDay(previous.date) })}</span>
+          {lastPieces.map((piece, index) => (
+            <span key={index} className="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-700">
+              {piece}
+            </span>
+          ))}
         </p>
       ) : null}
 
-      <ol className="mt-1 flex flex-col gap-1.5">
-        {sets.map((set, index) => {
-          const last = previous?.sets[index]
-          const label = `${name}, ${t('set {n}', { n: index + 1 })}`
-          return (
-            <li key={index}>
-              <div className={grid}>
-                <span className="text-center text-xs font-semibold tabular-nums text-slate-500">{index + 1}</span>
-                {previous ? (
-                  <span className="truncate text-sm tabular-nums text-slate-600">{last ? `${last.weightKg > 0 ? kgText(last.weightKg) : t('Bodyweight')} × ${setValue(last, iso)}` : '–'}</span>
-                ) : null}
-                <Field label={`${label}, ${t('Weight')}`} value={set.weightKg} format={kgText} parse={parseKg} onCommit={(value) => commit(index, 'weight', value)} className={CELL} inputClass={CELL_INPUT} />
-                <Field label={`${label}, ${iso ? t('Hold time') : t('Reps')}`} value={setValue(set, iso)} format={String} parse={parseCount} onCommit={(value) => commit(index, 'work', value)} inputMode="numeric" className={CELL} inputClass={CELL_INPUT} />
-                <select
-                  aria-label={`${label}, ${t('Reps in reserve')}`}
-                  value={set.rir ?? ''}
-                  onChange={(event) => patchSet(index, { ...set, rir: event.target.value === '' ? null : Number(event.target.value) })}
-                  className={`h-10 w-full cursor-pointer appearance-none rounded-lg border text-center text-sm font-semibold tabular-nums outline-none [text-align-last:center] focus-visible:border-sky-500 focus-visible:ring-2 focus-visible:ring-sky-500/20 ${rirTone(set.rir)}`}
-                >
-                  <option value="">–</option>
-                  {[0, 1, 2, 3].map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                  {/* Anything above 4 was logged elsewhere: keep its value. */}
-                  <option value={Math.max(4, set.rir ?? 4)}>4+</option>
-                </select>
-                <button
-                  type="button"
-                  aria-label={t('Options for {name}', { name: label })}
-                  aria-haspopup="menu"
-                  onClick={(event) => setMenu({ ...menuPoint(event, event.currentTarget), set: index })}
-                  className={`grid h-10 w-8 place-items-center rounded-lg text-slate-400 hover:bg-sky-50 hover:text-sky-700 ${set.note && sets.length === 1 ? 'invisible' : ''}`}
-                >
-                  <MoreIcon />
-                </button>
-              </div>
-              {set.note || setNoteAt === index ? (
-                <input
-                  aria-label={`${label}, ${t('Set note')}`}
-                  value={set.note ?? ''}
-                  placeholder={t('Set note')}
-                  autoFocus={setNoteAt === index}
-                  onChange={(event) => patchSet(index, { ...set, note: event.target.value || null })}
-                  onFocus={() => setSetNoteAt(index)}
-                  onBlur={() => setSetNoteAt((current) => (current === index ? null : current))}
-                  className="mt-1 w-full rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-sky-500/20"
-                />
-              ) : null}
-            </li>
-          )
-        })}
-      </ol>
-      {more > 0 ? <p className="mt-1.5 text-xs text-slate-500">{plural(more, '{count} more set last time', '{count} more sets last time')}</p> : null}
+      <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
+        <div className={`${SET_GRID} h-9 !items-center bg-slate-50 text-center text-xs text-slate-600`}>
+          <span className="max-[479px]:sr-only">{t('Set')}</span>
+          <span className="min-[480px]:hidden" />
+          <span>kg</span>
+          <span>{iso ? t('seconds') : t('reps')}</span>
+          <span className="flex items-center justify-center gap-1">
+            {t('RIR')}
+            <InfoMark open={help === 'rir'} label={t('Reps in reserve')} onToggle={() => setHelp((current) => (current === 'rir' ? null : 'rir'))} />
+          </span>
+          <span />
+        </div>
+        {help === 'rir' ? (
+          <p className="border-t border-slate-200 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+            {t('RIR is how many more reps you could still have done. 0 means you stopped at the last rep you could do.')}
+          </p>
+        ) : null}
+
+        <ol>
+          {sets.map((set, index) => {
+            const label = `${name}, ${t('set {n}', { n: index + 1 })}`
+            return (
+              <Fragment key={index}>
+                {removed?.index === index ? undoRow : null}
+                <li className={`${SET_GRID} border-t border-slate-200`}>
+                  <span className="grid place-items-center text-sm tabular-nums text-slate-500">{index + 1}</span>
+                  <StepCell label={`${label}, ${t('Weight')}`} value={set.weightKg} step={KG_STEP} min={0} onStep={(value) => commit(index, 'weight', value)}>
+                    <Field label={`${label}, ${t('Weight')}`} value={set.weightKg} format={kgText} parse={parseKg} onCommit={(value) => commit(index, 'weight', value)} className="min-w-0 flex-1" inputClass={CELL_INPUT} />
+                  </StepCell>
+                  <StepCell label={`${label}, ${iso ? t('Hold time') : t('Reps')}`} value={setValue(set, iso)} step={iso ? SEC_STEP : 1} min={1} onStep={(value) => commit(index, 'work', value)}>
+                    <Field label={`${label}, ${iso ? t('Hold time') : t('Reps')}`} value={setValue(set, iso)} format={String} parse={parseCount} onCommit={(value) => commit(index, 'work', value)} inputMode="numeric" className="min-w-0 flex-1" inputClass={CELL_INPUT} />
+                  </StepCell>
+                  <select
+                    aria-label={`${label}, ${t('Reps in reserve')}`}
+                    value={set.rir ?? ''}
+                    onChange={(event) => patchSet(index, { ...set, rir: event.target.value === '' ? null : Number(event.target.value) })}
+                    className={`${CELL} w-full cursor-pointer hover:bg-sky-50 appearance-none bg-transparent text-center text-[15px] font-semibold tabular-nums outline-none [text-align-last:center] ${rirTone(set.rir)}`}
+                  >
+                    <option value="">–</option>
+                    {[0, 1, 2, 3].map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                    {/* Anything above 4 was logged elsewhere: keep its value. */}
+                    <option value={Math.max(4, set.rir ?? 4)}>4+</option>
+                  </select>
+                  {/* The last set stays: removing the whole exercise is in the menu above. */}
+                  {sets.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={`${t('Remove set')}, ${label}`}
+                      title={t('Remove set')}
+                      onClick={() => removeSet(index)}
+                      className="grid place-items-center border-l border-slate-200 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:bg-rose-50 focus-visible:text-rose-600 focus-visible:outline-none"
+                    >
+                      <CrossIcon />
+                    </button>
+                  ) : (
+                    <span className="border-l border-slate-200" />
+                  )}
+                </li>
+              </Fragment>
+            )
+          })}
+          {removed && removed.index >= sets.length ? undoRow : null}
+        </ol>
+        <button
+          type="button"
+          onClick={() => {
+            const last = sets[sets.length - 1]
+            setRemoved(null)
+            onChange({ ...logged, sets: [...sets, last ? copyNextSet(last, iso) : blankSet(mode)] })
+          }}
+          className="h-11 w-full border-t border-slate-200 text-sm font-semibold text-sky-700 transition-colors hover:bg-sky-50 focus-visible:bg-sky-50 focus-visible:outline-none"
+        >
+          + {t('Add set')}
+        </button>
+      </div>
 
       {noteOpen || logged.note ? (
         <textarea
@@ -549,16 +641,6 @@ function ExerciseCard({
       ) : null}
 
       <div className="mt-2 flex items-center justify-between gap-2 text-xs font-semibold text-sky-700">
-        <button
-          type="button"
-          onClick={() => {
-            const last = sets[sets.length - 1]
-            onChange({ ...logged, sets: [...sets, last ? copyNextSet(last, iso) : blankSet(mode)] })
-          }}
-          className="-ml-1 rounded-lg px-2 py-2 hover:bg-sky-50"
-        >
-          + {t('Set')}
-        </button>
         <Field
           label={`${name}, ${t('Rest between sets')}`}
           value={logged.restSec ?? null}
@@ -575,9 +657,7 @@ function ExerciseCard({
           inputClass="h-8 w-12 border border-slate-200 text-center text-sm font-semibold focus:border-sky-500"
           className="!items-center font-normal text-slate-500"
         />
-        {logged.note || noteOpen ? (
-          <span className="w-14" />
-        ) : (
+        {logged.note || noteOpen ? null : (
           <button type="button" onClick={() => setNoteOpen(true)} className="-mr-1 rounded-lg px-2 py-2 hover:bg-sky-50">
             + {t('Note')}
           </button>
@@ -613,28 +693,7 @@ function ExerciseCard({
           y={menu.y}
           label={name}
           onClose={() => setMenu(null)}
-          items={
-            menu.set === null
-              ? [
-                  { label: t('Remove exercise'), danger: true, icon: <TrashIcon />, onSelect: onRemove },
-                ]
-              : [
-                  ...(sets[menu.set]?.note ? [] : [{ label: t('Add a note'), onSelect: () => setSetNoteAt(menu.set) }]),
-                  ...(sets.length > 1
-                    ? [
-                        {
-                          label: t('Remove set'),
-                          danger: true,
-                          icon: <TrashIcon />,
-                          onSelect: () => {
-                            setSpread(null)
-                            onChange({ ...logged, sets: sets.filter((_, at) => at !== menu.set) })
-                          },
-                        },
-                      ]
-                    : []),
-                ]
-          }
+          items={[{ label: t('Remove exercise'), danger: true, icon: <TrashIcon />, onSelect: onRemove }]}
         />
       ) : null}
     </section>

@@ -421,9 +421,29 @@ button {
   animation: arrive 0.2s ease-out;
 }
 
+/* Session editor: the other sport comes in from the side its button is on. */
+@keyframes sport-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+
+.sport-in-right {
+  --from: 24px;
+  animation: sport-in 0.24s ease-out;
+}
+
+.sport-in-left {
+  --from: -24px;
+  animation: sport-in 0.24s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cal-slide-next,
   .cal-slide-prev,
+  .sport-in-left,
+  .sport-in-right,
   .arrive,
   .animate-arrive {
     animation: none !important;
