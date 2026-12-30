@@ -255,3 +255,15 @@ export function firstSetFromLast(
     ? { reps: null, durationSec: last.durationSec && last.durationSec > 0 ? last.durationSec : 30, weightKg: last.weightKg, rir: null }
     : { reps: last.reps && last.reps > 0 ? last.reps : 8, durationSec: null, weightKg: last.weightKg, rir: null }
 }
+
+/** Sets in the order done, joined while the weight stays the same: reps (or seconds) of each. */
+export function setsByWeight(sets: StrengthLoggedSet[]): { weightKg: number; values: number[] }[] {
+  const groups: { weightKg: number; values: number[] }[] = []
+  for (const set of sets) {
+    const value = set.reps ?? set.durationSec ?? 0
+    const last = groups[groups.length - 1]
+    if (last && last.weightKg === set.weightKg) last.values.push(value)
+    else groups.push({ weightKg: set.weightKg, values: [value] })
+  }
+  return groups
+}

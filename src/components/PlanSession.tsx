@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { SessionLoad } from './SessionLoad'
 import { SportIcon } from './SportIcon'
 import { formatDistance, formatDuration, formatPaceOrSpeed, formatWhen } from '../lib/format'
@@ -110,21 +110,25 @@ export function SessionEditor({
       return { ...current, tag, blocks }
     })
 
-  const pickSport = (sport: PlanSport) =>
-    setDraft((current) => {
-      if (sport === current.sport || sport === 'swim' || sport === 'ride') return current
-      if (sport === 'strength') return { ...current, sport, blocks: [], strength: current.strength ?? [] }
-      return { ...current, sport: 'run', blocks: current.blocks.length ? current.blocks : defaultBlocks(current.tag), strength: undefined }
-    })
+  /** What was entered for the sport left behind, so switching there and back loses nothing. */
+  const kept = useRef<{ blocks?: Block[]; strength?: PlannedSession['strength'] }>({})
+  /** False on opening: only a switch slides the content in. */
+  const [switched, setSwitched] = useState(false)
+  const pickSport = (sport: PlanSport) => {
+    if (sport === draft.sport || sport === 'swim' || sport === 'ride') return
+    setSwitched(true)
+    if (sport === 'strength') {
+      kept.current.blocks = draft.blocks
+      setDraft({ ...draft, sport, blocks: [], strength: draft.strength ?? kept.current.strength ?? [] })
+    } else {
+      kept.current.strength = draft.strength
+      const blocks = draft.blocks.length ? draft.blocks : kept.current.blocks?.length ? kept.current.blocks : defaultBlocks(draft.tag)
+      setDraft({ ...draft, sport: 'run', blocks, strength: undefined })
+    }
+  }
 
   const strength = draft.sport === 'strength'
 
-  const pickers = (
-    <div className="flex flex-col gap-4">
-      <SportPicker value={draft.sport} onChange={pickSport} />
-      {strength ? null : <TagPicker value={draft.tag} onChange={pickTag} />}
-    </div>
-  )
   const save = (
     <button type="button" onClick={() => onSave(draft)} className={`${BTN_PRIMARY} w-full py-3`}>
       {isNew ? t('Add to week') : t('Save')}
@@ -135,45 +139,39 @@ export function SessionEditor({
       {t('Delete session')}
     </button>
   )
-  const title = <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-slate-900">{isNew ? t('New session') : t('Edit session')}</h1>
 
-  if (strength) {
-    return (
-      <div className="mx-auto w-full max-w-2xl">
-        <BackLink onClick={onBack} />
-        {title}
-        <div className="mt-4">{pickers}</div>
-        <StrengthEditor sessionId={draft.id} exercises={draft.strength ?? []} activities={[...activities.values()]} onChange={(next) => setDraft((current) => ({ ...current, strength: next }))} />
-        {/* Stays in sight in a long session. On a phone it sits above the tab bar. */}
-        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-4 bg-gradient-to-t from-white via-white/90 to-white/0 px-2 pb-3 pt-4 md:bottom-0">{save}</div>
-        {remove}
-      </div>
-    )
-  }
-
+  // One tree for both sports: the title, the sport buttons and Save keep their place, only the middle changes.
   return (
     <div className="mx-auto w-full max-w-2xl">
       <BackLink onClick={onBack} />
-      {title}
-      <div className="mt-4 flex flex-col gap-4">
-        <section className={BOARD_PAD}>
-          {pickers}
-          <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-100 pt-5">
-            <span className="font-display text-5xl font-semibold leading-none tabular-nums">{totals.time}</span>
-            <span className="font-display text-2xl font-semibold tabular-nums text-slate-600">{totals.distance}</span>
-          </div>
-          <WorkoutStrip blocks={draft.blocks} tag={draft.tag} kmh={kmh} className="mt-4" />
-          <SessionLoad draft={draft} plan={plan} kmh={kmh} activities={activities} zones={zones} onReuse={setBlocks} />
-        </section>
-        <section className={BOARD_PAD}>
-          <h2 className={SECTION_TITLE}>{t('Workout')}</h2>
-          {isSimple(draft.tag) ? <SimpleEditor draft={draft} pace={pace} onBlocks={setBlocks} /> : <WorkoutCreator draft={draft} pace={pace} onBlocks={setBlocks} />}
-        </section>
-        <div className="flex flex-col gap-2">
-          {save}
-          {remove}
-        </div>
+      <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-slate-900">{isNew ? t('New session') : t('Edit session')}</h1>
+      <div className="mt-4">
+        <SportPicker value={draft.sport} onChange={pickSport} />
       </div>
+      <div key={draft.sport} className={switched ? (strength ? 'sport-in-right' : 'sport-in-left') : undefined}>
+        {strength ? (
+          <StrengthEditor sessionId={draft.id} exercises={draft.strength ?? []} activities={[...activities.values()]} onChange={(next) => setDraft((current) => ({ ...current, strength: next }))} />
+        ) : (
+          <div className="mt-5 flex flex-col gap-4">
+            <section className={BOARD_PAD}>
+              <TagPicker value={draft.tag} onChange={pickTag} />
+              <div className="mt-5 flex items-end justify-between gap-4 border-t border-slate-100 pt-5">
+                <span className="font-display text-5xl font-semibold leading-none tabular-nums">{totals.time}</span>
+                <span className="font-display text-2xl font-semibold tabular-nums text-slate-600">{totals.distance}</span>
+              </div>
+              <WorkoutStrip blocks={draft.blocks} tag={draft.tag} kmh={kmh} className="mt-4" />
+              <SessionLoad draft={draft} plan={plan} kmh={kmh} activities={activities} zones={zones} onReuse={setBlocks} />
+            </section>
+            <section className={BOARD_PAD}>
+              <h2 className={SECTION_TITLE}>{t('Workout')}</h2>
+              {isSimple(draft.tag) ? <SimpleEditor draft={draft} pace={pace} onBlocks={setBlocks} /> : <WorkoutCreator draft={draft} pace={pace} onBlocks={setBlocks} />}
+            </section>
+          </div>
+        )}
+      </div>
+      {/* Stays in sight in a long session. On a phone it sits above the tab bar. */}
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-2 mt-4 bg-gradient-to-t from-white via-white/90 to-white/0 px-2 pb-3 pt-4 md:bottom-0">{save}</div>
+      {remove}
     </div>
   )
 }
@@ -798,8 +796,30 @@ function SportPicker({ value, onChange }: { value: PlanSport; onChange: (sport: 
     { id: 'swim', label: 'Swim', enabled: false },
     { id: 'ride', label: 'Bike', enabled: false },
   ]
+  // The highlight is one element that slides to the chosen sport.
+  const track = useRef<HTMLDivElement>(null)
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = track.current
+    if (!el) return
+    const place = () => {
+      const button = el.querySelector<HTMLElement>('[aria-checked="true"]')
+      if (button) setPill({ left: button.offsetLeft, width: button.offsetWidth })
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [value])
   return (
-    <div role="radiogroup" aria-label={t('Sport')} className="flex flex-wrap gap-2">
+    <div ref={track} role="radiogroup" aria-label={t('Sport')} className="relative flex rounded-xl bg-slate-100 p-1 sm:w-fit">
+      {pill ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-1 left-0 rounded-lg bg-white shadow-sm ring-1 ring-inset ring-sky-300 transition-[transform,width] duration-[240ms] ease-out motion-reduce:transition-none"
+          style={{ width: pill.width, transform: `translateX(${pill.left}px)` }}
+        />
+      ) : null}
       {sports.map((sport) => {
         const on = sport.enabled && value === sport.id
         return (
@@ -811,7 +831,7 @@ function SportPicker({ value, onChange }: { value: PlanSport; onChange: (sport: 
             disabled={!sport.enabled}
             title={sport.enabled ? undefined : t('Coming soon')}
             onClick={() => onChange(sport.id)}
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${sport.enabled ? '' : 'max-sm:hidden'} ${on ? 'bg-sky-50 text-slate-900 ring-1 ring-inset ring-sky-300' : sport.enabled ? 'text-slate-600 hover:bg-sky-50' : 'cursor-not-allowed text-slate-400'}`}
+            className={`relative flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-colors duration-[240ms] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500/50 sm:flex-none ${sport.enabled ? '' : 'max-sm:hidden'} ${on ? 'text-slate-900' : sport.enabled ? 'text-slate-600 hover:text-slate-900' : 'cursor-not-allowed text-slate-400'}`}
           >
             <SportIcon sport={sport.id} className="h-4 w-4" />
             {t(sport.label)}
