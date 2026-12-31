@@ -6,6 +6,7 @@ import { parseFitUrls } from '../../shared/corosText.js'
 import { markRefused, readCredentials, updateLogin } from '../db/credentials.js'
 import { coros, isCorosFileUrl } from './coros.js'
 import { garmin } from './garmin.js'
+import { fetchUpstream } from './upstream.js'
 
 const TIMEOUT_MS = 60 * 1000
 /** Garmin tokens live 24 hours. */
@@ -25,9 +26,9 @@ const refusedError = () => new WatchError(409, 'login_refused', 'The connection 
 const limitError = () => new WatchError(429, 'limit', 'Limit reached')
 const unavailable = () => new WatchError(502, 'unavailable', 'The service did not answer')
 
-async function call(url, init = {}) {
+async function call(connector, url, init = {}) {
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    return await fetchUpstream(connector, url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
   } catch {
     throw unavailable()
   }
@@ -58,7 +59,7 @@ async function garminToken(userId, stale = null) {
   const state = loginOf(userId, 'garmin')
   if (state.token && state.token !== stale && Date.now() < state.tokenExpiresAt) return state.token
   return once(`garmin:${userId}`, async () => {
-    const response = await call(`${garmin.host}/personalapitoken-service/personal-api/personal-api-key/token`, {
+    const response = await call(garmin, `${garmin.host}/personalapitoken-service/personal-api/personal-api-key/token`, {
       method: 'POST',
       headers: { authorization: `ApiKey ${state.apiKey}` },
     })
@@ -84,7 +85,7 @@ async function garminToken(userId, stale = null) {
 }
 
 async function garminGet(userId, path) {
-  const get = (token) => call(`${garmin.host}${path}`, { headers: { authorization: `Bearer ${token}` } })
+  const get = (token) => call(garmin, `${garmin.host}${path}`, { headers: { authorization: `Bearer ${token}` } })
   const token = await garminToken(userId)
   let response = await get(token)
   if (response.status === 401) response = await get(await garminToken(userId, token))
@@ -103,7 +104,7 @@ async function corosLogin(userId, stale = null) {
   if (state.accessToken !== stale && Date.now() < state.tokenExpiresAt - COROS_MARGIN_MS) return state
   return once(`coros:${userId}`, async () => {
     const host = corosHost(state)
-    const discovery = await call(`${host}/.well-known/oauth-authorization-server`)
+    const discovery = await call(coros, `${host}/.well-known/oauth-authorization-server`)
     if (!discovery.ok) throw unavailable()
     let endpoint
     try {
@@ -111,7 +112,7 @@ async function corosLogin(userId, stale = null) {
     } catch {
       throw unavailable()
     }
-    const response = await call(`${host}${endpoint.pathname}${endpoint.search}`, {
+    const response = await call(coros, `${host}${endpoint.pathname}${endpoint.search}`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: state.refreshToken, client_id: state.clientId }).toString(),
@@ -154,7 +155,7 @@ async function rpc(session, message) {
   const headers = { authorization: `Bearer ${session.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
   if (session.protocol) headers['mcp-protocol-version'] = session.protocol
   if (session.id) headers['mcp-session-id'] = session.id
-  return call(`${session.host}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', ...message }) })
+  return call(coros, `${session.host}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', ...message }) })
 }
 
 /** Null when COROS rejects the access token. */
@@ -251,7 +252,7 @@ export async function answerWatch(userId, route, params) {
   if (route === '/coros/file') {
     const [url] = parseFitUrls(await corosTool(userId, 'queryActivityFitFileDownloadUrls', { ...corosActivity(params), limit: 1 }))
     if (!url || !isCorosFileUrl(url)) throw new WatchError(404, 'no_file', 'No file')
-    const response = await call(url)
+    const response = await call(coros, url)
     if (!response.ok) throw unavailable()
     return { file: response }
   }

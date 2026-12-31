@@ -4,6 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import { gunzipSync } from 'node:zlib'
 import { coros, isCorosFileUrl } from './connectors/coros.js'
 import { garmin } from './connectors/garmin.js'
+import { fetchUpstream } from './connectors/upstream.js'
 import { WatchError, answerWatch } from './connectors/watch.js'
 import {
   addShare,
@@ -51,7 +52,7 @@ const allowedOrigin = (process.env.CORS_ORIGIN || '*').trim()
 const CORS = {
   'access-control-allow-origin': allowedOrigin,
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-upstream-host, x-act-as',
+  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-upstream-host, x-act-as, x-session-token',
   'access-control-expose-headers': 'mcp-session-id, www-authenticate, content-type',
   'access-control-max-age': '86400',
 }
@@ -513,6 +514,13 @@ async function handleConnector(req, res, url) {
   const connector = match ? byName.get(match[1]) : undefined
   if (!connector) return false
 
+  // The session has its own header: `authorization` holds the Garmin or COROS login. The answer is not 401, which the app
+  // reads as that login being refused: versions before this one would then delete it from the account.
+  if (!userFromAuth(`Bearer ${req.headers['x-session-token'] ?? ''}`)) {
+    sendJson(res, 428, { error: 'Sign in needed' }, CORS)
+    return true
+  }
+
   const body = await readBody(req)
 
   if (connector.name === 'coros' && req.method === 'POST' && (match[2] || '') === '/_download') {
@@ -522,7 +530,7 @@ async function handleConnector(req, res, url) {
         sendJson(res, 400, { error: 'Only https coros.com download URLs are allowed' }, CORS)
         return true
       }
-      const upstream = await fetch(fileUrl)
+      const upstream = await fetchUpstream(connector, fileUrl)
       const bytes = Buffer.from(await upstream.arrayBuffer())
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
       console.log(`[coros] _download ${upstream.status} ${contentType} (${bytes.length} bytes)`)
@@ -545,24 +553,11 @@ async function handleConnector(req, res, url) {
 
   const target = upstreamHost(connector, req) + (match[2] || '/')
   try {
-    const upstream = await fetch(target + url.search, {
+    const response = await fetchUpstream(connector, target + url.search, {
       method: req.method,
       headers,
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
-      redirect: 'manual',
     })
-    let response = upstream
-    const location = upstream.headers.get('location')
-    if ((upstream.status === 301 || upstream.status === 302 || upstream.status === 307 || upstream.status === 308) && location) {
-      if (connector.name === 'coros') {
-        console.log(`[coros] ${req.method} ${target} -> ${upstream.status} redirect to ${location.split('?')[0]}`)
-      }
-      response = await fetch(location, {
-        method: req.method,
-        headers,
-        body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
-      })
-    }
     const bytes = Buffer.from(await response.arrayBuffer())
     const out = { ...CORS }
     for (const name of PASS_RES) {

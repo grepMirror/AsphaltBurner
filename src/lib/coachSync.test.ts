@@ -80,3 +80,11 @@ describe('sync by the athlete', () => {
     expect(calls.indexOf('saved')).toBeLessThan(calls.indexOf('/mcp'))
   })
 })
+
+it('does not take a missing AsphaltBurner session for a refused watch login', async () => {
+  const relay = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 428 }))
+  vi.stubGlobal('fetch', relay)
+  await expect(syncGarmin({ ...garmin, viaServer: undefined, apiKey: 'k' }, hooks(), 'p2')).rejects.toMatchObject({ refused: false, resetToken: false })
+  await expect(syncCoros({ ...coros, viaServer: undefined, clientId: 'c', refreshToken: 'r', host: 'https://mcpeu.coros.com' }, hooks())).rejects.toMatchObject({ refused: false })
+  expect(relay.mock.calls.every(([, init]) => new Headers(init?.headers).has('x-session-token'))).toBe(true)
+})

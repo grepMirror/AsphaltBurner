@@ -1,11 +1,11 @@
 import type { Activity, CorosState } from '../types'
 import { parseFitUrls, unwrapMcpText } from '../../backend/shared/corosText.js'
 import { t } from './i18n'
-import { BACKEND_URL, backendOnline } from './backend'
+import { backendOnline } from './backend'
+import { RelaySignedOut, relayFetch } from './relay'
 import * as api from './server/api'
 import { parseFit, sportFromType } from './strava'
 
-const API = `${BACKEND_URL}/connectors/coros`
 const SCOPES = 'openid mcp.tools offline_access'
 const OAUTH_PATH = '/oauth/coros'
 const PKCE_KEY = 'asphaltburner.coros.pkce'
@@ -126,17 +126,22 @@ async function sha256Base64Url(value: string): Promise<string> {
     .replace(/=+$/g, '')
 }
 
-async function proxyFetch(host: string, path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('x-upstream-host', host)
+async function corosFetch(path: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(`${API}${path}`, { ...init, headers })
-  } catch {
+    return await relayFetch(`/coros${path}`, init)
+  } catch (cause) {
+    if (cause instanceof RelaySignedOut) throw new CorosStop(t('You are not signed in.'), 'stop')
     if (!(await backendOnline())) {
       throw new CorosStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
     }
     throw new CorosStop(t('Could not reach COROS. Sync stopped; try Sync again.'))
   }
+}
+
+function proxyFetch(host: string, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  headers.set('x-upstream-host', host)
+  return corosFetch(path, { ...init, headers })
 }
 
 function parseWwwAuthenticate(header: string | null): string | null {
@@ -499,7 +504,7 @@ export function parseActivityDetail(rawText: string): CorosDetailSummary {
 }
 
 async function downloadFit(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(`${API}/_download`, {
+  const response = await corosFetch('/_download', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ url }),

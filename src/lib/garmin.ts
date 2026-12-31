@@ -1,15 +1,15 @@
 import JSZip from 'jszip'
 import type { Activity, ActivityMetrics, GarminState } from '../types'
 import { mergeMetrics } from './activityModel'
-import { BACKEND_URL, backendOnline } from './backend'
+import { backendOnline } from './backend'
 import { localDayKey } from './calendar'
 import { t } from './i18n'
 import { localWritesLocked } from './localWipe'
+import { RelaySignedOut, relayFetch } from './relay'
 import * as api from './server/api'
 import { parseFit, sportFromType, type TrackFile } from './strava'
 
 // The page talks to the backend, which calls Garmin. The browser cannot (CORS).
-const API = `${BACKEND_URL}/connectors/garmin`
 const PAGE = 20
 const PAUSE_MS = 500
 const TOKEN_MS = 23 * 60 * 60 * 1000
@@ -181,10 +181,11 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const maxDay = (current: string | null, day: string) => (current === null || day > current ? day : current)
 const minDay = (current: string | null, day: string) => (current === null || day < current ? day : current)
 
-async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
+async function fetchGarmin(path: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init)
-  } catch {
+    return await relayFetch(`/garmin${path}`, init)
+  } catch (cause) {
+    if (cause instanceof RelaySignedOut) throw new GarminStop(t('You are not signed in.'))
     // Any network failure lands here (tab sleep, aborted sync, proxy blip) — not only a stopped Docker box.
     if (!(await backendOnline())) {
       throw new GarminStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
@@ -195,7 +196,7 @@ async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
 
 /** Exchanges a Personal API key for a 24-hour bearer token. Garmin has no refresh token. */
 export async function issueToken(apiKey: string, profileId?: string): Promise<{ token: string; expiresAt: number }> {
-  const response = await fetchGarmin(`${API}/personalapitoken-service/personal-api/personal-api-key/token`, {
+  const response = await fetchGarmin(`/personalapitoken-service/personal-api/personal-api-key/token`, {
     method: 'POST',
     headers: { Authorization: `ApiKey ${apiKey}` },
   })
@@ -247,7 +248,7 @@ export async function connectGarmin(apiKey: string, profileId: string): Promise<
 }
 
 async function garminGet(path: string, token: string): Promise<Response> {
-  const response = await fetchGarmin(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  const response = await fetchGarmin(path, { headers: { Authorization: `Bearer ${token}` } })
   if (response.status === 401) throw new GarminStop(t('Garmin session expired. Sync again to refresh it.'), true)
   if (response.status === 429) throw new GarminStop(t('Garmin rate limit reached. What was saved is kept; sync again later.'))
   if (!response.ok) throw new GarminStop(t('Garmin answered {status}. Sync stopped; what was saved is kept.', { status: response.status }))

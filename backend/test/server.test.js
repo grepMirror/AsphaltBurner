@@ -25,7 +25,9 @@ function raw(text, { cut = false } = {}) {
 }
 
 it('logs a COROS call without what COROS answered', async () => {
-  const response = await fetch(`${server.baseUrl}/connectors/coros/mcp`, { method: 'POST', body: '{}' })
+  const account = await fetch(`${server.baseUrl}/auth/register`, { method: 'POST', body: JSON.stringify({ invite: server.invite, username: 'reader', password: 'a long password' }) })
+  const headers = { 'x-session-token': (await account.json()).token }
+  const response = await fetch(`${server.baseUrl}/connectors/coros/mcp`, { method: 'POST', body: '{}', headers })
   expect(await response.text()).toBe(COROS_ANSWER)
   await expect.poll(server.log).toMatch(/\[coros\] POST https:\/\/mcp\.coros\.com\/mcp -> 200 \(text\/event-stream, \d+ bytes\)/)
   for (const secret of ['12.345678', '151 bpm', 'fake-test-token']) expect(server.log()).not.toContain(secret)
