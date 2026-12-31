@@ -138,6 +138,12 @@ export const frShell = {
   Problem: 'Problème',
   'Not connected': 'Non connecté',
   Connected: 'Connecté',
+  'Reconnect needed': 'À reconnecter',
+  Reconnect: 'Reconnecter',
+  '{service}: your login no longer works. Reconnect it to keep receiving your workouts.':
+    '{service}\u00a0: votre connexion ne fonctionne plus. Reconnectez-la pour continuer à recevoir vos séances.',
+  '{service}: the login of {name} no longer works. New workouts will arrive once {name} reconnects it.':
+    '{service}\u00a0: la connexion de {name} ne fonctionne plus. Les nouvelles séances arriveront quand {name} l’aura rétablie.',
   'Not set up on this build. It needs VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_API_KEY and VITE_GOOGLE_APP_ID.':
     'Non configuré dans cette version. Il faut VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_API_KEY et VITE_GOOGLE_APP_ID.',
   'Sign in': 'Se connecter',

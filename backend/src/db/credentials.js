@@ -25,7 +25,7 @@ export function credentialsPath(userId) {
 }
 
 function emptyDoc() {
-  return { garmin: null, coros: null, updatedAt: '' }
+  return { garmin: null, coros: null, refused: {}, updatedAt: '' }
 }
 
 function encrypt(plain) {
@@ -56,6 +56,7 @@ function readDoc(userId) {
     return {
       garmin: parsed?.garmin && typeof parsed.garmin === 'object' ? parsed.garmin : null,
       coros: parsed?.coros && typeof parsed.coros === 'object' ? parsed.coros : null,
+      refused: parsed?.refused && typeof parsed.refused === 'object' ? parsed.refused : {},
       updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : '',
     }
   } catch {
@@ -68,10 +69,10 @@ function writeDoc(userId, doc) {
   const next = {
     garmin: doc.garmin ?? null,
     coros: doc.coros ?? null,
+    refused: doc.refused ?? {},
     updatedAt: new Date().toISOString(),
   }
   fs.writeFileSync(credentialsPath(userId), encrypt(JSON.stringify(next)), { mode: 0o600 })
-  return next
 }
 
 function looksGarmin(row) {
@@ -89,10 +90,46 @@ function looksCoros(row) {
   )
 }
 
-/** Private connector secrets for one account. Never part of profile.json. */
+/** What stays the same for as long as a login does: renewed COROS tokens keep their client. */
+function loginId(provider, state) {
+  return provider === 'garmin' ? state?.apiKey : state?.clientId
+}
+
+const TOKEN_KEYS = { garmin: ['token', 'tokenExpiresAt'], coros: ['accessToken', 'refreshToken', 'tokenExpiresAt'] }
+
+/** Private connector secrets for one account. Never part of profile.json. `refused` marks a login the service no longer accepts. */
 export function readCredentials(userId) {
   const doc = readDoc(userId)
-  return { garmin: doc.garmin, coros: doc.coros, updatedAt: doc.updatedAt }
+  const out = (provider) => (doc[provider] && doc.refused[provider] ? { ...doc[provider], refused: true } : doc[provider])
+  return { garmin: out('garmin'), coros: out('coros'), updatedAt: doc.updatedAt }
+}
+
+/** Changes a login only while `isSame` still recognises it, so an answer about an old login never touches a new one. */
+function changeLogin(userId, provider, isSame, change) {
+  const doc = readDoc(userId)
+  if (!doc[provider] || !isSame(doc[provider])) return false
+  change(doc)
+  writeDoc(userId, doc)
+  return true
+}
+
+/** Saves renewed tokens. They prove that the login works. */
+export function updateLogin(userId, provider, id, patch) {
+  return changeLogin(userId, provider, (state) => loginId(provider, state) === id, (doc) => {
+    doc[provider] = { ...doc[provider], ...patch }
+    delete doc.refused[provider]
+  })
+}
+
+/**
+ * Remembers that the service refused a login, until the athlete reconnects. `secret` is what was refused: the Garmin key
+ * or the COROS refresh token. A login that was renewed meanwhile is left alone.
+ */
+export function markRefused(userId, provider, secret) {
+  const isSame = (state) => (provider === 'garmin' ? state.apiKey : state.refreshToken) === secret
+  return changeLogin(userId, provider, isSame, (doc) => {
+    doc.refused[provider] = new Date().toISOString()
+  })
 }
 
 export function putCredential(userId, provider, state) {
@@ -100,13 +137,23 @@ export function putCredential(userId, provider, state) {
   if (provider === 'garmin' && !looksGarmin(state)) throw Object.assign(new Error('Invalid Garmin credentials'), { status: 400 })
   if (provider === 'coros' && !looksCoros(state)) throw Object.assign(new Error('Invalid COROS credentials'), { status: 400 })
   const doc = readDoc(userId)
-  doc[provider] = state
-  return writeDoc(userId, doc)
+  const stored = doc[provider]
+  const { refused: _derived, ...next } = state
+  const sameLogin = stored && loginId(provider, stored) === loginId(provider, next)
+  const age = (Number(next.tokenExpiresAt) || 0) - (Number(stored?.tokenExpiresAt) || 0)
+  // The server may have renewed the login for a coach: a browser with older tokens must not bring them back.
+  if (sameLogin && age < 0) for (const key of TOKEN_KEYS[provider]) next[key] = stored[key]
+  if (!sameLogin || age > 0) delete doc.refused[provider]
+  doc[provider] = next
+  writeDoc(userId, doc)
+  return readCredentials(userId)
 }
 
 export function deleteCredential(userId, provider) {
   if (!PROVIDERS.has(provider)) throw Object.assign(new Error('Unknown provider'), { status: 400 })
   const doc = readDoc(userId)
   doc[provider] = null
-  return writeDoc(userId, doc)
+  delete doc.refused[provider]
+  writeDoc(userId, doc)
+  return readCredentials(userId)
 }

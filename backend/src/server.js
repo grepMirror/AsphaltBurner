@@ -1,7 +1,10 @@
 import http from 'node:http'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { gunzipSync } from 'node:zlib'
-import { coros } from './connectors/coros.js'
+import { coros, isCorosFileUrl } from './connectors/coros.js'
 import { garmin } from './connectors/garmin.js'
+import { WatchError, answerWatch } from './connectors/watch.js'
 import {
   addShare,
   changePassword,
@@ -20,7 +23,7 @@ import {
   userFromAuth,
 } from './db/app.js'
 import { handleMcpHttp } from './mcp/handler.js'
-import { deleteCredential, putCredential, readCredentials } from './db/credentials.js'
+import { deleteCredential, markRefused, putCredential, readCredentials } from './db/credentials.js'
 import { createExercise, deleteExercise, deleteUserExercises, listExercises, updateExercise } from './db/exercises.js'
 import {
   deleteActivity,
@@ -145,10 +148,11 @@ async function handleAuth(req, res, url) {
   return false
 }
 
-/** Routes a coach may call while acting as an athlete: reads (including credentials for watch sync), profile write (planner + HR only), and live watch activity pushes. */
+/** Routes a coach may call while acting as an athlete: reads (watch data through the server, never the watch logins), profile write (planner + HR only), and live watch activity pushes. */
 function isActingRoute(method, pathname) {
   if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities', '/api/me/credentials', '/api/me/exercises'].includes(pathname)) return true
   if (method === 'GET' && /^\/api\/me\/activities\/[^/]+$/.test(pathname)) return true
+  if (method === 'GET' && (pathname === '/api/me/watch' || pathname.startsWith('/api/me/watch/'))) return true
   if (pathname === '/api/me/exercises' && method === 'POST') return true
   if (/^\/api\/me\/exercises\/[^/]+$/.test(pathname) && (method === 'PUT' || method === 'DELETE')) return true
   return method === 'PUT' && (pathname === '/api/me/profile' || pathname === '/api/me/activities')
@@ -251,6 +255,23 @@ async function handleMcpTokens(req, res, url, actor) {
   return true
 }
 
+/** Garmin and COROS reads for a coach, made here with the athlete's stored login. */
+async function handleWatch(res, url, athlete) {
+  try {
+    const answer = await answerWatch(athlete.id, url.pathname.slice('/api/me/watch'.length), url.searchParams)
+    if (answer?.file) {
+      res.writeHead(200, { ...CORS, 'content-type': 'application/octet-stream' })
+      await pipeline(answer.file.body ? Readable.fromWeb(answer.file.body) : Readable.from([]), res)
+      return
+    }
+    if (answer) sendJson(res, 200, answer.json, CORS)
+    else sendJson(res, 404, { error: 'Unknown watch route' }, CORS)
+  } catch (error) {
+    if (!(error instanceof WatchError)) throw error
+    sendJson(res, error.status, { error: error.message, code: error.code }, CORS)
+  }
+}
+
 /** The signed-in account's exercise library, or the athlete's when acting as them. */
 async function handleExercises(req, res, url, user) {
   if (url.pathname !== '/api/me/exercises' && !url.pathname.startsWith('/api/me/exercises/')) return false
@@ -331,8 +352,15 @@ async function handleMe(req, res, url) {
     return true
   }
 
+  // Only for a coach: an athlete's own browser still syncs with its own login.
+  if (owner && (url.pathname === '/api/me/watch' || url.pathname.startsWith('/api/me/watch/'))) {
+    await handleWatch(res, url, owner)
+    return true
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/me/credentials') {
-    sendJson(res, 200, readCredentials(user.id), CORS)
+    // An athlete's logins never leave the server for a coach. An app from before that finds none and syncs nothing.
+    sendJson(res, 200, owner ? { garmin: null, coros: null, updatedAt: '' } : readCredentials(user.id), CORS)
     return true
   }
 
@@ -356,6 +384,15 @@ async function handleMe(req, res, url) {
       }
       return true
     }
+  }
+
+  // The athlete's own browser found out that the service refuses a login. `login` is the one it tried.
+  const refusedMatch = url.pathname.match(/^\/api\/me\/credentials\/(garmin|coros)\/refused$/)
+  if (refusedMatch && req.method === 'POST') {
+    const body = await readJson(req)
+    markRefused(user.id, refusedMatch[1], String(body?.login ?? ''))
+    sendJson(res, 200, readCredentials(user.id), CORS)
+    return true
   }
 
   if (url.pathname === '/api/me/profile') {
@@ -481,7 +518,7 @@ async function handleConnector(req, res, url) {
   if (connector.name === 'coros' && req.method === 'POST' && (match[2] || '') === '/_download') {
     try {
       const { url: fileUrl } = JSON.parse(body.toString('utf8') || '{}')
-      if (typeof fileUrl !== 'string' || !/^https:\/\/([\w.-]+\.)?coros\.com\//i.test(fileUrl)) {
+      if (!isCorosFileUrl(fileUrl)) {
         sendJson(res, 400, { error: 'Only https coros.com download URLs are allowed' }, CORS)
         return true
       }

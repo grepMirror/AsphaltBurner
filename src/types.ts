@@ -129,7 +129,15 @@ export type Activity = {
   metrics?: ActivityMetrics
 }
 
-export type GarminState = {
+/** What the app knows about a login besides the login itself. */
+type LoginStatus = {
+  /** The service no longer accepts this login: the athlete must reconnect. */
+  refused?: boolean
+  /** A coach's view of an athlete: the server makes the calls, and the key and tokens here are empty. */
+  viaServer?: boolean
+}
+
+export type GarminState = LoginStatus & {
   apiKey: string
   token: string | null
   tokenExpiresAt: number
@@ -141,7 +149,7 @@ export type GarminState = {
   historyComplete: boolean
 }
 
-export type CorosState = {
+export type CorosState = LoginStatus & {
   clientId: string
   accessToken: string
   refreshToken: string

@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AuthGate } from './components/AuthGate'
 import { Brand, Wordmark } from './components/Brand'
 import { ProfileModal } from './components/ProfileModal'
+import { ConnectorWarning } from './components/ConnectorWarning'
 import { WelcomeModal } from './components/WelcomeModal'
 import { ActivitiesProvider, useActivities } from './lib/activities'
 import { ActivitiesPage } from './pages/ActivitiesPage'
@@ -123,8 +124,10 @@ function Shell({
   const [corosOauthError, setCorosOauthError] = useState<string | null>(null)
   /** The popup opens scrolled to the archive drop zone, right after sign-up. */
   const [focusImport, setFocusImport] = useState(false)
-  const openProfile = (toImport = false) => {
+  const [focusConnectors, setFocusConnectors] = useState(false)
+  const openProfile = (toImport = false, toConnectors = false) => {
     setFocusImport(toImport)
+    setFocusConnectors(toConnectors)
     setProfileOpen(true)
   }
   /** Welcome closed: open the profile on the archive drop zone. */
@@ -214,6 +217,8 @@ function Shell({
           </div>
         ) : null}
 
+        <ConnectorWarning athlete={sync.actingAs?.username ?? null} onReconnect={() => openProfile(false, true)} />
+
         {error ? <p className={`${PAGE_BOX} pt-4 text-sm text-rose-600`}>{error}</p> : null}
         {progress ? (
           <p className={`${PAGE_BOX} pt-4 text-sm text-slate-500`}>
@@ -256,6 +261,7 @@ function Shell({
           profile={profile}
           revision={revision}
           focusImport={focusImport}
+          focusConnectors={focusConnectors}
           onRename={(name) => onBook(renameProfile(book, profile.id, name))}
           onHr={(patch) => onBook(updateHr(book, profile.id, patch))}
           onWipeLocal={async () => {

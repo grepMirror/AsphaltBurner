@@ -4,12 +4,15 @@ import { copyText } from '../lib/clipboard'
 import { useActivities } from '../lib/activities'
 import { fmtDate, useT } from '../lib/i18n'
 import { createMcpToken, fetchMcpTokens, revokeMcpToken, type McpToken } from '../lib/server/api'
-import { CopyIcon, CorosIcon, GarminIcon } from './icons'
+import { CopyIcon, CorosIcon, GarminIcon, WarningIcon } from './icons'
+
+/** Where the profile popup scrolls to reconnect a login. */
+export const CONNECTORS_ID = 'connectors'
 
 /** Connectors of the active profile: Garmin, COROS and the AI assistant. The account itself is handled by the sign-in page. */
 export function ConnectorsPanel(_props: { profileName: string }) {
   return (
-    <div className="space-y-3">
+    <div id={CONNECTORS_ID} className="space-y-3">
       <GarminCard />
       <CorosCard />
       <AiAssistantCard />
@@ -23,6 +26,20 @@ const MCP_DAYS = 90
 function formatDay(day: string): string {
   const [year, month, dayOfMonth] = day.split('-').map(Number)
   return fmtDate(new Date(year, month - 1, dayOfMonth), { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** The warning icon stays until the athlete reconnects, also when the message on top of the page was closed. */
+function ConnectionStatus({ connected, refused }: { connected: boolean; refused: boolean }) {
+  const t = useT()
+  if (refused) {
+    return (
+      <span className="flex items-center gap-1 text-xs font-medium text-amber-700">
+        <WarningIcon size={16} />
+        {t('Reconnect needed')}
+      </span>
+    )
+  }
+  return <span className={`text-xs ${connected ? 'text-emerald-600' : 'text-slate-400'}`}>{connected ? t('Connected') : t('Not connected')}</span>
 }
 
 function GarminCard() {
@@ -45,7 +62,7 @@ function GarminCard() {
     }
   }
 
-  const history = !garmin
+  const history = !garmin || garmin.refused
     ? null
     : garmin.historyComplete
       ? t('Up to date. New Garmin activities since your archive will sync here.')
@@ -62,7 +79,7 @@ function GarminCard() {
           <GarminIcon />
           Garmin
         </h3>
-        <span className={`text-xs ${garmin ? 'text-emerald-600' : 'text-slate-400'}`}>{garmin ? t('Connected') : t('Not connected')}</span>
+        <ConnectionStatus connected={garmin !== null} refused={Boolean(garmin?.refused)} />
       </div>
       <p className="mt-1 text-xs text-slate-500">
         {t('Your own activities through the')}{' '}
@@ -100,7 +117,8 @@ function GarminCard() {
             </button>
           </div>
         </div>
-      ) : (
+      ) : null}
+      {!garmin || garmin.refused ? (
         <form
           className="mt-3 flex gap-2"
           onSubmit={(event) => {
@@ -121,7 +139,7 @@ function GarminCard() {
             {connecting ? t('Connecting…') : t('Connect')}
           </button>
         </form>
-      )}
+      ) : null}
 
       {connectError ? <p className="mt-2 text-xs text-rose-600">{connectError}</p> : null}
       {garminError ? <p className="mt-2 text-xs text-rose-600">{garminError}</p> : null}
@@ -146,7 +164,7 @@ function CorosCard() {
     }
   }
 
-  const history = !coros
+  const history = !coros || coros.refused
     ? null
     : coros.historyComplete
       ? t('Full history loaded.')
@@ -163,7 +181,7 @@ function CorosCard() {
           <CorosIcon />
           COROS
         </h3>
-        <span className={`text-xs ${coros ? 'text-emerald-600' : 'text-slate-400'}`}>{coros ? t('Connected') : t('Not connected')}</span>
+        <ConnectionStatus connected={coros !== null} refused={Boolean(coros?.refused)} />
       </div>
       <p className="mt-1 text-xs text-slate-500">
         {t('Your own activities through the official COROS MCP. Sign in with COROS; no password is stored here.')}
@@ -192,7 +210,8 @@ function CorosCard() {
             </button>
           </div>
         </div>
-      ) : (
+      ) : null}
+      {!coros || coros.refused ? (
         <div className="mt-3">
           <button
             type="button"
@@ -203,7 +222,7 @@ function CorosCard() {
             {connecting ? t('Opening COROS…') : t('Connect with COROS')}
           </button>
         </div>
-      )}
+      ) : null}
 
       {connectError ? <p className="mt-2 text-xs text-rose-600">{connectError}</p> : null}
       {corosError ? <p className="mt-2 text-xs text-rose-600">{corosError}</p> : null}
