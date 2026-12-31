@@ -1,14 +1,15 @@
 import JSZip from 'jszip'
 import type { Activity, ActivityMetrics, GarminState } from '../types'
 import { mergeMetrics } from './activityModel'
-import { BACKEND_URL, backendOnline } from './backend'
+import { backendOnline } from './backend'
 import { localDayKey } from './calendar'
 import { t } from './i18n'
 import { localWritesLocked } from './localWipe'
+import { RelaySignedOut, relayFetch } from './relay'
+import * as api from './server/api'
 import { parseFit, sportFromType, type TrackFile } from './strava'
 
 // The page talks to the backend, which calls Garmin. The browser cannot (CORS).
-const API = `${BACKEND_URL}/connectors/garmin`
 const PAGE = 20
 const PAUSE_MS = 500
 const TOKEN_MS = 23 * 60 * 60 * 1000
@@ -61,11 +62,14 @@ export function moveGarminSession(fromOwner: string, toOwner: string): void {
 /** Stops a sync cleanly. What was already saved is kept. */
 export class GarminStop extends Error {
   resetToken: boolean
+  /** Garmin refuses the key itself: only a new key helps. */
+  refused: boolean
 
-  constructor(message: string, resetToken = false) {
+  constructor(message: string, resetToken = false, refused = false) {
     super(message)
     this.name = 'GarminStop'
     this.resetToken = resetToken
+    this.refused = refused
   }
 }
 
@@ -177,10 +181,11 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const maxDay = (current: string | null, day: string) => (current === null || day > current ? day : current)
 const minDay = (current: string | null, day: string) => (current === null || day < current ? day : current)
 
-async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
+async function fetchGarmin(path: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init)
-  } catch {
+    return await relayFetch(`/garmin${path}`, init)
+  } catch (cause) {
+    if (cause instanceof RelaySignedOut) throw new GarminStop(t('You are not signed in.'))
     // Any network failure lands here (tab sleep, aborted sync, proxy blip) — not only a stopped Docker box.
     if (!(await backendOnline())) {
       throw new GarminStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
@@ -191,12 +196,12 @@ async function fetchGarmin(url: string, init?: RequestInit): Promise<Response> {
 
 /** Exchanges a Personal API key for a 24-hour bearer token. Garmin has no refresh token. */
 export async function issueToken(apiKey: string, profileId?: string): Promise<{ token: string; expiresAt: number }> {
-  const response = await fetchGarmin(`${API}/personalapitoken-service/personal-api/personal-api-key/token`, {
+  const response = await fetchGarmin(`/personalapitoken-service/personal-api/personal-api-key/token`, {
     method: 'POST',
     headers: { Authorization: `ApiKey ${apiKey}` },
   })
   if (response.status === 401 || response.status === 403) {
-    throw new GarminStop(t('Garmin rejected this key. Create a new one on Garmin Connect.'))
+    throw new GarminStop(t('Garmin rejected this key. Create a new one on Garmin Connect.'), false, true)
   }
   if (!response.ok) throw new GarminStop(t('Garmin answered {status} to the token request.', { status: response.status }))
   const text = (await response.text()).trim()
@@ -212,8 +217,12 @@ export async function issueToken(apiKey: string, profileId?: string): Promise<{ 
   return issued
 }
 
+/** Null for a coach: the server calls Garmin with the athlete's login. */
+type Bearer = string | null
+
 /** Prefer sessionStorage JWT, then IndexedDB JWT, else mint from the Personal API key (valid up to 1 year). */
-async function resolveBearer(state: GarminState, profileId: string): Promise<{ token: string; expiresAt: number; fromKey: boolean }> {
+async function resolveBearer(state: GarminState, profileId: string): Promise<{ token: Bearer; expiresAt: number; fromKey: boolean }> {
+  if (state.viaServer) return { token: null, expiresAt: 0, fromKey: false }
   const session = readSessionToken(profileId)
   if (session) return { ...session, fromKey: false }
   if (state.token && state.token.startsWith('eyJ') && Date.now() < state.tokenExpiresAt) {
@@ -239,11 +248,24 @@ export async function connectGarmin(apiKey: string, profileId: string): Promise<
 }
 
 async function garminGet(path: string, token: string): Promise<Response> {
-  const response = await fetchGarmin(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  const response = await fetchGarmin(path, { headers: { Authorization: `Bearer ${token}` } })
   if (response.status === 401) throw new GarminStop(t('Garmin session expired. Sync again to refresh it.'), true)
   if (response.status === 429) throw new GarminStop(t('Garmin rate limit reached. What was saved is kept; sync again later.'))
   if (!response.ok) throw new GarminStop(t('Garmin answered {status}. Sync stopped; what was saved is kept.', { status: response.status }))
   return response
+}
+
+/** The same read through the server, for a coach. */
+async function watchGarmin(path: string): Promise<Response> {
+  try {
+    return await api.watch(`/garmin${path}`)
+  } catch (cause) {
+    const code = cause instanceof api.WatchStop ? cause.code : 'unavailable'
+    if (code === 'login_refused') throw new GarminStop(t('{service} no longer accepts this login. The athlete must reconnect it.', { service: 'Garmin' }), false, true)
+    if (code === 'limit') throw new GarminStop(t('Garmin rate limit reached. What was saved is kept; sync again later.'))
+    if (code === 'unavailable') throw new GarminStop(t('Could not reach Garmin. Sync stopped; try Sync again.'))
+    throw new GarminStop((cause as Error).message)
+  }
 }
 
 /** Garmin gives startTimeLocal as "YYYY-MM-DD HH:MM:SS" in the athlete's local time. */
@@ -289,8 +311,8 @@ function summaryActivity(summary: Summary, iso: string): Activity {
 }
 
 /** The FIT file of one Garmin activity, parsed. Null when the download holds no readable FIT. */
-async function downloadFit(token: string, activityId: number | string): Promise<TrackFile | null> {
-  const response = await garminGet(`/download-service/files/activity/${activityId}`, token)
+async function downloadFit(token: Bearer, activityId: number | string): Promise<TrackFile | null> {
+  const response = token === null ? await watchGarmin(`/files/${activityId}`) : await garminGet(`/download-service/files/activity/${activityId}`, token)
   try {
     const zip = await JSZip.loadAsync(await response.arrayBuffer())
     const entry = Object.values(zip.files).find((file) => !file.dir && file.name.toLowerCase().endsWith('.fit'))
@@ -345,7 +367,7 @@ export function withFit(activity: Activity, parsed: TrackFile): Activity {
 }
 
 /** Summary first; the FIT adds the map, the stream and the laps when it can be read. */
-async function toActivity(token: string, summary: Summary, iso: string): Promise<Activity> {
+async function toActivity(token: Bearer, summary: Summary, iso: string): Promise<Activity> {
   const base = summaryActivity(summary, iso)
   // Unreadable FIT: keep the summary so this activity is not fetched again.
   const parsed = await downloadFit(token, summary.activityId)
@@ -394,18 +416,18 @@ export async function refreshGarminActivity(state: GarminState, profileId: strin
   }
 }
 
-async function listPage(token: string, start: number, range: { startDate?: string; endDate?: string }): Promise<Summary[]> {
+async function listPage(token: Bearer, start: number, range: { startDate?: string; endDate?: string }): Promise<Summary[]> {
   const query = new URLSearchParams({ start: String(start), limit: String(PAGE) })
   if (range.startDate) query.set('startDate', range.startDate)
   if (range.endDate) query.set('endDate', range.endDate)
-  const response = await garminGet(`/activitylist-service/activities/search/activities?${query}`, token)
+  const response = token === null ? await watchGarmin(`/activities?${query}`) : await garminGet(`/activitylist-service/activities/search/activities?${query}`, token)
   const body = (await response.json()) as Summary[] | { activities?: Summary[] } | null
   const list = Array.isArray(body) ? body : body?.activities
   return Array.isArray(list) ? list : []
 }
 
 /** Walks newest first until Garmin returns an empty page. */
-async function walk(token: string, range: { startDate?: string; endDate?: string }, visit: (summary: Summary) => Promise<void>) {
+async function walk(token: Bearer, range: { startDate?: string; endDate?: string }, visit: (summary: Summary) => Promise<void>) {
   for (let start = 0; ; ) {
     const page = await listPage(token, start, range)
     if (page.length === 0) return
@@ -434,6 +456,7 @@ export async function syncGarmin(start: GarminState, hooks: SyncHooks, profileId
     const resolved = await resolveBearer(state, profileId)
     state.token = resolved.token
     state.tokenExpiresAt = resolved.expiresAt
+    if (resolved.fromKey) state.refused = false
     const bearer = resolved.token
 
     const archiveDays = [...hooks.zipDays].sort()

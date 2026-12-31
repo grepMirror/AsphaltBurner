@@ -13,3 +13,6 @@ asphaltburner-7m.json
 # Env files (never commit secrets; keep only the example)
 .env*
 !.env.example
+
+# Security audit findings (public repo: never commit)
+.security-audit/

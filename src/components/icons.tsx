@@ -47,6 +47,15 @@ export function FolderIcon({ size = 18, className }: IconProps) {
   )
 }
 
+export function WarningIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 4 2.8 20h18.4z" />
+      <path d="M12 10v4.5M12 17.3v.1" />
+    </svg>
+  )
+}
+
 /** Share / invite: node with outgoing links. */
 export function ShareIcon({ size = 18, className }: IconProps) {
   return (

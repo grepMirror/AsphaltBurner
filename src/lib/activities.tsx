@@ -1,9 +1,9 @@
 import JSZip from 'jszip'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { localDayKey } from './calendar'
-import { beginCorosConnect, finishCorosConnect, refreshCorosActivity, syncCoros as runCorosSync } from './coros'
+import { CorosStop, beginCorosConnect, finishCorosConnect, refreshCorosActivity, syncCoros as runCorosSync } from './coros'
 import { isLiveRow, isWatchRow, mergeActivities, type AppArchive } from './drive/appArchive'
-import { clearGarminSession, connectGarmin as createGarminState, refreshGarminActivity, syncGarmin as runGarminSync } from './garmin'
+import { GarminStop, clearGarminSession, connectGarmin as createGarminState, refreshGarminActivity, syncGarmin as runGarminSync } from './garmin'
 import { isGarminZip, readGarminZip } from './garminArchive'
 import { t } from './i18n'
 import { clearBundle, clearCoros, clearGarmin, clearZip, loadBundle, loadCoros, loadGarmin, saveBundle, saveCoros, saveGarmin, type SavedBundle } from './store'
@@ -28,6 +28,15 @@ async function mirrorCoros(state: CorosState | null): Promise<void> {
   else await api.deleteCorosCredentials()
 }
 
+/** A coach's device keeps nothing about the athlete's logins, not even the sync progress. */
+async function keepGarmin(state: GarminState, id: string): Promise<void> {
+  if (!loadActingAs()) await saveGarmin(state, id)
+}
+
+async function keepCoros(state: CorosState, id: string): Promise<void> {
+  if (!loadActingAs()) await saveCoros(state, id)
+}
+
 function betterDay(a: string | null, b: string | null, mode: 'max' | 'min'): string | null {
   if (!a) return b
   if (!b) return a
@@ -49,6 +58,7 @@ function mergeGarminState(local: GarminState | null, remote: GarminState | null)
     oldestDay: betterDay(local.oldestDay, remote.oldestDay, 'min'),
     historyComplete: local.historyComplete || remote.historyComplete,
     lastSync: (local.lastSync || '') >= (remote.lastSync || '') ? local.lastSync : remote.lastSync,
+    refused: Boolean(remote.refused) && (local.tokenExpiresAt || 0) <= (remote.tokenExpiresAt || 0),
   }
 }
 
@@ -56,6 +66,8 @@ function mergeCorosState(local: CorosState | null, remote: CorosState | null): C
   if (!remote) return local
   if (!local) return remote
   if (local.refreshToken !== remote.refreshToken && local.clientId !== remote.clientId) return remote
+  // The tokens go together: a renewed access token comes with its own refresh token.
+  const newest = (remote.tokenExpiresAt || 0) >= (local.tokenExpiresAt || 0) ? remote : local
   return {
     ...local,
     ...remote,
@@ -63,9 +75,10 @@ function mergeCorosState(local: CorosState | null, remote: CorosState | null): C
     oldestDay: betterDay(local.oldestDay, remote.oldestDay, 'min'),
     historyComplete: local.historyComplete || remote.historyComplete,
     lastSync: (local.lastSync || '') >= (remote.lastSync || '') ? local.lastSync : remote.lastSync,
-    accessToken: (remote.tokenExpiresAt || 0) >= (local.tokenExpiresAt || 0) ? remote.accessToken : local.accessToken,
-    refreshToken: remote.refreshToken || local.refreshToken,
-    tokenExpiresAt: Math.max(local.tokenExpiresAt || 0, remote.tokenExpiresAt || 0),
+    accessToken: newest.accessToken,
+    refreshToken: newest.refreshToken,
+    tokenExpiresAt: newest.tokenExpiresAt,
+    refused: newest === remote && Boolean(remote.refused),
   }
 }
 
@@ -200,6 +213,7 @@ export function ActivitiesProvider({
   // Owners whose login was removed while a sync was still running. Their progress is not saved again.
   const droppedRef = useRef(new Set<string>())
   const droppedCorosRef = useRef(new Set<string>())
+  const hydrateRef = useRef<ActivitiesContextValue['hydrateConnectors']>(async () => undefined)
   bundleKeyRef.current = bundleKey
   const onUserRef = useRef(onUser)
   onUserRef.current = onUser
@@ -223,7 +237,7 @@ export function ActivitiesProvider({
       garminRef.current = next
       setGarmin(next)
     }
-    await saveGarmin(next, id)
+    await keepGarmin(next, id)
     if (!mirror) return
     try {
       await mirrorGarmin(next)
@@ -240,7 +254,7 @@ export function ActivitiesProvider({
       corosRef.current = next
       setCoros(next)
     }
-    await saveCoros(next, id)
+    await keepCoros(next, id)
     if (!mirror) return
     try {
       await mirrorCoros(next)
@@ -251,6 +265,33 @@ export function ActivitiesProvider({
     }
   }, [])
 
+  /**
+   * Keeps the warning up when the service refuses a login, and tells the account. The account may hold a newer login,
+   * renewed by the server or by another device: that one is taken over and tried.
+   */
+  const noteRefused = useCallback(
+    async (id: string, cause: unknown) => {
+      if (ownerRef.current !== id) return
+      let remote: Promise<api.ConnectorCredentials> | null = null
+      if (cause instanceof GarminStop && cause.refused && garminRef.current) {
+        const state = garminRef.current
+        await saveGarminState(id, { ...state, refused: true })
+        if (!connectorWritesOff()) remote = api.reportRefused('garmin', state.apiKey)
+      } else if (cause instanceof CorosStop && cause.refused && corosRef.current) {
+        const state = corosRef.current
+        await saveCorosState(id, { ...state, refused: true })
+        if (!connectorWritesOff()) remote = api.reportRefused('coros', state.refreshToken)
+      }
+      if (!remote) return
+      try {
+        await hydrateRef.current(await remote)
+      } catch {
+        /* the next sync finds the same refusal and reports it again */
+      }
+    },
+    [saveGarminState, saveCorosState],
+  )
+
   const runGarmin = useCallback(async () => {
     const id = ownerRef.current
     const state = garminRef.current
@@ -259,6 +300,7 @@ export function ActivitiesProvider({
     setSyncingId(id)
     setSyncKind('garmin')
     setGarminError(null)
+    let stopped: unknown = null
     try {
       await runGarminSync(
         state,
@@ -283,13 +325,15 @@ export function ActivitiesProvider({
       }
       notifyBundleChanged()
     } catch (cause) {
+      stopped = cause
       if (ownerRef.current === id) setGarminError(cause instanceof Error ? cause.message : t('Garmin sync failed.'))
     } finally {
       syncingRef.current = null
       setSyncingId(null)
       setSyncKind(null)
     }
-  }, [persist, saveGarminState])
+    await noteRefused(id, stopped)
+  }, [persist, saveGarminState, noteRefused])
 
   const runCoros = useCallback(async () => {
     const id = ownerRef.current
@@ -299,6 +343,7 @@ export function ActivitiesProvider({
     setSyncingId(id)
     setSyncKind('coros')
     setCorosError(null)
+    let stopped: unknown = null
     try {
       await runCorosSync(state, {
         zipDays: zipDaysOf(bundleRef.current.activities),
@@ -313,6 +358,7 @@ export function ActivitiesProvider({
             report: bundleRef.current.report,
           }),
         saveState: (next) => saveCorosState(id, next),
+        saveLogin: (next) => saveCorosState(id, next, true),
       })
       if (corosRef.current) {
         try {
@@ -323,25 +369,15 @@ export function ActivitiesProvider({
       }
       notifyBundleChanged()
     } catch (cause) {
-      if (ownerRef.current === id) {
-        setCorosError(cause instanceof Error ? cause.message : 'COROS sync failed.')
-        if (cause && typeof cause === 'object' && 'resetToken' in cause && (cause as { resetToken?: boolean }).resetToken) {
-          corosRef.current = null
-          setCoros(null)
-          await clearCoros(id)
-          try {
-            await mirrorCoros(null)
-          } catch {
-            /* ignore */
-          }
-        }
-      }
+      stopped = cause
+      if (ownerRef.current === id) setCorosError(cause instanceof Error ? cause.message : 'COROS sync failed.')
     } finally {
       syncingRef.current = null
       setSyncingId(null)
       setSyncKind(null)
     }
-  }, [persist, saveCorosState])
+    await noteRefused(id, stopped)
+  }, [persist, saveCorosState, noteRefused])
 
   const runGarminRef = useRef(runGarmin)
   runGarminRef.current = runGarmin
@@ -380,6 +416,12 @@ export function ActivitiesProvider({
   // (and later only from Connect / Sync now) — not on every account push.
   useEffect(() => {
     ownerRef.current = connectorOwner
+    if (loadActingAs()) {
+      // The logins come from the server as progress only. Earlier versions kept the athlete's keys here: they go.
+      clearGarminSession(connectorOwner)
+      void Promise.all([clearGarmin(connectorOwner), clearCoros(connectorOwner)]).catch(() => undefined)
+      return
+    }
     garminRef.current = null
     corosRef.current = null
     setGarmin(null)
@@ -399,10 +441,12 @@ export function ActivitiesProvider({
           corosRef.current = corosState
           setCoros(corosState)
         }
-        if (garminState) void runGarminRef.current().then(() => {
-          if (corosRef.current) void runCorosRef.current()
-        })
-        else if (corosState) void runCorosRef.current()
+        // A refused login waits for the athlete to reconnect.
+        const syncCorosNext = () => {
+          if (corosRef.current && !corosRef.current.refused) void runCorosRef.current()
+        }
+        if (garminState && !garminState.refused) void runGarminRef.current().then(syncCorosNext)
+        else syncCorosNext()
       })
       .catch(() => {
         if (!cancelled) setGarminError(t('A saved connector login could not be opened.'))
@@ -539,14 +583,18 @@ export function ActivitiesProvider({
       const state = garminRef.current
       const activity = bundleRef.current.activities.find((item) => item.id === id)
       if (!state || !activity) return false
-      const next = await refreshGarminActivity(state, ownerRef.current, activity)
+      const owner = ownerRef.current
+      const next = await refreshGarminActivity(state, owner, activity).catch(async (cause) => {
+        await noteRefused(owner, cause)
+        throw cause
+      })
       if (!next) return false
       const [stamped] = withUpdatedAt([next])
       await persist({ activities: bundleRef.current.activities.map((item) => (item.id === id ? stamped : item)), report: bundleRef.current.report })
       notifyBundleChanged()
       return true
     },
-    [persist],
+    [persist, noteRefused],
   )
 
   const refreshFromWatch = useCallback(
@@ -559,7 +607,11 @@ export function ActivitiesProvider({
       if (activity.source === 'coros' || activity.id.startsWith('coros:')) {
         const state = corosRef.current
         if (!state) return false
-        const next = await refreshCorosActivity(state, activity)
+        const owner = ownerRef.current
+        const next = await refreshCorosActivity(state, activity, (login) => saveCorosState(owner, login, true)).catch(async (cause) => {
+          await noteRefused(owner, cause)
+          throw cause
+        })
         if (!next) return false
         const [stamped] = withUpdatedAt([next])
         await persist({ activities: bundleRef.current.activities.map((item) => (item.id === id ? stamped : item)), report: bundleRef.current.report })
@@ -568,7 +620,7 @@ export function ActivitiesProvider({
       }
       return false
     },
-    [persist, refreshFromGarmin],
+    [persist, refreshFromGarmin, saveCorosState, noteRefused],
   )
 
   const connectCoros = useCallback(async () => {
@@ -607,18 +659,21 @@ export function ActivitiesProvider({
       let startGarmin = false
       let startCoros = false
 
-      const hadGarmin = Boolean(garminRef.current)
+      // A login that was refused here and works again starts over.
+      const hadGarmin = Boolean(garminRef.current && !garminRef.current.refused)
+      const wasRefusedGarmin = Boolean(garminRef.current?.refused)
       const mergedGarmin = mergeGarminState(garminRef.current, remote.garmin)
       if (mergedGarmin) {
         droppedRef.current.delete(id)
-        await saveGarmin(mergedGarmin, id)
+        await keepGarmin(mergedGarmin, id)
         if (ownerRef.current === id) {
           garminRef.current = mergedGarmin
           setGarmin(mergedGarmin)
           // Keep a prior sync error visible only when we did not just restore a login.
-          if (!hadGarmin) setGarminError(null)
+          if (!hadGarmin && !mergedGarmin.refused) setGarminError(null)
           // Catch-up on restore if history was incomplete, or when coaching an athlete (to fetch her latest runs).
-          if (!hadGarmin && (!mergedGarmin.historyComplete || loadActingAs())) startGarmin = true
+          const again = !hadGarmin && (!mergedGarmin.historyComplete || wasRefusedGarmin || loadActingAs() !== null)
+          if (again && !mergedGarmin.refused) startGarmin = true
         }
         if (!remote.garmin || remote.garmin.apiKey !== mergedGarmin.apiKey || (mergedGarmin.lastSync || '') > (remote.garmin.lastSync || '')) {
           try {
@@ -629,16 +684,18 @@ export function ActivitiesProvider({
         }
       }
 
-      const hadCoros = Boolean(corosRef.current)
+      const wasRefusedCoros = Boolean(corosRef.current?.refused)
+      const hadCoros = Boolean(corosRef.current) && !wasRefusedCoros
       const mergedCoros = mergeCorosState(corosRef.current, remote.coros)
       if (mergedCoros) {
         droppedCorosRef.current.delete(id)
-        await saveCoros(mergedCoros, id)
+        await keepCoros(mergedCoros, id)
         if (ownerRef.current === id) {
           corosRef.current = mergedCoros
           setCoros(mergedCoros)
-          if (!hadCoros) setCorosError(null)
-          if (!hadCoros && (!mergedCoros.historyComplete || loadActingAs())) startCoros = true
+          if (!hadCoros && !mergedCoros.refused) setCorosError(null)
+          const again = !hadCoros && (!mergedCoros.historyComplete || wasRefusedCoros || loadActingAs() !== null)
+          if (again && !mergedCoros.refused) startCoros = true
         }
         if (!remote.coros || (mergedCoros.lastSync || '') > (remote.coros.lastSync || '')) {
           try {
@@ -656,6 +713,7 @@ export function ActivitiesProvider({
     },
     [],
   )
+  hydrateRef.current = hydrateConnectors
 
   const saveConnectors = useCallback(async () => {
     if (connectorWritesOff()) return

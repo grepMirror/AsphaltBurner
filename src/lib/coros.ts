@@ -1,9 +1,11 @@
 import type { Activity, CorosState } from '../types'
+import { parseFitUrls, unwrapMcpText } from '../../backend/shared/corosText.js'
 import { t } from './i18n'
-import { BACKEND_URL, backendOnline } from './backend'
+import { backendOnline } from './backend'
+import { RelaySignedOut, relayFetch } from './relay'
+import * as api from './server/api'
 import { parseFit, sportFromType } from './strava'
 
-const API = `${BACKEND_URL}/connectors/coros`
 const SCOPES = 'openid mcp.tools offline_access'
 const OAUTH_PATH = '/oauth/coros'
 const PKCE_KEY = 'asphaltburner.coros.pkce'
@@ -11,13 +13,21 @@ const FIT_DAY_CAP = 50
 const PAUSE_MS = 400
 const WINDOW_DAYS = 14
 
-export class CorosStop extends Error {
-  resetToken: boolean
+/** What a stop means for the rest of the sync. `stop`: nothing else would work now either. */
+type CorosStopKind = 'one' | 'stop' | 'expired' | 'refused'
 
-  constructor(message: string, resetToken = false) {
+export class CorosStop extends Error {
+  kind: CorosStopKind
+
+  constructor(message: string, kind: CorosStopKind = 'one') {
     super(message)
     this.name = 'CorosStop'
-    this.resetToken = resetToken
+    this.kind = kind
+  }
+
+  /** COROS refuses the login itself: only connecting again helps. */
+  get refused(): boolean {
+    return this.kind === 'refused'
   }
 }
 
@@ -26,6 +36,8 @@ export type CorosSyncHooks = {
   known: Set<string>
   add: (activities: Activity[]) => Promise<void>
   saveState: (state: CorosState) => Promise<void>
+  /** Saves a renewed login on the account at once: COROS may have ended the previous one. */
+  saveLogin: (state: CorosState) => Promise<void>
 }
 
 type PkcePending = {
@@ -114,17 +126,22 @@ async function sha256Base64Url(value: string): Promise<string> {
     .replace(/=+$/g, '')
 }
 
-async function proxyFetch(host: string, path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('x-upstream-host', host)
+async function corosFetch(path: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(`${API}${path}`, { ...init, headers })
-  } catch {
+    return await relayFetch(`/coros${path}`, init)
+  } catch (cause) {
+    if (cause instanceof RelaySignedOut) throw new CorosStop(t('You are not signed in.'), 'stop')
     if (!(await backendOnline())) {
       throw new CorosStop(t('Connector backend is not running. Start it with docker compose up backend. Zip import still works.'))
     }
     throw new CorosStop(t('Could not reach COROS. Sync stopped; try Sync again.'))
   }
+}
+
+function proxyFetch(host: string, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  headers.set('x-upstream-host', host)
+  return corosFetch(path, { ...init, headers })
 }
 
 function parseWwwAuthenticate(header: string | null): string | null {
@@ -236,13 +253,18 @@ async function exchangeToken(
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(body).toString(),
   })
-  if (!response.ok) throw new CorosStop(`COROS token exchange failed (${response.status}).`, true)
-  const json = (await response.json()) as {
+  const json = (await response.json().catch(() => ({}))) as {
     access_token?: string
     refresh_token?: string
     expires_in?: number
+    error?: string
   }
-  if (!json.access_token) throw new CorosStop('COROS sent no access token.', true)
+  if (!response.ok) {
+    const refused = response.status === 401 || response.status === 403 || ['invalid_grant', 'invalid_client', 'unauthorized_client'].includes(json.error ?? '')
+    if (refused) throw new CorosStop('COROS session expired. Connect again.', 'refused')
+    throw new CorosStop(`COROS token exchange failed (${response.status}).`, 'stop')
+  }
+  if (!json.access_token) throw new CorosStop('COROS sent no access token.', 'stop')
   return {
     accessToken: json.access_token,
     refreshToken: json.refresh_token ?? '',
@@ -281,7 +303,7 @@ export async function finishCorosConnect(params: URLSearchParams): Promise<Coros
 }
 
 async function refreshAccess(state: CorosState): Promise<CorosState> {
-  if (!state.refreshToken) throw new CorosStop('COROS session expired. Connect again.', true)
+  if (!state.refreshToken) throw new CorosStop('COROS session expired. Connect again.', 'refused')
   const as = await authorizationServer(state.host)
   const tokens = await exchangeToken(state.host, as.token_endpoint, {
     grant_type: 'refresh_token',
@@ -293,12 +315,8 @@ async function refreshAccess(state: CorosState): Promise<CorosState> {
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken || state.refreshToken,
     tokenExpiresAt: tokens.expiresAt,
+    refused: false,
   }
-}
-
-async function ensureAccess(state: CorosState): Promise<CorosState> {
-  if (Date.now() < state.tokenExpiresAt - 60_000) return state
-  return refreshAccess(state)
 }
 
 function parseSseOrJson(text: string): unknown {
@@ -332,7 +350,7 @@ async function mcpInit(host: string, token: string): Promise<McpSession> {
       },
     }),
   })
-  if (response.status === 401) throw new CorosStop('COROS session expired. Connect again.', true)
+  if (response.status === 401) throw new CorosStop('COROS session expired. Sync again to refresh it.', 'expired')
   if (!response.ok) throw new CorosStop(`COROS MCP initialize failed (${response.status}).`)
   const bodyText = await response.text()
   const body = parseSseOrJson(bodyText) as { result?: { protocolVersion?: string }; error?: { message?: string } }
@@ -367,7 +385,7 @@ async function mcpCall(session: McpSession, id: number, name: string, args: Reco
     headers,
     body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
   })
-  if (response.status === 401) throw new CorosStop('COROS session expired. Connect again.', true)
+  if (response.status === 401) throw new CorosStop('COROS session expired. Sync again to refresh it.', 'expired')
   if (!response.ok) throw new CorosStop(`COROS tool ${name} failed (${response.status}).`)
   const raw = parseSseOrJson(await response.text()) as {
     result?: { content?: { type?: string; text?: string }[]; isError?: boolean }
@@ -384,20 +402,6 @@ function parseDuration(text: string): number {
   const dur = /Duration:\s*(\d+):(\d{2})\b/i.exec(text)
   if (dur) return Number(dur[1]) * 60 + Number(dur[2])
   return 0
-}
-
-/** COROS MCP sometimes double-encodes text content as a JSON string literal (`"line1\\nline2"`). */
-function unwrapMcpText(text: string): string {
-  const trimmed = text.trim()
-  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    try {
-      const inner = JSON.parse(trimmed)
-      if (typeof inner === 'string') return inner
-    } catch {
-      /* keep raw text */
-    }
-  }
-  return text
 }
 
 export function parseRecords(rawText: string): RecordHit[] {
@@ -499,31 +503,8 @@ export function parseActivityDetail(rawText: string): CorosDetailSummary {
   }
 }
 
-export function parseFitUrls(rawText: string): string[] {
-  const text = unwrapMcpText(rawText)
-  const urls = new Set<string>()
-  for (const match of text.matchAll(/https:\/\/[^\s"'<>]+/g)) {
-    const url = match[0].replace(/[),.;]+$/, '')
-    if (/coros\.com/i.test(url)) urls.add(url)
-  }
-  try {
-    const jsonMatch = /\{[\s\S]*\}|\[[\s\S]*\]/.exec(text)
-    if (jsonMatch) {
-      const walk = (value: unknown) => {
-        if (typeof value === 'string' && /^https:\/\//.test(value) && /coros\.com/i.test(value)) urls.add(value)
-        else if (Array.isArray(value)) value.forEach(walk)
-        else if (value && typeof value === 'object') Object.values(value).forEach(walk)
-      }
-      walk(JSON.parse(jsonMatch[0]))
-    }
-  } catch {
-    /* ignore */
-  }
-  return [...urls]
-}
-
 async function downloadFit(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(`${API}/_download`, {
+  const response = await corosFetch('/_download', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ url }),
@@ -532,25 +513,77 @@ async function downloadFit(url: string): Promise<ArrayBuffer> {
   return response.arrayBuffer()
 }
 
-function isFatalCorosError(error: unknown): boolean {
-  if (!(error instanceof CorosStop)) return false
-  return error.resetToken || /daily limit|quota|rate limit|\b429\b|\b401\b/i.test(error.message)
+/** Where the workouts come from: COROS with the athlete's own login, or the server for a coach. */
+type CorosSource = {
+  records: (startDate: string, endDate: string) => Promise<string>
+  detail: (hit: RecordHit) => Promise<string>
+  /** Null when COROS has no file for it. */
+  fit: (hit: RecordHit) => Promise<ArrayBuffer | null>
 }
 
-async function fetchActivityDetail(session: McpSession, hit: RecordHit): Promise<CorosDetailSummary | null> {
+function directSource(session: McpSession): CorosSource {
+  return {
+    records: (startDate, endDate) => mcpCall(session, 10, 'querySportRecords', { startDate, endDate, limit: 50 }),
+    detail: ({ labelId, sportType }) => mcpCall(session, 21, 'getActivityDetail', { labelId, sportType }),
+    fit: async ({ labelId, sportType }) => {
+      const [url] = parseFitUrls(await mcpCall(session, 20, 'queryActivityFitFileDownloadUrls', { labelId, sportType, limit: 1 }))
+      return url ? downloadFit(url) : null
+    },
+  }
+}
+
+async function watchCoros(path: string, params: Record<string, string>): Promise<Response> {
   try {
-    const text = await mcpCall(session, 21, 'getActivityDetail', {
-      labelId: hit.labelId,
-      sportType: hit.sportType,
-    })
-    return parseActivityDetail(text)
+    return await api.watch(`/coros/${path}?${new URLSearchParams(params)}`)
+  } catch (cause) {
+    const code = cause instanceof api.WatchStop ? cause.code : 'unavailable'
+    if (code === 'login_refused') throw new CorosStop(t('{service} no longer accepts this login. The athlete must reconnect it.', { service: 'COROS' }), 'refused')
+    if (code === 'limit') throw new CorosStop(t('COROS limit reached. What was saved is kept; sync again later.'), 'stop')
+    if (code === 'unavailable') throw new CorosStop(t('Could not reach COROS. Sync stopped; try Sync again.'))
+    throw new CorosStop((cause as Error).message, code === 'no_file' ? 'one' : 'stop')
+  }
+}
+
+const serverSource: CorosSource = {
+  records: async (startDate, endDate) => (await (await watchCoros('records', { startDate, endDate })).json()).text,
+  detail: async ({ labelId, sportType }) => (await (await watchCoros('detail', { labelId, sportType: String(sportType) })).json()).text,
+  fit: async ({ labelId, sportType }) => (await watchCoros('file', { labelId, sportType: String(sportType) })).arrayBuffer(),
+}
+
+/** Renews the login when COROS needs it. `state` is the login to go on with. */
+async function openSource(start: CorosState, saveLogin: CorosSyncHooks['saveLogin']): Promise<{ state: CorosState; source: CorosSource }> {
+  if (start.viaServer) return { state: { ...start }, source: serverSource }
+  const renew = async () => {
+    const renewed = await refreshAccess(start)
+    await saveLogin(renewed)
+    return renewed
+  }
+  const fresh = Date.now() < start.tokenExpiresAt - 60_000
+  const state = fresh ? { ...start } : await renew()
+  try {
+    return { state, source: directSource(await mcpInit(state.host, state.accessToken)) }
+  } catch (cause) {
+    if (!fresh || !(cause instanceof CorosStop) || cause.kind !== 'expired') throw cause
+    const renewed = await renew()
+    return { state: renewed, source: directSource(await mcpInit(renewed.host, renewed.accessToken)) }
+  }
+}
+
+function isFatalCorosError(error: unknown): boolean {
+  if (!(error instanceof CorosStop)) return false
+  return error.kind !== 'one' || /daily limit|quota|rate limit|\b429\b|\b401\b/i.test(error.message)
+}
+
+async function fetchActivityDetail(source: CorosSource, hit: RecordHit): Promise<CorosDetailSummary | null> {
+  try {
+    return parseActivityDetail(await source.detail(hit))
   } catch (error) {
     if (isFatalCorosError(error)) throw error
     return null
   }
 }
 
-async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Activity> {
+async function recordToActivity(source: CorosSource, hit: RecordHit): Promise<Activity> {
   const type = COROS_TYPE[hit.sportType] ?? `Sport${hit.sportType}`
   const base: Activity = {
     id: `coros:${hit.labelId}`,
@@ -567,22 +600,17 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
     stream: [],
     source: 'coros',
   }
-  let url: string | undefined
+  let file: ArrayBuffer | null = null
   try {
-    const urlsText = await mcpCall(session, 20, 'queryActivityFitFileDownloadUrls', {
-      labelId: hit.labelId,
-      sportType: hit.sportType,
-      limit: 1,
-    })
-    ;[url] = parseFitUrls(urlsText)
+    file = await source.fit(hit)
   } catch (error) {
     // Never swallow quota or auth failures: stop sync so incomplete skeletons are not saved as final.
     if (isFatalCorosError(error)) throw error
   }
 
-  if (url) {
+  if (file) {
     try {
-      const parsed = await parseFit(await downloadFit(url))
+      const parsed = await parseFit(file)
       const summary = parsed.summary
       const streamEndT = parsed.stream.length ? Math.round(parsed.stream[parsed.stream.length - 1]?.t ?? 0) : 0
       const streamEndD = parsed.stream.length ? (parsed.stream[parsed.stream.length - 1]?.d ?? 0) : 0
@@ -592,7 +620,7 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
         : Math.max(movingSec, streamEndT || (hit.elapsedSec ?? movingSec))
       let elevationM = summary?.elevationM ?? hit.elevationM ?? null
       if (elevationM === null) {
-        const detail = await fetchActivityDetail(session, hit)
+        const detail = await fetchActivityDetail(source, hit)
         elevationM = detail?.elevationM ?? 0
       }
       return {
@@ -611,7 +639,7 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
     }
   }
 
-  const detail = await fetchActivityDetail(session, hit)
+  const detail = await fetchActivityDetail(source, hit)
   if (!detail) return base
   return {
     ...base,
@@ -628,24 +656,19 @@ async function recordToActivity(session: McpSession, hit: RecordHit): Promise<Ac
  * Looks up the sport record around the activity day, then rebuilds from FIT / detail.
  * Null when COROS has no matching record.
  */
-export async function refreshCorosActivity(state: CorosState, activity: Activity): Promise<Activity | null> {
+export async function refreshCorosActivity(state: CorosState, activity: Activity, saveLogin: CorosSyncHooks['saveLogin']): Promise<Activity | null> {
   const labelId = activity.id.startsWith('coros:') ? activity.id.slice('coros:'.length) : null
   if (!labelId) return null
   const day = activity.date.slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
-  const access = await ensureAccess(state)
-  const session = await mcpInit(access.host, access.accessToken)
+  const { source } = await openSource(state, saveLogin)
   const center = ymd(new Date(`${day}T12:00:00`))
   const startCompact = addDays(center, -3)
   const endCompact = addDays(center, 3)
-  const text = await mcpCall(session, 10, 'querySportRecords', {
-    startDate: startCompact,
-    endDate: endCompact,
-    limit: 50,
-  })
+  const text = await source.records(startCompact, endCompact)
   const hit = parseRecords(text).find((row) => row.labelId === labelId)
   if (!hit) return null
-  return recordToActivity(session, hit)
+  return recordToActivity(source, hit)
 }
 
 /**
@@ -653,7 +676,7 @@ export async function refreshCorosActivity(state: CorosState, activity: Activity
  * Walks newest windows first; stops cleanly on FIT quota / auth errors.
  */
 export async function syncCoros(start: CorosState, hooks: CorosSyncHooks): Promise<void> {
-  let state = await ensureAccess(start)
+  const { state, source } = await openSource(start, hooks.saveLogin)
   let pending: Activity[] = []
   let fitUsed = 0
   const flush = async () => {
@@ -664,23 +687,18 @@ export async function syncCoros(start: CorosState, hooks: CorosSyncHooks): Promi
   }
 
   try {
-    const session = await mcpInit(state.host, state.accessToken)
     const today = ymd(new Date())
 
     const visitWindow = async (startCompact: string, endCompact: string) => {
-      const text = await mcpCall(session, 10, 'querySportRecords', {
-        startDate: startCompact,
-        endDate: endCompact,
-        limit: 50,
-      })
+      const text = await source.records(startCompact, endCompact)
       const records = parseRecords(text)
       for (const hit of records) {
         state.newestDay = maxDay(state.newestDay, hit.day)
         state.oldestDay = minDay(state.oldestDay, hit.day)
         const id = `coros:${hit.labelId}`
         if (hooks.zipDays.has(hit.day) || hooks.known.has(id)) continue
-        if (fitUsed >= FIT_DAY_CAP) throw new CorosStop('COROS FIT daily limit (50) reached. Sync again tomorrow; what was saved is kept.')
-        pending.push(await recordToActivity(session, hit))
+        if (fitUsed >= FIT_DAY_CAP) throw new CorosStop('COROS FIT daily limit (50) reached. Sync again tomorrow; what was saved is kept.', 'stop')
+        pending.push(await recordToActivity(source, hit))
         fitUsed += 1
         hooks.known.add(id)
         if (pending.length >= 10) await flush()

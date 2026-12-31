@@ -3,7 +3,7 @@ import { NAME_MAX, type HrSettings, type Profile } from '../lib/profiles'
 import { useT } from '../lib/i18n'
 import { useSync } from '../lib/server/SyncProvider'
 import { InviteButton, LogoutButton } from './AccountActions'
-import { ConnectorsPanel } from './Connectors'
+import { CONNECTORS_ID, ConnectorsPanel } from './Connectors'
 import { HeartRatePanel } from './HeartRatePanel'
 import { ImportZip, IMPORT_ZONE_ID } from './ImportZip'
 import { LanguageSwitch } from './LanguageSwitch'
@@ -17,6 +17,8 @@ type Props = {
   revision: number
   /** Scrolls to and rings the archive drop zone (set right after sign-up). */
   focusImport?: boolean
+  /** Scrolls to the connectors (set by the reconnect warning). */
+  focusConnectors?: boolean
   onRename: (name: string) => void
   onHr: (patch: Partial<HrSettings>) => void
   onWipeLocal: () => Promise<void>
@@ -24,16 +26,16 @@ type Props = {
 }
 
 /** Profile popup: the name, the heart rate, the activities import, the connectors, the language and the account. */
-export function ProfileModal({ profile, revision, focusImport = false, onRename, onHr, onWipeLocal, onClose }: Props) {
+export function ProfileModal({ profile, revision, focusImport = false, focusConnectors = false, onRename, onHr, onWipeLocal, onClose }: Props) {
   const t = useT()
   const sync = useSync()
   // While acting as an athlete the name is the athlete's account username.
   const lockedName = sync.signedIn ? (sync.actingAs ?? sync.user)?.username ?? profile.name : null
 
   useEffect(() => {
-    if (!focusImport) return
-    document.getElementById(IMPORT_ZONE_ID)?.scrollIntoView({ block: 'center' })
-  }, [focusImport])
+    if (focusImport) document.getElementById(IMPORT_ZONE_ID)?.scrollIntoView({ block: 'center' })
+    else if (focusConnectors) document.getElementById(CONNECTORS_ID)?.scrollIntoView({ block: 'start' })
+  }, [focusImport, focusConnectors])
 
   return (
     <Modal title={t('Profile')} onClose={onClose} wide>

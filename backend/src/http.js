@@ -1,11 +1,20 @@
 import { gzipSync } from 'node:zlib'
 
-export function readBody(req) {
-  return new Promise(async (resolve) => {
-    const chunks = []
-    for await (const chunk of req) chunks.push(chunk)
-    resolve(Buffer.concat(chunks))
-  })
+/** The whole request body. Rejects when the client stops half way, so callers must await it inside a try. */
+export async function readBody(req) {
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  return Buffer.concat(chunks)
+}
+
+/** The JSON body, or {} when empty. The parser's own message quotes the input (a password, say), so it is never passed on. */
+export async function readJson(req) {
+  const text = (await readBody(req)).toString('utf8')
+  try {
+    return JSON.parse(text || '{}')
+  } catch {
+    throw Object.assign(new Error('Invalid JSON'), { status: 400 })
+  }
 }
 
 export function sendJson(res, status, body, cors) {

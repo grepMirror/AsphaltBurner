@@ -16,6 +16,7 @@ const PAUSE_KEY = 'asphaltburner.backdropPaused'
 /** Server error text (English, from the backend) to a translated message. */
 const AUTH_ERRORS: Record<string, Key> = {
   'Bad credentials': 'Wrong username or password.',
+  'Too many attempts. Try again later.': 'Too many attempts. Try again later.',
   'Unknown invite': 'This invite code does not exist.',
   'Invite already used': 'This invite code was already used.',
   'Username taken': 'This username is already taken.',

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseActivityDetail, parseFitUrls, parseRecords } from './coros'
+import { parseFitUrls } from '../../backend/shared/corosText.js'
+import { parseActivityDetail, parseRecords } from './coros'
 import { mergeActivities } from './drive/appArchive'
 import type { Activity } from '../types'
 

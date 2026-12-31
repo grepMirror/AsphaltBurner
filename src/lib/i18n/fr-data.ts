@@ -60,6 +60,9 @@ export const frData = {
     'Impossible de joindre COROS. Synchronisation arrêtée\u00a0; réessayez Synchroniser.',
   'Garmin rejected this key. Create a new one on Garmin Connect.': 'Garmin a refusé cette clé. Créez-en une nouvelle sur Garmin Connect.',
   'Garmin answered {status} to the token request.': 'Garmin a répondu {status} à la demande de jeton.',
+  '{service} no longer accepts this login. The athlete must reconnect it.': '{service} n’accepte plus cette connexion. L’athlète doit la rétablir.',
+  'COROS limit reached. What was saved is kept; sync again later.':
+    'Limite COROS atteinte. Ce qui a été enregistré est conservé\u00a0: synchronisez à nouveau plus tard.',
   'Garmin sent no access token.': 'Garmin n’a envoyé aucun jeton d’accès.',
   'Garmin session expired. Sync again to refresh it.': 'La session Garmin a expiré. Synchronisez à nouveau pour la renouveler.',
   'Garmin rate limit reached. What was saved is kept; sync again later.': 'Limite de requêtes Garmin atteinte. Ce qui a été enregistré est conservé\u00a0: synchronisez à nouveau plus tard.',

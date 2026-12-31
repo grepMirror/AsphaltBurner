@@ -74,8 +74,41 @@ export function putProfile(doc: ProfileDoc) {
   return json<{ doc: ProfileDoc; meta: ServerMeta }>('/api/me/profile', { method: 'PUT', body: JSON.stringify(doc) })
 }
 
-export function fetchCredentials() {
-  return json<ConnectorCredentials>('/api/me/credentials')
+type WatchProgress = Pick<GarminState, 'lastSync' | 'newestDay' | 'oldestDay' | 'historyComplete' | 'refused'>
+
+/** The connector logins. A coach gets the athlete's sync progress only: the logins stay on the server. */
+export async function fetchCredentials(): Promise<ConnectorCredentials> {
+  if (!loadActingAs()) return json<ConnectorCredentials>('/api/me/credentials')
+  const { garmin, coros } = await json<{ garmin: WatchProgress | null; coros: WatchProgress | null }>('/api/me/watch')
+  return {
+    garmin: garmin && { ...garmin, viaServer: true, apiKey: '', token: null, tokenExpiresAt: 0 },
+    coros: coros && { ...coros, viaServer: true, clientId: '', accessToken: '', refreshToken: '', tokenExpiresAt: 0, host: '' },
+    updatedAt: '',
+  }
+}
+
+/** Why the server could not read an athlete's Garmin or COROS. */
+export class WatchStop extends Error {
+  code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'WatchStop'
+    this.code = code
+  }
+}
+
+/** Reads an athlete's Garmin or COROS through the server, for a coach. */
+export async function watch(path: string): Promise<Response> {
+  const response = await request(`/api/me/watch${path}`)
+  if (response.ok) return response
+  const body = await response.json().catch(() => ({}))
+  throw new WatchStop(typeof body.code === 'string' ? body.code : 'stopped', typeof body.error === 'string' ? body.error : `Request failed (${response.status})`)
+}
+
+/** Tells the server that Garmin or COROS refused `login` (the key or refresh token tried). Answers the logins it holds now. */
+export function reportRefused(provider: 'garmin' | 'coros', login: string) {
+  return json<ConnectorCredentials>(`/api/me/credentials/${provider}/refused`, { method: 'POST', body: JSON.stringify({ login }) })
 }
 
 export function putGarminCredentials(state: GarminState) {

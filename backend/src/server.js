@@ -1,7 +1,11 @@
 import http from 'node:http'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { gunzipSync } from 'node:zlib'
-import { coros } from './connectors/coros.js'
+import { coros, isCorosFileUrl } from './connectors/coros.js'
 import { garmin } from './connectors/garmin.js'
+import { fetchUpstream } from './connectors/upstream.js'
+import { WatchError, answerWatch } from './connectors/watch.js'
 import {
   addShare,
   changePassword,
@@ -20,7 +24,7 @@ import {
   userFromAuth,
 } from './db/app.js'
 import { handleMcpHttp } from './mcp/handler.js'
-import { deleteCredential, putCredential, readCredentials } from './db/credentials.js'
+import { deleteCredential, markRefused, putCredential, readCredentials } from './db/credentials.js'
 import { createExercise, deleteExercise, deleteUserExercises, listExercises, updateExercise } from './db/exercises.js'
 import {
   deleteActivity,
@@ -36,8 +40,9 @@ import {
   upsertActivities,
   writeProfile,
 } from './db/user.js'
-import { readBody, sendJson } from './http.js'
+import { readBody, readJson, sendJson } from './http.js'
 import { ensureRoot } from './paths.js'
+import { clientIp, failureLimiter } from './rateLimit.js'
 
 const connectors = [garmin, coros]
 const byName = new Map(connectors.map((connector) => [connector.name, connector]))
@@ -47,7 +52,7 @@ const allowedOrigin = (process.env.CORS_ORIGIN || '*').trim()
 const CORS = {
   'access-control-allow-origin': allowedOrigin,
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-upstream-host, x-act-as',
+  'access-control-allow-headers': 'authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-upstream-host, x-act-as, x-session-token',
   'access-control-expose-headers': 'mcp-session-id, www-authenticate, content-type',
   'access-control-max-age': '86400',
 }
@@ -62,6 +67,20 @@ function upstreamHost(connector, req) {
   return allowed.includes(asked.replace(/\/$/, '')) ? asked.replace(/\/$/, '') : connector.host
 }
 
+const MINUTE_MS = 60 * 1000
+/** Failed sign-ins and sign-ups from one address. */
+const ipFailures = failureLimiter({ max: 20, windowMs: 15 * MINUTE_MS })
+/** Failed sign-ins on one username from all addresses. Unknown usernames count too, so a refusal says nothing about them. */
+const usernameFailures = failureLimiter({ max: 50, windowMs: 60 * MINUTE_MS })
+/** Wrong current passwords when changing it, per account. */
+const passwordFailures = failureLimiter({ max: 10, windowMs: 15 * MINUTE_MS })
+/** Shares with a username that does not exist, per account. Keeps members from listing who has an account. */
+const shareFailures = failureLimiter({ max: 10, windowMs: 60 * MINUTE_MS })
+
+function sendTooMany(res) {
+  sendJson(res, 429, { error: 'Too many attempts. Try again later.' }, CORS)
+}
+
 function requireUser(req, res) {
   const user = userFromAuth(req.headers.authorization)
   if (!user) {
@@ -73,21 +92,35 @@ function requireUser(req, res) {
 
 async function handleAuth(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/auth/register') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
+    const ip = clientIp(req)
+    if (ipFailures.refused(ip)) {
+      sendTooMany(res)
+      return true
+    }
     try {
       const user = registerUser(body)
       const session = loginUser({ username: user.username, password: body.password })
       sendJson(res, 201, session, CORS)
     } catch (error) {
+      ipFailures.record(ip)
       sendJson(res, error.status || 500, { error: error.message || 'Register failed' }, CORS)
     }
     return true
   }
   if (req.method === 'POST' && url.pathname === '/auth/login') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
+    const ip = clientIp(req)
+    const name = String(body?.username || '').trim().toLowerCase().slice(0, 64)
+    if (ipFailures.refused(ip) || usernameFailures.refused(name)) {
+      sendTooMany(res)
+      return true
+    }
     try {
       sendJson(res, 200, loginUser(body), CORS)
     } catch (error) {
+      ipFailures.record(ip)
+      usernameFailures.record(name)
       sendJson(res, error.status || 500, { error: error.message || 'Login failed' }, CORS)
     }
     return true
@@ -100,10 +133,15 @@ async function handleAuth(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/auth/password') {
     const user = requireUser(req, res)
     if (!user) return true
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
+    if (passwordFailures.refused(user.id)) {
+      sendTooMany(res)
+      return true
+    }
     try {
       sendJson(res, 200, changePassword(user.id, body), CORS)
     } catch (error) {
+      if (error.status === 401) passwordFailures.record(user.id)
       sendJson(res, error.status || 500, { error: error.message || 'Password update failed' }, CORS)
     }
     return true
@@ -111,10 +149,11 @@ async function handleAuth(req, res, url) {
   return false
 }
 
-/** Routes a coach may call while acting as an athlete: reads (including credentials for watch sync), profile write (planner + HR only), and live watch activity pushes. */
+/** Routes a coach may call while acting as an athlete: reads (watch data through the server, never the watch logins), profile write (planner + HR only), and live watch activity pushes. */
 function isActingRoute(method, pathname) {
   if (method === 'GET' && ['/api/me', '/api/me/meta', '/api/me/profile', '/api/me/activities', '/api/me/credentials', '/api/me/exercises'].includes(pathname)) return true
   if (method === 'GET' && /^\/api\/me\/activities\/[^/]+$/.test(pathname)) return true
+  if (method === 'GET' && (pathname === '/api/me/watch' || pathname.startsWith('/api/me/watch/'))) return true
   if (pathname === '/api/me/exercises' && method === 'POST') return true
   if (/^\/api\/me\/exercises\/[^/]+$/.test(pathname) && (method === 'PUT' || method === 'DELETE')) return true
   return method === 'PUT' && (pathname === '/api/me/profile' || pathname === '/api/me/activities')
@@ -154,8 +193,17 @@ async function handleShares(req, res, url, actor) {
       return true
     }
     if (req.method === 'POST' && url.pathname === '/api/me/shares') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
-      addShare(actor.id, body.username)
+      const body = await readJson(req)
+      if (shareFailures.refused(actor.id)) {
+        sendTooMany(res)
+        return true
+      }
+      try {
+        addShare(actor.id, body.username)
+      } catch (error) {
+        if (error.status === 404) shareFailures.record(actor.id)
+        throw error
+      }
       sendJson(res, 201, listShares(actor.id), CORS)
       return true
     }
@@ -185,7 +233,7 @@ async function handleMcpTokens(req, res, url, actor) {
       return true
     }
     if (req.method === 'POST' && url.pathname === '/api/me/mcp-tokens') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       const created = createMcpToken(actor.id, { label: body.label, days: body.days })
       // The plain token is in this one response only. The list never contains it.
       sendJson(res, 201, { ...created, items: listMcpTokens(actor.id) }, CORS)
@@ -208,6 +256,23 @@ async function handleMcpTokens(req, res, url, actor) {
   return true
 }
 
+/** Garmin and COROS reads for a coach, made here with the athlete's stored login. */
+async function handleWatch(res, url, athlete) {
+  try {
+    const answer = await answerWatch(athlete.id, url.pathname.slice('/api/me/watch'.length), url.searchParams)
+    if (answer?.file) {
+      res.writeHead(200, { ...CORS, 'content-type': 'application/octet-stream' })
+      await pipeline(answer.file.body ? Readable.fromWeb(answer.file.body) : Readable.from([]), res)
+      return
+    }
+    if (answer) sendJson(res, 200, answer.json, CORS)
+    else sendJson(res, 404, { error: 'Unknown watch route' }, CORS)
+  } catch (error) {
+    if (!(error instanceof WatchError)) throw error
+    sendJson(res, error.status, { error: error.message, code: error.code }, CORS)
+  }
+}
+
 /** The signed-in account's exercise library, or the athlete's when acting as them. */
 async function handleExercises(req, res, url, user) {
   if (url.pathname !== '/api/me/exercises' && !url.pathname.startsWith('/api/me/exercises/')) return false
@@ -217,13 +282,13 @@ async function handleExercises(req, res, url, user) {
       return true
     }
     if (req.method === 'POST' && url.pathname === '/api/me/exercises') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       sendJson(res, 201, createExercise(user.id, body), CORS)
       return true
     }
     const match = url.pathname.match(/^\/api\/me\/exercises\/([^/]+)$/)
     if (match && req.method === 'PUT') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       const updated = updateExercise(user.id, decodeURIComponent(match[1]), body)
       if (!updated) {
         sendJson(res, 404, { error: 'Unknown exercise' }, CORS)
@@ -288,8 +353,15 @@ async function handleMe(req, res, url) {
     return true
   }
 
+  // Only for a coach: an athlete's own browser still syncs with its own login.
+  if (owner && (url.pathname === '/api/me/watch' || url.pathname.startsWith('/api/me/watch/'))) {
+    await handleWatch(res, url, owner)
+    return true
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/me/credentials') {
-    sendJson(res, 200, readCredentials(user.id), CORS)
+    // An athlete's logins never leave the server for a coach. An app from before that finds none and syncs nothing.
+    sendJson(res, 200, owner ? { garmin: null, coros: null, updatedAt: '' } : readCredentials(user.id), CORS)
     return true
   }
 
@@ -298,7 +370,7 @@ async function handleMe(req, res, url) {
     const provider = credentialMatch[1]
     if (req.method === 'PUT') {
       try {
-        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+        const body = await readJson(req)
         sendJson(res, 200, putCredential(user.id, provider, body), CORS)
       } catch (error) {
         sendJson(res, error.status || 500, { error: error.message || 'Could not save credentials' }, CORS)
@@ -315,6 +387,15 @@ async function handleMe(req, res, url) {
     }
   }
 
+  // The athlete's own browser found out that the service refuses a login. `login` is the one it tried.
+  const refusedMatch = url.pathname.match(/^\/api\/me\/credentials\/(garmin|coros)\/refused$/)
+  if (refusedMatch && req.method === 'POST') {
+    const body = await readJson(req)
+    markRefused(user.id, refusedMatch[1], String(body?.login ?? ''))
+    sendJson(res, 200, readCredentials(user.id), CORS)
+    return true
+  }
+
   if (url.pathname === '/api/me/profile') {
     if (req.method === 'GET') {
       const doc = readProfile(user.id)
@@ -322,7 +403,7 @@ async function handleMe(req, res, url) {
       return true
     }
     if (req.method === 'PUT') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       if (!body || typeof body !== 'object' || body.schema !== 1) {
         sendJson(res, 400, { error: 'Invalid profile document' }, CORS)
         return true
@@ -352,7 +433,7 @@ async function handleMe(req, res, url) {
   }
 
   if (req.method === 'PUT' && url.pathname === '/api/me/activities') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
     const raw = Array.isArray(body.activities) ? body.activities : Array.isArray(body) ? body : []
     // While acting as an athlete, only live watch rows and strength sessions logged in the app may be pushed.
     const activities = owner ? raw.filter((item) => item && (item.source === 'garmin' || item.source === 'coros' || item.source === 'manual')) : raw
@@ -428,34 +509,28 @@ async function handleMe(req, res, url) {
   return true
 }
 
-function redactTokens(text) {
-  return text.replace(/"(access_token|refresh_token|id_token)"\s*:\s*"[^"]*"/gi, '"$1":"[redacted]"')
-}
-
-function previewBody(bytes, contentType, limit = 1500) {
-  if (!bytes.length) return '(empty)'
-  if (contentType && !/json|text|xml|event-stream|javascript/i.test(contentType)) {
-    return `<binary ${bytes.length} bytes>`
-  }
-  const text = redactTokens(bytes.toString('utf8'))
-  return text.length > limit ? `${text.slice(0, limit)}… (${bytes.length} bytes total)` : text
-}
-
 async function handleConnector(req, res, url) {
   const match = url.pathname.match(/^\/connectors\/([^/]+)(\/.*)?$/)
   const connector = match ? byName.get(match[1]) : undefined
   if (!connector) return false
+
+  // The session has its own header: `authorization` holds the Garmin or COROS login. The answer is not 401, which the app
+  // reads as that login being refused: versions before this one would then delete it from the account.
+  if (!userFromAuth(`Bearer ${req.headers['x-session-token'] ?? ''}`)) {
+    sendJson(res, 428, { error: 'Sign in needed' }, CORS)
+    return true
+  }
 
   const body = await readBody(req)
 
   if (connector.name === 'coros' && req.method === 'POST' && (match[2] || '') === '/_download') {
     try {
       const { url: fileUrl } = JSON.parse(body.toString('utf8') || '{}')
-      if (typeof fileUrl !== 'string' || !/^https:\/\/([\w.-]+\.)?coros\.com\//i.test(fileUrl)) {
+      if (!isCorosFileUrl(fileUrl)) {
         sendJson(res, 400, { error: 'Only https coros.com download URLs are allowed' }, CORS)
         return true
       }
-      const upstream = await fetch(fileUrl)
+      const upstream = await fetchUpstream(connector, fileUrl)
       const bytes = Buffer.from(await upstream.arrayBuffer())
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
       console.log(`[coros] _download ${upstream.status} ${contentType} (${bytes.length} bytes)`)
@@ -478,24 +553,11 @@ async function handleConnector(req, res, url) {
 
   const target = upstreamHost(connector, req) + (match[2] || '/')
   try {
-    const upstream = await fetch(target + url.search, {
+    const response = await fetchUpstream(connector, target + url.search, {
       method: req.method,
       headers,
       body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
-      redirect: 'manual',
     })
-    let response = upstream
-    const location = upstream.headers.get('location')
-    if ((upstream.status === 301 || upstream.status === 302 || upstream.status === 307 || upstream.status === 308) && location) {
-      if (connector.name === 'coros') {
-        console.log(`[coros] ${req.method} ${target} -> ${upstream.status} redirect to ${location.split('?')[0]}`)
-      }
-      response = await fetch(location, {
-        method: req.method,
-        headers,
-        body: req.method === 'GET' || req.method === 'HEAD' || body.length === 0 ? undefined : body,
-      })
-    }
     const bytes = Buffer.from(await response.arrayBuffer())
     const out = { ...CORS }
     for (const name of PASS_RES) {
@@ -504,7 +566,8 @@ async function handleConnector(req, res, url) {
     }
     if (!out['content-type']) out['content-type'] = 'application/octet-stream'
     if (connector.name === 'coros') {
-      console.log(`[coros] ${req.method} ${target} -> ${response.status} (${out['content-type']}) ${previewBody(bytes, out['content-type'])}`)
+      // Never the body: it holds heart rate, start coordinates and sign-in tokens.
+      console.log(`[coros] ${req.method} ${target} -> ${response.status} (${out['content-type']}, ${bytes.length} bytes)`)
     }
     res.writeHead(response.status, out)
     res.end(bytes)
@@ -527,13 +590,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   const started = Date.now()
-  const url = new URL(req.url ?? '/', 'http://localhost')
+  let url
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost')
+  } catch {
+    sendJson(res, 400, { error: 'Bad request' }, CORS)
+    return
+  }
   res.on('finish', () => {
     console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`)
   })
 
   if (req.method === 'GET' && url.pathname === '/health') {
-    sendJson(res, 200, { ok: true, connectors: connectors.map((connector) => connector.name), invite: invite ? 'bootstrap' : undefined }, CORS)
+    sendJson(res, 200, { ok: true, connectors: connectors.map((connector) => connector.name) }, CORS)
     return
   }
 
@@ -547,6 +616,16 @@ const server = http.createServer(async (req, res) => {
     if (await handleConnector(req, res, url)) return
     sendJson(res, 404, { error: 'Not found' }, CORS)
   } catch (error) {
+    // The client left, or part of the answer is already sent: nothing more can be answered.
+    if (req.destroyed && !req.complete) return
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
+    if (error.status) {
+      sendJson(res, error.status, { error: error.message }, CORS)
+      return
+    }
     console.error(`${new Date().toISOString()} ${req.method} ${url.pathname} 500:`, error instanceof Error ? error.stack || error.message : error)
     sendJson(res, 500, { error: error.message || 'Server error' }, CORS)
   }
@@ -554,5 +633,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(port, '0.0.0.0', () => {
   console.log(`backend listening on ${port} (auth + sqlite + ${connectors.map((c) => c.name).join(', ')})`)
-  if (invite) console.log(`bootstrap invite code: ${invite}`)
+  if (invite) console.log(`invite code for the first account: ${invite}`)
 })
