@@ -7,6 +7,7 @@ const MIN_LENGTH = 8
 
 const PASSWORD_ERRORS: Record<string, Key> = {
   'Current password is incorrect': 'Current password is incorrect.',
+  'Too many attempts. Try again later.': 'Too many attempts. Try again later.',
   'Password too short': 'The password needs at least 8 characters.',
   Unauthorized: 'Your session has expired. Sign in again.',
 }

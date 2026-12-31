@@ -16,6 +16,9 @@ function verifyPassword(password, stored) {
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(next, 'hex'))
 }
 
+/** Checked when the username is unknown, so that answer takes as long as a wrong password. */
+const UNKNOWN_USER_HASH = hashPassword(crypto.randomBytes(16).toString('hex'))
+
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex')
 }
@@ -138,7 +141,9 @@ export function loginUser({ username, password }) {
     .trim()
     .toLowerCase()
   const user = database.prepare('SELECT id, username, password_hash FROM users WHERE username = ?').get(name)
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  // Same work and same answer for an unknown username, a wrong password and a missing one.
+  const matches = verifyPassword(typeof password === 'string' ? password : '', user?.password_hash ?? UNKNOWN_USER_HASH)
+  if (!user || typeof password !== 'string' || !matches) {
     throw Object.assign(new Error('Bad credentials'), { status: 401 })
   }
   const token = crypto.randomBytes(32).toString('hex')

@@ -38,6 +38,7 @@ import {
 } from './db/user.js'
 import { readBody, sendJson } from './http.js'
 import { ensureRoot } from './paths.js'
+import { clientIp, failureLimiter } from './rateLimit.js'
 
 const connectors = [garmin, coros]
 const byName = new Map(connectors.map((connector) => [connector.name, connector]))
@@ -62,6 +63,20 @@ function upstreamHost(connector, req) {
   return allowed.includes(asked.replace(/\/$/, '')) ? asked.replace(/\/$/, '') : connector.host
 }
 
+const MINUTE_MS = 60 * 1000
+/** Failed sign-ins and sign-ups from one address. */
+const ipFailures = failureLimiter({ max: 20, windowMs: 15 * MINUTE_MS })
+/** Failed sign-ins on one username from all addresses. Unknown usernames count too, so a refusal says nothing about them. */
+const usernameFailures = failureLimiter({ max: 50, windowMs: 60 * MINUTE_MS })
+/** Wrong current passwords when changing it, per account. */
+const passwordFailures = failureLimiter({ max: 10, windowMs: 15 * MINUTE_MS })
+/** Shares with a username that does not exist, per account. Keeps members from listing who has an account. */
+const shareFailures = failureLimiter({ max: 10, windowMs: 60 * MINUTE_MS })
+
+function sendTooMany(res) {
+  sendJson(res, 429, { error: 'Too many attempts. Try again later.' }, CORS)
+}
+
 function requireUser(req, res) {
   const user = userFromAuth(req.headers.authorization)
   if (!user) {
@@ -74,20 +89,34 @@ function requireUser(req, res) {
 async function handleAuth(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/auth/register') {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const ip = clientIp(req)
+    if (ipFailures.refused(ip)) {
+      sendTooMany(res)
+      return true
+    }
     try {
       const user = registerUser(body)
       const session = loginUser({ username: user.username, password: body.password })
       sendJson(res, 201, session, CORS)
     } catch (error) {
+      ipFailures.record(ip)
       sendJson(res, error.status || 500, { error: error.message || 'Register failed' }, CORS)
     }
     return true
   }
   if (req.method === 'POST' && url.pathname === '/auth/login') {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const ip = clientIp(req)
+    const name = String(body?.username || '').trim().toLowerCase().slice(0, 64)
+    if (ipFailures.refused(ip) || usernameFailures.refused(name)) {
+      sendTooMany(res)
+      return true
+    }
     try {
       sendJson(res, 200, loginUser(body), CORS)
     } catch (error) {
+      ipFailures.record(ip)
+      usernameFailures.record(name)
       sendJson(res, error.status || 500, { error: error.message || 'Login failed' }, CORS)
     }
     return true
@@ -101,9 +130,14 @@ async function handleAuth(req, res, url) {
     const user = requireUser(req, res)
     if (!user) return true
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    if (passwordFailures.refused(user.id)) {
+      sendTooMany(res)
+      return true
+    }
     try {
       sendJson(res, 200, changePassword(user.id, body), CORS)
     } catch (error) {
+      if (error.status === 401) passwordFailures.record(user.id)
       sendJson(res, error.status || 500, { error: error.message || 'Password update failed' }, CORS)
     }
     return true
@@ -155,7 +189,16 @@ async function handleShares(req, res, url, actor) {
     }
     if (req.method === 'POST' && url.pathname === '/api/me/shares') {
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
-      addShare(actor.id, body.username)
+      if (shareFailures.refused(actor.id)) {
+        sendTooMany(res)
+        return true
+      }
+      try {
+        addShare(actor.id, body.username)
+      } catch (error) {
+        if (error.status === 404) shareFailures.record(actor.id)
+        throw error
+      }
       sendJson(res, 201, listShares(actor.id), CORS)
       return true
     }
@@ -428,19 +471,6 @@ async function handleMe(req, res, url) {
   return true
 }
 
-function redactTokens(text) {
-  return text.replace(/"(access_token|refresh_token|id_token)"\s*:\s*"[^"]*"/gi, '"$1":"[redacted]"')
-}
-
-function previewBody(bytes, contentType, limit = 1500) {
-  if (!bytes.length) return '(empty)'
-  if (contentType && !/json|text|xml|event-stream|javascript/i.test(contentType)) {
-    return `<binary ${bytes.length} bytes>`
-  }
-  const text = redactTokens(bytes.toString('utf8'))
-  return text.length > limit ? `${text.slice(0, limit)}… (${bytes.length} bytes total)` : text
-}
-
 async function handleConnector(req, res, url) {
   const match = url.pathname.match(/^\/connectors\/([^/]+)(\/.*)?$/)
   const connector = match ? byName.get(match[1]) : undefined
@@ -504,7 +534,8 @@ async function handleConnector(req, res, url) {
     }
     if (!out['content-type']) out['content-type'] = 'application/octet-stream'
     if (connector.name === 'coros') {
-      console.log(`[coros] ${req.method} ${target} -> ${response.status} (${out['content-type']}) ${previewBody(bytes, out['content-type'])}`)
+      // Never the body: it holds heart rate, start coordinates and sign-in tokens.
+      console.log(`[coros] ${req.method} ${target} -> ${response.status} (${out['content-type']}, ${bytes.length} bytes)`)
     }
     res.writeHead(response.status, out)
     res.end(bytes)

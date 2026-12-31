@@ -91,6 +91,7 @@ export const frShell = {
   'Updating…': 'Mise à jour…',
   'Password updated.': 'Mot de passe mis à jour.',
   'Current password is incorrect.': 'Le mot de passe actuel est incorrect.',
+  'Too many attempts. Try again later.': 'Trop de tentatives. Réessayez plus tard.',
 
   'Account created': 'Compte créé',
   'Signed in': 'Connecté',

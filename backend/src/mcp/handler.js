@@ -6,6 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { userFromMcpAuth } from '../db/app.js'
+import { clientIp, failureLimiter } from '../rateLimit.js'
 import { registerTools } from './tools.js'
 
 /** Largest request body the endpoint reads. A tool call is a few hundred bytes. */
@@ -13,8 +14,7 @@ export const MCP_BODY_LIMIT = 64 * 1024
 /** Failed bearer attempts an IP may make in one window before it is refused without a token check. */
 const MAX_FAILURES = 30
 const FAILURE_WINDOW_MS = 15 * 60 * 1000
-const MAX_TRACKED_IPS = 10000
-const failures = new Map()
+const failures = failureLimiter({ max: MAX_FAILURES, windowMs: FAILURE_WINDOW_MS })
 
 const INSTRUCTIONS = [
   'Access to one athlete\'s training log in AsphaltBurner, plus tools to add a strength exercise and plan a session.',
@@ -35,30 +35,6 @@ export function createMcpServer(actor) {
   )
   registerTools(server, actor)
   return server
-}
-
-function clientIp(req) {
-  // Caddy appends the address it saw, so the last entry is the client. The socket is the fallback for direct access.
-  const forwarded = req.headers['x-forwarded-for']
-  if (typeof forwarded === 'string' && forwarded.trim()) return forwarded.split(',').pop().trim()
-  return req.socket.remoteAddress || 'unknown'
-}
-
-function refused(ip) {
-  const entry = failures.get(ip)
-  if (!entry) return false
-  if (Date.now() - entry.since > FAILURE_WINDOW_MS) {
-    failures.delete(ip)
-    return false
-  }
-  return entry.count >= MAX_FAILURES
-}
-
-function recordFailure(ip) {
-  if (failures.size > MAX_TRACKED_IPS) failures.clear()
-  const entry = failures.get(ip)
-  if (!entry || Date.now() - entry.since > FAILURE_WINDOW_MS) failures.set(ip, { count: 1, since: Date.now() })
-  else entry.count += 1
 }
 
 /** Reads the body up to `limit` bytes. A larger body is rejected with status 413 and its bytes are dropped. */
@@ -97,14 +73,14 @@ export async function handleMcpHttp(req, res) {
   }
 
   const ip = clientIp(req)
-  if (refused(ip)) {
+  if (failures.refused(ip)) {
     rpcError(res, 429, -32029, 'Too many failed attempts. Try again later.', { 'retry-after': String(FAILURE_WINDOW_MS / 1000) })
     return
   }
 
   const actor = userFromMcpAuth(req.headers.authorization)
   if (!actor) {
-    recordFailure(ip)
+    failures.record(ip)
     rpcError(res, 401, -32001, 'Unauthorized', { 'www-authenticate': 'Bearer realm="asphaltburner-mcp"' })
     return
   }
