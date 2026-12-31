@@ -1,29 +1,13 @@
-import { spawn } from 'node:child_process'
-import fs from 'node:fs'
-import net from 'node:net'
-import os from 'node:os'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { failureLimiter, ipKey } from '../src/rateLimit.js'
+import { startServer } from './testServer.js'
 
-const backendDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asphalt-auth-'))
 const PASSWORD = 'test-runner-pass-1'
-let child
-let baseUrl
+let server
 let session
 
-async function freePort() {
-  const probe = net.createServer()
-  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve))
-  const { port } = probe.address()
-  await new Promise((resolve) => probe.close(resolve))
-  return port
-}
-
 async function post(route, body, { ip = '198.51.100.1', token } = {}) {
-  const response = await fetch(`${baseUrl}${route}`, {
+  const response = await fetch(`${server.baseUrl}${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
@@ -31,30 +15,13 @@ async function post(route, body, { ip = '198.51.100.1', token } = {}) {
   return { status: response.status, body: await response.json() }
 }
 
-/** The real server, in its own process with a throwaway data folder. */
 beforeAll(async () => {
-  const port = await freePort()
-  baseUrl = `http://127.0.0.1:${port}`
-  child = spawn(process.execPath, ['--experimental-sqlite', 'src/server.js'], {
-    cwd: backendDir,
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, BOOTSTRAP_INVITE: 'test-invite' },
-    stdio: 'ignore',
-  })
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (await fetch(`${baseUrl}/health`).then((res) => res.ok, () => false)) break
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
+  server = await startServer()
   const created = await post('/auth/register', { invite: 'test-invite', username: 'runner', password: PASSWORD })
   expect(created.status).toBe(201)
   session = created.body.token
 }, 20000)
-
-afterAll(async () => {
-  const closed = new Promise((resolve) => child.once('exit', resolve))
-  child.kill()
-  await closed
-  fs.rmSync(dataDir, { recursive: true, force: true })
-})
+afterAll(() => server.stop())
 
 describe('sign-in answers', () => {
   it('are the same for a known and an unknown username', async () => {

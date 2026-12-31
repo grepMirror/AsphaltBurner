@@ -36,7 +36,7 @@ import {
   upsertActivities,
   writeProfile,
 } from './db/user.js'
-import { readBody, sendJson } from './http.js'
+import { readBody, readJson, sendJson } from './http.js'
 import { ensureRoot } from './paths.js'
 import { clientIp, failureLimiter } from './rateLimit.js'
 
@@ -88,7 +88,7 @@ function requireUser(req, res) {
 
 async function handleAuth(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/auth/register') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
     const ip = clientIp(req)
     if (ipFailures.refused(ip)) {
       sendTooMany(res)
@@ -105,7 +105,7 @@ async function handleAuth(req, res, url) {
     return true
   }
   if (req.method === 'POST' && url.pathname === '/auth/login') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
     const ip = clientIp(req)
     const name = String(body?.username || '').trim().toLowerCase().slice(0, 64)
     if (ipFailures.refused(ip) || usernameFailures.refused(name)) {
@@ -129,7 +129,7 @@ async function handleAuth(req, res, url) {
   if (req.method === 'POST' && url.pathname === '/auth/password') {
     const user = requireUser(req, res)
     if (!user) return true
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
     if (passwordFailures.refused(user.id)) {
       sendTooMany(res)
       return true
@@ -188,7 +188,7 @@ async function handleShares(req, res, url, actor) {
       return true
     }
     if (req.method === 'POST' && url.pathname === '/api/me/shares') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       if (shareFailures.refused(actor.id)) {
         sendTooMany(res)
         return true
@@ -228,7 +228,7 @@ async function handleMcpTokens(req, res, url, actor) {
       return true
     }
     if (req.method === 'POST' && url.pathname === '/api/me/mcp-tokens') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       const created = createMcpToken(actor.id, { label: body.label, days: body.days })
       // The plain token is in this one response only. The list never contains it.
       sendJson(res, 201, { ...created, items: listMcpTokens(actor.id) }, CORS)
@@ -260,13 +260,13 @@ async function handleExercises(req, res, url, user) {
       return true
     }
     if (req.method === 'POST' && url.pathname === '/api/me/exercises') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       sendJson(res, 201, createExercise(user.id, body), CORS)
       return true
     }
     const match = url.pathname.match(/^\/api\/me\/exercises\/([^/]+)$/)
     if (match && req.method === 'PUT') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       const updated = updateExercise(user.id, decodeURIComponent(match[1]), body)
       if (!updated) {
         sendJson(res, 404, { error: 'Unknown exercise' }, CORS)
@@ -341,7 +341,7 @@ async function handleMe(req, res, url) {
     const provider = credentialMatch[1]
     if (req.method === 'PUT') {
       try {
-        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+        const body = await readJson(req)
         sendJson(res, 200, putCredential(user.id, provider, body), CORS)
       } catch (error) {
         sendJson(res, error.status || 500, { error: error.message || 'Could not save credentials' }, CORS)
@@ -365,7 +365,7 @@ async function handleMe(req, res, url) {
       return true
     }
     if (req.method === 'PUT') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req)
       if (!body || typeof body !== 'object' || body.schema !== 1) {
         sendJson(res, 400, { error: 'Invalid profile document' }, CORS)
         return true
@@ -395,7 +395,7 @@ async function handleMe(req, res, url) {
   }
 
   if (req.method === 'PUT' && url.pathname === '/api/me/activities') {
-    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+    const body = await readJson(req)
     const raw = Array.isArray(body.activities) ? body.activities : Array.isArray(body) ? body : []
     // While acting as an athlete, only live watch rows and strength sessions logged in the app may be pushed.
     const activities = owner ? raw.filter((item) => item && (item.source === 'garmin' || item.source === 'coros' || item.source === 'manual')) : raw
@@ -558,7 +558,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   const started = Date.now()
-  const url = new URL(req.url ?? '/', 'http://localhost')
+  let url
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost')
+  } catch {
+    sendJson(res, 400, { error: 'Bad request' }, CORS)
+    return
+  }
   res.on('finish', () => {
     console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`)
   })
@@ -578,6 +584,16 @@ const server = http.createServer(async (req, res) => {
     if (await handleConnector(req, res, url)) return
     sendJson(res, 404, { error: 'Not found' }, CORS)
   } catch (error) {
+    // The client left, or part of the answer is already sent: nothing more can be answered.
+    if (req.destroyed && !req.complete) return
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
+    if (error.status) {
+      sendJson(res, error.status, { error: error.message }, CORS)
+      return
+    }
     console.error(`${new Date().toISOString()} ${req.method} ${url.pathname} 500:`, error instanceof Error ? error.stack || error.message : error)
     sendJson(res, 500, { error: error.message || 'Server error' }, CORS)
   }
