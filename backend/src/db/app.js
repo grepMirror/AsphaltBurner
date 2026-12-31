@@ -85,12 +85,13 @@ export function closeAppDb() {
   db = undefined
 }
 
+/** An empty database gets one random invite for the first account. It is never configured, so it cannot end up in the repository. */
 export function ensureBootstrapInvite() {
   const database = openAppDb()
   const count = database.prepare('SELECT COUNT(*) AS n FROM invites').get().n
   if (count > 0) return null
-  const code = process.env.BOOTSTRAP_INVITE || 'asphalt-friends'
-  database.prepare('INSERT OR IGNORE INTO invites (code, created_at) VALUES (?, ?)').run(code, new Date().toISOString())
+  const code = `invite-${crypto.randomBytes(16).toString('hex')}`
+  createInvite(code)
   return code
 }
 

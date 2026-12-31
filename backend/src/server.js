@@ -607,7 +607,7 @@ const server = http.createServer(async (req, res) => {
   })
 
   if (req.method === 'GET' && url.pathname === '/health') {
-    sendJson(res, 200, { ok: true, connectors: connectors.map((connector) => connector.name), invite: invite ? 'bootstrap' : undefined }, CORS)
+    sendJson(res, 200, { ok: true, connectors: connectors.map((connector) => connector.name) }, CORS)
     return
   }
 
@@ -638,5 +638,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(port, '0.0.0.0', () => {
   console.log(`backend listening on ${port} (auth + sqlite + ${connectors.map((c) => c.name).join(', ')})`)
-  if (invite) console.log(`bootstrap invite code: ${invite}`)
+  if (invite) console.log(`invite code for the first account: ${invite}`)
 })

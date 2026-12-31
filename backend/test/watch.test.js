@@ -28,7 +28,7 @@ const stored = async () => (await send(athlete, 'GET', '/api/me/credentials')).j
 const RECORDS = '/coros/records?startDate=20261201&endDate=20261214'
 
 async function account(username) {
-  const invite = username === 'athlete' ? 'test-invite' : (await send(athlete, 'POST', '/api/me/invites', {})).json.code
+  const invite = username === 'athlete' ? server.invite : (await send(athlete, 'POST', '/api/me/invites', {})).json.code
   const { json } = await send({ token: '' }, 'POST', '/auth/register', { invite, username, password: 'a long password' })
   return { token: json.token, id: json.user.id }
 }

@@ -31,7 +31,6 @@ services:
     environment:
       DATA_DIR: /data
       CORS_ORIGIN: "*"
-      BOOTSTRAP_INVITE: asphalt-friends
     volumes:
       - ./backend:/app
       - backend_data:/data

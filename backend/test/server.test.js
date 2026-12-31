@@ -50,3 +50,18 @@ it('keeps running after cut-off uploads and a path that is not a URL', async () 
   expect(server.running()).toBe(true)
   expect((await fetch(`${server.baseUrl}/health`)).status).toBe(200)
 })
+
+it('makes its own random first invite, whatever the environment says', async () => {
+  const code = 'configured-code'
+  const other = await startServer({ env: { BOOTSTRAP_INVITE: code } })
+  try {
+    const register = (invite) => fetch(`${other.baseUrl}/auth/register`, { method: 'POST', body: JSON.stringify({ invite, username: 'runner', password: 'a long password' }) })
+    expect((await register(code)).status).toBe(400)
+    expect(other.invite).toMatch(/^invite-[0-9a-f]{32}$/)
+    expect(other.invite).not.toBe(server.invite)
+    expect((await register(other.invite)).status).toBe(201)
+    expect((await register(other.invite)).status).toBe(400)
+  } finally {
+    await other.stop()
+  }
+}, 20000)

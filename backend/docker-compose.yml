@@ -5,7 +5,6 @@ services:
     environment:
       DATA_DIR: /data
       CORS_ORIGIN: ${CORS_ORIGIN:-*}
-      BOOTSTRAP_INVITE: ${BOOTSTRAP_INVITE:-asphalt-friends}
     volumes:
       - backend_data:/data
     # Not published; only reachable on the compose network via Caddy.

@@ -17,7 +17,7 @@ async function post(route, body, { ip = '198.51.100.1', token } = {}) {
 
 beforeAll(async () => {
   server = await startServer()
-  const created = await post('/auth/register', { invite: 'test-invite', username: 'runner', password: PASSWORD })
+  const created = await post('/auth/register', { invite: server.invite, username: 'runner', password: PASSWORD })
   expect(created.status).toBe(201)
   session = created.body.token
 }, 20000)

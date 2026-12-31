@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url'
 const backendDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
- * The real server in its own process, with a throwaway data folder and the invite `test-invite`.
+ * The real server in its own process, with a throwaway data folder. `invite` is the code it made for the first account.
  * Every outgoing call of that process is replaced, so a test never leaves this machine: `fetchAnswer` answers them all
  * with one text, `onFetch({ url, method, headers, body })` gives `{ status, headers, body }` for each.
  */
-export async function startServer({ fetchAnswer = '', onFetch = null, port: wantedPort = 0 } = {}) {
+export async function startServer({ fetchAnswer = '', onFetch = null, port: wantedPort = 0, env = {} } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asphalt-server-'))
   const probe = net.createServer()
   await new Promise((resolve) => probe.listen(wantedPort, '127.0.0.1', resolve))
@@ -25,7 +25,7 @@ export async function startServer({ fetchAnswer = '', onFetch = null, port: want
     : `globalThis.fetch = async () => new Response(${JSON.stringify(fetchAnswer)}, { headers: { 'content-type': 'text/event-stream' } })`
   const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(fakeFetch)}`, '--experimental-sqlite', 'src/server.js'], {
     cwd: backendDir,
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, BOOTSTRAP_INVITE: 'test-invite' },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, ...env },
   })
   const closed = new Promise((resolve) => child.once('exit', resolve))
   let output = ''
@@ -39,6 +39,7 @@ export async function startServer({ fetchAnswer = '', onFetch = null, port: want
     port,
     baseUrl,
     log: () => output,
+    invite: output.match(/invite code for the first account: (\S+)/)?.[1],
     running: () => child.exitCode === null,
     async stop() {
       child.kill()
